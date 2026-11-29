@@ -93,7 +93,11 @@ left. Then publish (step 7).
       Internet Archive collection for Burlington), a CivicClerk portal's
       own video, or the city's YouTube channel (Bangor, Wallingford, South
       Kingstown). Take only a source the city's or the district's own site
-      links. Note how its titles name the board and the date, and which other
+      links, or a station its own agendas or minutes name as recording the
+      meetings (Essex's Board of Selectmen: "This meeting is being broadcast
+      and recorded", with 1623 Studios among those present), with that
+      station's own channel or playlists. Say in the config which it is.
+      Note how its titles name the board and the date, and which other
       boards (school board, planning, zoning) are recorded there too.
 - [ ] **311.** Look the city up on SeeClickFix. The helper lists the places
       named for it; by hand, `seeclickfix.com/api/v2/places?address=<City>, <ST>`
