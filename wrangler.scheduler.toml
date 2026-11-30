@@ -57,18 +57,19 @@ id = "1fc8797035b94556940004778d6fedf3"
 # Monday puts one message for each digest town on publick-digest, and this Worker, its consumer, sends a few
 # towns to an invocation, each with its own limits, so no one run sends to every town. A message whose tries
 # all stop goes to publick-digest-unsent, whose consumer (this Worker too) records the town as not reached.
-# The names must match DIGEST_QUEUE_NAME and DIGEST_DEAD_LETTER_QUEUE in digest.js, as written; the deploy
-# makes either queue that isn't there yet. At most a few invocations at once, as each sends through Buttondown.
+# The names must match DIGEST_QUEUE_NAME and DIGEST_DEAD_LETTER_QUEUE in digest.js, as written;
+# .github/workflows/worker.yml makes either queue that isn't there yet before it deploys. At most ten
+# invocations at once, as each sends through Buttondown.
 [[queues.producers]]
 binding = "DIGEST_QUEUE"
 queue = "publick-digest"
 
 [[queues.consumers]]
 queue = "publick-digest"
-max_batch_size = 10
+max_batch_size = 25
 max_batch_timeout = 5
 max_retries = 3
-max_concurrency = 5
+max_concurrency = 10
 dead_letter_queue = "publick-digest-unsent"
 
 [[queues.consumers]]

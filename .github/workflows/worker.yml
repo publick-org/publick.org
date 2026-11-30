@@ -234,13 +234,23 @@ jobs:
             exit 0
           fi
           # The list as a Worker variable too, while it fits in one (Cloudflare's 5 KB): an engine before the
-          # list in KV reads only the variable.
+          # list in KV reads only the variable (digest_towns.py --check fails a list past it on such an engine).
           vars=()
           if [ "${#DIGEST_TOWNS}" -le 5120 ]; then
             vars=(--var "DIGEST_TOWNS:$DIGEST_TOWNS")
+          elif ! grep -q TOWNS_KEY .publick-engine/worker/digest.js; then
+            echo "::error::The digest's towns are past 5 KB, and engine-version's scheduler reads them only from DIGEST_TOWNS."
+            exit 1
           else
             echo "The digest's towns are past 5 KB, so they're passed in DIGEST_STORE alone."
           fi
+          # The digest's queues (the scheduler's config), made if they aren't there: a deploy that names a queue
+          # that isn't there is refused.
+          for queue in $(sed -n 's/^queue = "\(.*\)"$/\1/p' wrangler.scheduler.toml | sort -u); do
+            if ! npx --yes wrangler@4.137.0 queues info "$queue" > /dev/null 2>&1; then
+              npx --yes wrangler@4.137.0 queues create "$queue"
+            fi
+          done
           npx --yes wrangler@4.137.0 deploy -c wrangler.scheduler.toml "${vars[@]}"
           printf '%s' "$SCHEDULER_GITHUB_TOKEN" | npx --yes wrangler@4.137.0 secret put GITHUB_TOKEN -c wrangler.scheduler.toml
           # The list the scheduler reads (the engine's worker/digest.js, TOWNS_KEY), one hostname a line. Written

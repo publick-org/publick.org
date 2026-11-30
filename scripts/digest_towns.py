@@ -12,8 +12,10 @@ Worker variable), and makes each town's Buttondown tag from it.
 --check fails when the list and the configs could disagree: a town with a
 [digest] table whose signup is off (or one without the table whose signup is
 on), two digest towns with one domain, or a DIGEST_TOWNS of its own in
-wrangler.scheduler.toml, which the deploy would override. The network workflow
-runs it on every pull request.
+wrangler.scheduler.toml, which the deploy would override. It also fails when
+the list outgrows what one Worker variable holds (VARIABLE_BYTES) while the
+engine's scheduler reads it only from that variable (an engine before the list
+in DIGEST_STORE). The network workflow runs it on every pull request.
 
     PYTHONPATH=../publick-engine python scripts/digest_towns.py            # the hostnames, comma-separated
     PYTHONPATH=../publick-engine python scripts/digest_towns.py --check    # exits 1 on a disagreement
@@ -33,6 +35,14 @@ from pipeline.network import TOWNS, slug, town_config, town_dirs
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEDULER_CONFIG = "wrangler.scheduler.toml"
+# Cloudflare's limit on one Worker variable's value, DIGEST_TOWNS (about 200 towns' hostnames).
+VARIABLE_BYTES = 5 * 1024
+
+
+def reads_store() -> bool:
+    """Whether the engine on the path reads the list from DIGEST_STORE (its worker/digest.js has TOWNS_KEY)."""
+    script = Path(digest.__file__).resolve().parent.parent / "worker" / "digest.js"
+    return script.is_file() and "TOWNS_KEY" in script.read_text(encoding="utf-8")
 
 
 def own_table(root: Path, name: str) -> bool:
@@ -68,6 +78,11 @@ def problems(root: Path, rows: list[tuple[str, str, bool]]) -> list[str]:
     hosts = [host for _, host, on in rows if on]
     found += [f"{host} is the domain of more than one town with a digest." for host in sorted(set(hosts))
               if hosts.count(host) > 1]
+    size = len(",".join(sorted(hosts)).encode())
+    if size > VARIABLE_BYTES and not reads_store():
+        found.append(f"The digest's towns are {size} bytes, past Cloudflare's limit of {VARIABLE_BYTES} on a Worker "
+                     "variable, and this engine's scheduler reads them only from DIGEST_TOWNS: move engine-version "
+                     "to an engine that reads them from DIGEST_STORE first.")
     scheduler = root / SCHEDULER_CONFIG
     if scheduler.is_file():
         if "DIGEST_TOWNS" in read_toml(scheduler).get("vars", {}):
