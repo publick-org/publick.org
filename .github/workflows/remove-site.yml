@@ -1,6 +1,9 @@
 # Takes a town's site down, for a town removed from the network: deletes
 # sites/<domain>/ in the sites bucket (its live manifest, current.json, and
-# its builds' manifests). The sites Worker then answers the address with "No
+# its builds' manifests), and the list of its saved PDFs' pages that its
+# manifests name (files/<host>/<prefix>.json, the engine's pipeline/deploy.py),
+# so the Worker stops naming its pages as their canonical address. The PDFs
+# themselves stay. The sites Worker then answers the address with "No
 # site here." (a 404) once its cached manifest expires, within a minute. The
 # files the site used stay in blobs/ until the daily prune (network.yml)
 # deletes those no other site uses.
@@ -49,7 +52,7 @@ jobs:
           SITES_SECRET_ACCESS_KEY: ${{ secrets.SITES_SECRET_ACCESS_KEY }}
         run: |
           python3 - <<'EOF'
-          import glob, os, re, sys, tomllib
+          import glob, json, os, re, sys, tomllib
           import boto3
 
           domain = os.environ["DOMAIN"].strip().lower()
@@ -69,8 +72,15 @@ jobs:
           if not keys:
               print(f"Nothing under {prefix}: the site is already gone.")
               sys.exit(0)
+          # The lists of its saved PDFs' pages that any of its manifests names: read before they're deleted.
+          lists = set()
+          for key in keys:
+              if key.endswith(".json"):
+                  manifest = json.loads(client.get_object(Bucket=bucket, Key=key)["Body"].read())
+                  lists |= {k for k in manifest.get("document_pages", []) if re.fullmatch(r"files/[^/]+/[^/]+\.json", k)}
           # The live manifest first, so the site stops being served even if a later deletion fails.
           keys.sort(key=lambda k: k != prefix + "current.json")
+          keys += sorted(lists)
           client.delete_object(Bucket=bucket, Key=keys[0])
           for i in range(1, len(keys), 1000):
               response = client.delete_objects(Bucket=bucket, Delete={
@@ -78,6 +88,6 @@ jobs:
               if response.get("Errors"):
                   sys.exit(f"::error::{len(response['Errors'])} deletions failed, "
                            f"e.g. {response['Errors'][0].get('Key')}")
-          print(f"Deleted {len(keys)} objects under {prefix}:")
+          print(f"Deleted {len(keys)} objects:")
           print("\n".join(keys))
           EOF
