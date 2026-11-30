@@ -1,0 +1,417 @@
+# Site configuration for Rockport, Massachusetts. Everything town-specific
+# lives here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Started on 2026-11-29 by the engine's helper (python -m pipeline.new_town),
+# from Essex's config.
+#
+# Rockport is governed by a five-member Select Board, with a Town
+# Administrator, and open Town Meeting (an Annual Town Meeting in the spring
+# and a Fall Town Meeting) as its legislature. Its website runs on CivicPlus:
+# the town's calendar lists meetings with their times and places
+# ([meetings.civicplus]), and every board's agendas and minutes are filed in
+# the town's Laserfiche repository ([laserfiche_meetings]), which answers a
+# file download with a browser check: its documents are linked, not saved,
+# but for the agendas the town's Agendas page also posts on its own website.
+# So the town boards' minutes aren't summarized. Most boards meet on Zoom; the
+# town's Zoom recordings aren't read either. The School Committee is the
+# Rockport Public Schools' own: its postings are in the town's repository too,
+# and the district posts its agendas and minutes on its website
+# ([page_meetings]); its meetings and Town Meeting are recorded by 1623
+# Studios, Cape Ann's community media station ([recordings]).
+# 311 requests go to SeeClickFix, which isn't read yet (see [absences]). Its
+# tax bill and budget figures are Massachusetts's ([finance]).
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; [strings.es], at
+# the end, can correct it.
+
+[site]
+name = "Rockport Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Rockport "
+domain = "rockport-ma.publick.org"
+tagline = "Public data on how Rockport, Massachusetts decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to town government in Rockport, Massachusetts"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "rockport-ma@publick.org"
+user_agent = "rockport-ma.publick.org (+https://rockport-ma.publick.org/about/)"
+
+# From the town website's stylesheets (www.rockportma.gov): its two most used
+# blues (121 and 108 uses); primary_soft a light tint of primary. Each passes
+# WCAG AA on white (7.7, 14.2 to 1).
+# Checked against the homepage: its blue icons and wordmark, and its navy
+# bands.
+[site.colors]
+primary = "#284ea6"
+primary_dark = "#162a50"
+primary_soft = "#eaedf6"
+
+[town]
+name = "Rockport"
+state_abbr = "MA"
+official_site = "https://www.rockportma.gov"
+# Rockport has no wards: its areas are its voting precincts (MassGIS's 2022
+# file has no WARD).
+areas = "precincts"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "When the Select Board, the School Committee, Town Meeting and the town's boards and committees meet, from the town calendar, the town's records portal and the school district's website, with agendas and minutes from 2026 on."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Graduation, attendance, and MCAS results compared with the state."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "Town budget"
+nav = "Budget"
+summary = "Where general fund money comes from and how it is spent, reserves, and the property tax limit."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, affordable housing, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The Select Board and the School Committee, and how to reach them."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "rockport-ma"
+
+# Public meetings, from the town calendar.
+[meetings]
+base_url = "https://www.rockportma.gov"
+archive_url = "https://www.rockportma.gov/Archive.aspx"
+archive_name = "town's Archive Center"
+governing_body = "Select Board"
+# The town's site resets some connections (4 of the helper's); a slower pace
+# and the client's retries help.
+request_delay = 5.0
+max_event_pages = 40
+
+# The town calendar, read month by month: the meetings the town lists before
+# their agendas are posted, with their times and places. "Upcoming Meetings"
+# is the town's calendar of public meetings; its other calendars are events,
+# holidays and the like.
+[meetings.civicplus]
+calendars = ["Upcoming Meetings"]
+# Some of its events aren't meetings: only titles naming a board are kept,
+# with the town's own names for some ("DPW Commissioners Meeting", "Fall Town
+# Meeting", "Millbrook Meadow Meeting", "Thacher and Straitsmouth Island
+# Meeting").
+include_pattern = '\b(boards?|commissions?|commissioners|committees?|subcommittees?|councils?|authority|trusts?|trustees|ZBA|task force|town meeting|millbrook meadow|thacher)\b'
+# Left out: the schools' councils of parents and staff that advise each
+# principal ("RPS MHS & ES Joint Council"), which aren't the town's or the
+# district's boards.
+exclude_pattern = '\bjoint council\b|\bschool council\b'
+
+# The calendar's names for boards the town's repository names otherwise.
+[meetings.aliases]
+"Rockport Housing Authority" = "Housing Authority"
+"Rockport School Committee" = "School Committee"
+"Rockport School Committee Policy Subcommittee" = "School Committee Policy Subcommittee"
+"Millbrook Meadow" = "Millbrook Meadow Committee"
+"Thacher and Straitsmouth Island" = "Thacher and Straitsmouth Islands Town Committee"
+"Tri-Board Joint Meeting of the Select Board, School Committee, Finance Committee" = "Joint Tri-Board"
+
+# Every board's agendas and minutes from the town's Laserfiche repository,
+# linked from https://www.rockportma.gov/129/Agendas. The School Committee's
+# and its subcommittees' agendas are filed as "School Committee Posting
+# 11 18-2026 7pm", so the search asks for postings too.
+[laserfiche_meetings]
+portal_url = "https://portal.laserfiche.com/Portal/"
+repository = "r-013b6fdc"
+page_url = "https://www.rockportma.gov/129/Agendas"
+source_name = "Town of Rockport"
+since = "2026-01-01"
+# The portal answers a request for a file with a browser check, never worked
+# around: its agendas and minutes are linked, not saved, and get no summaries,
+# but for the copies the page below posts on the town's own site.
+download = false
+copies_from = ["https://www.rockportma.gov/129/Agendas"]
+names = ["*Minutes*", "*Agenda*", "*Posting*"]
+# Left out: the schools' councils ("RPS School Council Posting", "RMHS School
+# Council Posting"), as on the calendar; the minutes filed as "TSIA", the
+# Thacher and Straitsmouth Islands Association's, a nonprofit that supports
+# the Town Committee (the committee's page); and a Memorial Day Committee
+# agenda dated "4-30-36" for 2026.
+exclude_pattern = '\bschool council\b|\bTSIA\b|\b4-30-36\b'
+# Each name the clerk gives a board, mapped to the board as the town's website
+# names it, with the older "Board of Selectmen" and the names' misspellings.
+# The number is how many of the newest 200 entries had it, when the helper
+# looked.
+[laserfiche_meetings.bodies]
+"Select Board" = "Select Board"   # 31
+"Planning Board" = "Planning Board"   # 26
+"Historical Commission" = "Historical Commission"   # 14
+"Conservation Commission" = "Conservation Commission"   # 9
+"Affordable Housing Trust" = "Affordable Housing Trust"   # 8
+"Zoning Board of Appeals" = "Zoning Board of Appeals"   # 8
+"Finance Committee" = "Finance Committee"   # 8
+"Ad Hoc Water Committee" = "Ad Hoc Water Committee"   # 7
+"Council on Aging" = "Council on Aging"   # 7
+"Housing Authority" = "Housing Authority"   # 7
+"Board of Health" = "Board of Health"   # 6
+"Millbrook Meadow Committee" = "Millbrook Meadow Committee"   # 6
+"Rights of Way Committee" = "Rights of Way Committee"   # 5
+"Cultural Council" = "Cultural Council"   # 4
+"Library Board of Trustees" = "Board of Library Trustees"   # 4
+"DPW Commissioners" = "DPW Commissioners"   # 4
+"Board of Library Trustees" = "Board of Library Trustees"   # 4
+"Granite Pier Committee" = "Granite Pier Committee"   # 4
+"Community Preservation Committee" = "Community Preservation Committee"   # 3
+"Board of Selectmen" = "Select Board"   # 3
+"Millbrook Meadow Committeee" = "Millbrook Meadow Committee"   # 3
+"Milllbrook Meadow Committee" = "Millbrook Meadow Committee"
+"Board of Fire Engineers" = "Board of Fire Engineers"   # 2
+"Government & By-Law Committee" = "Government and By-Law Committee"   # 2
+"Government and By-Law Committee" = "Government and By-Law Committee"
+"Government and By-Law Appointing Authority" = "Government and By-Law Appointing Authority"
+"Town Art Committee" = "Town Art Committee"   # 2
+"Thacher and Straitsmouth Island Town Committee" = "Thacher and Straitsmouth Islands Town Committee"   # 2
+"Thacher & Straitsmouth Island Town Committee" = "Thacher and Straitsmouth Islands Town Committee"
+"Historical Commision" = "Historical Commission"
+"Board of Assessors" = "Board of Assessors"
+"Board of Registrars" = "Board of Registrars"
+"Capital Improvement Planning Committee" = "Capital Improvement Planning Committee"
+"Eastern Essex Regional Public Health Coalition Advisory Board" = "Eastern Essex Regional Public Health Coalition Advisory Board"
+"Cape Ann Transportation Authority Advisory Board" = "Cape Ann Transportation Authority Advisory Board"
+"Memorial Day Committee" = "Memorial Day Committee"
+# A joint meeting of the Select Board, the School Committee and the Finance
+# Committee ("Tri Board Agenda 12-2-26 730pm"), named as one board ("Joint"
+# keeps the engine from listing it under each of the three).
+"Tri Board" = "Joint Tri-Board"
+# The School Committee's postings, and its subcommittees' ("Policy
+# Subcommittee Meeting Posting", "Communication and Advocacy Subcommittee
+# Posting").
+"School Committee" = "School Committee"
+"Policy Subcommittee" = "School Committee Policy Subcommittee"
+"Communication and Advocacy Subcommittee" = "School Committee Communication and Advocacy Subcommittee"
+
+# The School Committee's agendas and minutes, from the district's website
+# (www.rpk12.org, on ParentSquare): its Agendas page links each meeting's
+# agenda by its date ("November 18, 2026", "November 18, 2026 Policy
+# Subcommittee"), and its Minutes and Resources page each meeting's minutes
+# ("Minutes 10 21 26") and the slides shown at it ("SC Meeting Slide Deck
+# 10 21 26"), each a PDF. The minutes aren't in the town's repository.
+[page_meetings]
+page_url = "https://www.rpk12.org/agendas-2"
+other_pages = ["https://www.rpk12.org/minutes-and-resources-2"]
+source_name = "Rockport Public Schools"
+# The first run lists meetings from here, and documents are collected from
+# here on.
+since = "2026-07-01"
+body = "School Committee"
+# The Agendas page labels each agenda with its meeting's date alone.
+agenda_pattern = '\bagenda\b|^\s*[A-Z][a-z]+\.? \d{1,2},? \d{4}\b'
+exclude_pattern = '\bslide deck\b'
+
+[page_meetings.bodies]
+"Policy Subcommittee" = "School Committee Policy Subcommittee"
+"Communication & Advocacy" = "School Committee Communication and Advocacy Subcommittee"
+"Communication and Advocacy" = "School Committee Communication and Advocacy Subcommittee"
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py). Keys: STORAGE_ACCESS_KEY_ID,
+# STORAGE_SECRET_ACCESS_KEY.
+[storage]
+prefix = "rockport-ma"
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch, so the
+# town's history doesn't take the month's budget.
+[summaries]
+since = "2026-08-01"
+
+# The School Committee's meetings ("Rockport School Committee Meeting |
+# November 18, 2026") and Town Meeting ("Rockport Fall Town Meeting |
+# September 14, 2026", "Rockport Spring Town Meeting | April 11, 2026", and
+# its live streams, "🚨LIVE🚨 - Rockport Annual Town Meeting (Saturday, April
+# 11, 2026)") are recorded by 1623 Studios, Cape Ann's community media station
+# (formerly Cape Ann TV), and posted on its YouTube channel; the district's
+# Meeting Recordings page links each School Committee recording there, and
+# the committee's minutes say each meeting is "audio and video recorded for
+# later broadcasts". The channel carries Gloucester's, Essex's and
+# Manchester-by-the-Sea's meetings too, so each board is matched by a pattern
+# naming Rockport. YouTube is transcribed by Gemini from the video's link.
+# The town's other boards meet on Zoom; their recordings, on the town's
+# Recorded Zoom Meetings page, are behind Zoom's player and aren't read.
+[recordings]
+since = "2026-11-01"
+
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCNazNGO0xUOdRfvvkEGrD4g"
+
+[recordings.sources.boards]
+"School Committee" = '^Rockport School Committee\b'
+"Town Meeting" = '^(?:🚨\s*LIVE\s*🚨\s*-?\s*)?Rockport (?:Annual |Fall |Spring |Special )*Town Meeting\b'
+
+# How residents can take part, per board, shown on its meeting pages. Only
+# what the town and the school district have published; each entry names its
+# source. From the Select Board's page (it meets every other Tuesday at 6 pm,
+# on Zoom) and its agenda of December 1, 2026 (its Zoom link and call-in
+# number, and Public Comment at the start and the end of the meeting).
+[participation."Select Board"]
+comment = "The Board meets on Zoom, usually every other Tuesday at 6 p.m.; each agenda gives the meeting's Zoom link and a number to call in. Its agendas have a public comment period at the start of the meeting and another at the end. To write to the Board, email selectmen@rockportma.gov."
+source_title = "the Select Board's page"
+source_url = "https://www.rockportma.gov/350/Select-Board"
+video_title = "the town's Recorded Zoom Meetings page"
+video_url = "https://www.rockportma.gov/598/Recorded-Zoom-Meetings"
+
+# From the district's Public Participation page (its policy on public
+# comment), its School Committee page (where and when it meets) and its
+# Members page (the Committee's address, and the note to include a name,
+# address and phone number).
+[participation."School Committee"]
+comment = "The Committee hears public comment at the start of each regular meeting: sign in to speak, up to three minutes a speaker and 15 minutes in all, on matters within the Committee's authority. It generally meets on the first and third Wednesday of each month during the school year at 7 p.m., in the Brenner Room of the Rockport Public Library, 17 School Street. To write to the Committee, email schoolcommittee@rpk12.org with your name, address and phone number."
+source_title = "the district's Public Participation page"
+source_url = "https://www.rpk12.org/public-participation"
+video_title = "the district's Meeting Recordings page"
+video_url = "https://www.rpk12.org/meeting-recordings"
+
+# Terms that come up on agendas and minutes, explained on each meeting page
+# where they appear. Acronyms match exactly; other terms ignore case. From the
+# Town Clerk's Elections page (its key dates list an Annual Town Meeting in
+# April and a Fall Town Meeting in September) and the town calendar's
+# "Tri-Board Joint Meeting of the Select Board, School Committee, Finance
+# Committee".
+[[glossary]]
+term = "Fall Town Meeting"
+definition = "The Town Meeting Rockport holds each September, after its Annual Town Meeting in the spring."
+
+[[glossary]]
+term = "Tri-Board"
+definition = "A joint meeting of the Select Board, the School Committee and the Finance Committee."
+
+# School district figures from the state's education data portal (DESE).
+[schools]
+district_code = "02520000"
+district_name = "Rockport Public Schools"
+
+# Tax bill and budget figures (Mass. Division of Local Services). Some DLS
+# reports take the name, others the DOR code.
+[finance]
+dls_municipality = "Rockport"
+dls_code = "252"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids), and the state's
+# Subsidized Housing Inventory PDF (the town's name as the PDF lists it).
+[housing]
+bps_mcd = "57880"
+census_geo = "06000US2500957880"
+shi_name = "Rockport"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CS2557880000000, Rockport town, MA). City rates are not seasonally adjusted;
+# the state series is shown for context.
+[labor]
+local_series = "LAUCS255788000000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (town calendar)", file = "meetings/status.json", max_days = 2 },
+  { label = "Agendas and minutes (Laserfiche)", file = "meetings/laserfiche_status.json", max_days = 2 },
+  { label = "School Committee (district website)", file = "meetings/page_status.json", max_days = 2 },
+]
+
+# The About page's "What this site doesn't cover": why there's no 311 section.
+# The town takes requests through SeeClickFix (its homepage links its web
+# portal; place 9986, seeclickfix.com/rockport_2), answered by the town's
+# Department of Public Works, Police Department and Animal Control Officer,
+# each a SeeClickFix organization of its own: of the newest 100 requests
+# (2026-06-08 to 2026-11-10), 76 were closed. [seeclickfix] needs the town's
+# organization number for its Open311 list, which SeeClickFix's public pages
+# and APIs don't give (its organizations listing asks for a sign-in), and the
+# engine reads one organization's requests, not three.
+[absences]
+311 = "The town takes requests through SeeClickFix, split among three of its departments, which this site doesn't read yet."
+
+# Who represents you (the Officials page). Kept by hand from official town and
+# school websites; checked is the date the list was last checked against them.
+# Only town- and school-issued email addresses. Every seat is elected
+# townwide at the annual town election in May, so the Officials page has no
+# ward map. The town sets the election's day each year (May 7, 2024, May 13,
+# 2025, May 19, 2026, each a Tuesday).
+[officials]
+checked = "2026-11-29"
+# To fill in: next_election, the date of the 2027 annual town election, once
+#   the town gives it (the Town Clerk's Elections page or the election's
+#   warrant). Its bylaws, on eCode360, answer automated reading with a browser
+#   check, so their rule, if they have one, wasn't read.
+# No wards: data/static/rockport-precincts-2022.geojson (MassGIS) has the
+# voting precincts.
+
+# Names, officers, terms and town email addresses from the Select Board's page
+# and the town's staff directory (Dwight Valentine's entry gives a personal
+# address, so none is listed for him). Confirmed against the Town Clerk's
+# official results of the local elections of May 7, 2024 (Southard, Evans)
+# and May 19, 2026 (Murphy, Brackett), each for three years. The Elections
+# page posts no results for May 13, 2025; its sample ballot and the Clerk's
+# list of candidates have Valentine and Jonathan E. Lilja for the one seat,
+# and the Board's page lists Valentine with a term to 2028.
+[[officials.bodies]]
+name = "Select Board"
+url = "https://www.rockportma.gov/350/Select-Board"
+note = "Five members, elected townwide for staggered three-year terms at the annual town election in May. The Select Board is the town's executive body; the Town Administrator reports to it. Town Meeting, open to every registered voter, is the town's legislature. To write to the whole Board, email selectmen@rockportma.gov."
+members = [
+  { name = "Paul F. Murphy", seat = "At-large", role = "Chair", term_ends = "2029-05", email = "pmurphy@rockportma.gov" },
+  { name = "Don Southard", seat = "At-large", role = "Vice-Chair", term_ends = "2027-05", email = "dsouthard@rockportma.gov" },
+  { name = "Ross C. Brackett", seat = "At-large", term_ends = "2029-05", email = "rbrackett@rockportma.gov" },
+  { name = "Laura Evans", seat = "At-large", term_ends = "2027-05", email = "levans@rockportma.gov" },
+  { name = "Dwight Valentine", seat = "At-large", term_ends = "2028-05" },
+]
+
+# Names, officers and terms from the district's Members page (which also
+# gives members' home addresses and phones, left out here) and its School
+# Committee page. Confirmed against the Town Clerk's official results of May
+# 7, 2024 (Mark D. Lorenz, Jessica L. DeLisi) and May 19, 2026 (Nicole Sa
+# Altieri, Amy R. Oaks), each for three years; for May 13, 2025 the Clerk's
+# sample ballot has Tammie Titelbaum alone for the one seat. All five are on
+# the roll of the Committee's minutes of October 21, 2026, Oaks absent.
+[[officials.bodies]]
+name = "School Committee"
+url = "https://www.rpk12.org/members"
+note = "Five members, elected townwide for staggered three-year terms at the annual town election in May. Write to the whole Committee at schoolcommittee@rpk12.org, with your name, address and phone number."
+members = [
+  { name = "Amy Oaks", seat = "At-large", role = "Chair", term_ends = "2029-05" },
+  { name = "Mark Lorenz", seat = "At-large", role = "Vice-Chair", term_ends = "2027-05" },
+  { name = "Nicole Altieri", seat = "At-large", term_ends = "2029-05" },
+  { name = "Jessica Delisi", seat = "At-large", term_ends = "2027-05" },
+  { name = "Tammie Titelbaum", seat = "At-large", term_ends = "2028-05" },
+]
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]
