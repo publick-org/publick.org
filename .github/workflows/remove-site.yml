@@ -78,6 +78,13 @@ jobs:
               if key.endswith(".json"):
                   manifest = json.loads(client.get_object(Bucket=bucket, Key=key)["Body"].read())
                   lists |= {k for k in manifest.get("document_pages", []) if re.fullmatch(r"files/[^/]+/[^/]+\.json", k)}
+          # Only a list this site wrote last: a town moved to a new address with the same folder now writes it.
+          def written_here(key):
+              try:
+                  return json.loads(client.get_object(Bucket=bucket, Key=key)["Body"].read()).get("domain") == domain
+              except client.exceptions.NoSuchKey:
+                  return False
+          lists = {k for k in lists if written_here(k)}
           # The live manifest first, so the site stops being served even if a later deletion fails.
           keys.sort(key=lambda k: k != prefix + "current.json")
           keys += sorted(lists)
