@@ -237,13 +237,13 @@ sources = [
 # of September 14, 2026; no email addresses or phones, which only the city's
 # pages give.
 [officials]
-checked = "2026-11-01"
-# The next municipal election: the statewide general election of November 3,
-# 2026 (the date Pawtucket's Board of Canvassers gives at
-# pawtucketri.gov/board-of-canvassers/; the Central Falls Board of Canvassers
-# filed a meeting for that day on the Open Meetings portal). The council's
-# seats were on the ballot in 2022 and in 2024 (the official results).
-next_election = "2026-11-03"
+checked = "2026-11-30"
+# The next municipal election: the statewide general election of Tuesday,
+# November 7, 2028, the Tuesday after the first Monday in November of an even
+# year. The council's seats are elected for two years, as at the general
+# elections of 2022, 2024 and 2026 (the official results); the election of
+# November 3, 2026 is recorded in the council's incoming members.
+next_election = "2028-11-07"
 # The ward file is data/static/central-falls-precincts-2022.geojson (RIGIS):
 # the city's 7 voting precincts, each with its ward (RIGIS's Ward).
 wards_file = "central-falls-precincts-2022.geojson"
@@ -283,6 +283,24 @@ members = [
   { name = "Kevin K. Kazarian", seat = "Ward 3", ward = 3 },
   { name = "Anthony Solano", seat = "Ward 4", ward = 4, role = "Sworn in August 6, 2025" },
   { name = "Rafael Peguero", seat = "Ward 5", ward = 5 },
+]
+
+# The official results of the November 3, 2026 general election (Rhode Island
+# Board of Elections, electionresults.ri.gov, "Central Falls: Non-Partisan
+# City Council At-Large" and "Ward 1" to "Ward 5", official results as
+# of November 24, 2026). The council organizes on the first Monday of January
+# (its organizational meeting of January 6, 2025, under Section 2-104 of the
+# charter).
+[officials.bodies.incoming]
+takes_office = "2027-01-04"
+members = [
+  { name = "Tatiana Baena", seat = "At-large", term_ends = "2029-01" },
+  { name = "Alberto Rivas Lugo", seat = "At-large", term_ends = "2029-01" },
+  { name = "Laurilim Rosado-Martinez", seat = "Ward 1", ward = 1, term_ends = "2029-01" },
+  { name = "Jackeline Parra", seat = "Ward 2", ward = 2, term_ends = "2029-01" },
+  { name = "Kevin K. Kazarian", seat = "Ward 3", ward = 3, term_ends = "2029-01" },
+  { name = "Franklin Solano", seat = "Ward 4", ward = 4, term_ends = "2029-01" },
+  { name = "Rafael Peguero", seat = "Ward 5", ward = 5, term_ends = "2029-01" },
 ]
 
 # Names and officers from the school district's School Board page (its

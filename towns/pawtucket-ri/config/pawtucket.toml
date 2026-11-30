@@ -357,12 +357,14 @@ wards_url = "https://www.arcgis.com/home/item.html?id=9104ca2e5e9b4cdb9985e8935e
 # officials for 2025-2026 (revised June 2026, linked from the Board of
 # Canvassers' page).
 [officials]
-checked = "2026-11-01"
-# The next municipal election, from the Board of Canvassers' page
-# (pawtucketri.gov/board-of-canvassers/): the general election of November 3,
-# 2026. The mayor, the City Council and the School Committee were elected at
-# the general elections of 2022 and of 2024 (the official results).
-next_election = "2026-11-03"
+checked = "2026-11-30"
+# The next municipal election: the statewide general election of Tuesday,
+# November 7, 2028, the Tuesday after the first Monday in November of an even
+# year, for the mayor, the City Council and the School Committee, all elected
+# for two years (as at the general elections of 2022, 2024 and 2026, the
+# official results). The election of November 3, 2026 is recorded in the
+# bodies' incoming members.
+next_election = "2028-11-07"
 # The ward file is data/static/pawtucket-precincts-2022.geojson (RIGIS): the
 # city's 28 voting precincts, each with its council district (RIGIS's Ward).
 wards_file = "pawtucket-precincts-2022.geojson"
@@ -378,6 +380,17 @@ url = "https://pawtucketri.gov/mayors-office-2/"
 note = "Elected citywide."
 members = [
   { name = "Donald R. Grebien", seat = "Citywide", phone = "(401) 728-0500, ext. 281" },
+]
+
+# The official results of the November 3, 2026 general election (Rhode Island
+# Board of Elections, electionresults.ri.gov, "Pawtucket: Mayor", official
+# results as of November 24, 2026). Sworn in on the first Monday of
+# January after the election, as at the inauguration of January 6, 2025 (the
+# City Council's record of it, "for the 2025-2027 term").
+[officials.bodies.incoming]
+takes_office = "2027-01-04"
+members = [
+  { name = "Adam L. Greenman", seat = "Citywide", term_ends = "2029-01", phone = "(401) 728-0500, ext. 281" },
 ]
 
 # Names, seats, the president and email addresses from the City Council's
@@ -401,6 +414,25 @@ members = [
   { name = "Marlena Martins Stachowiak", seat = "District 6", ward = 6, term_ends = "2027-01", email = "mstachowiak@pawtucketri.gov" },
 ]
 
+# The official results of the November 3, 2026 general election (Rhode Island
+# Board of Elections, electionresults.ri.gov, "Pawtucket: City Council
+# At-Large" and "District 1" to "District 6", official results as of
+# November 24, 2026). Terms begin on the first Monday of January after the
+# election (the council's page).
+[officials.bodies.incoming]
+takes_office = "2027-01-04"
+members = [
+  { name = "Terrence E. Mercer", seat = "District 3", ward = 3, term_ends = "2029-01", email = "tmercer@pawtucketri.gov" },
+  { name = "Michael A. Araujo", seat = "At-large", term_ends = "2029-01", email = "maraujo@pawtucketri.gov" },
+  { name = "Roberto H. Moreno", seat = "At-large", term_ends = "2029-01", email = "rmoreno@pawtucketri.gov" },
+  { name = "Yesenia Rubio", seat = "At-large", term_ends = "2029-01", email = "yrubio@pawtucketri.gov" },
+  { name = "David P. Moran", seat = "District 1", ward = 1, term_ends = "2029-01", email = "dmoran@pawtucketri.gov" },
+  { name = "Mark J. Wildenhain", seat = "District 2", ward = 2, term_ends = "2029-01", email = "mjwildenhain@pawtucketri.gov" },
+  { name = "Neicy Coderre", seat = "District 4", ward = 4, term_ends = "2029-01", email = "ncoderre@pawtucketri.gov" },
+  { name = "Clovis C. Gregor", seat = "District 5", ward = 5, term_ends = "2029-01", email = "cgregor@pawtucketri.gov" },
+  { name = "Matthew P. Carvalho", seat = "District 6", ward = 6, term_ends = "2029-01" },
+]
+
 # Names and officers from the school district's School Committee page, which
 # says its members are elected for two years. The page gives personal email
 # addresses only, left out. Six are on the roll of October 13, 2026 (the
@@ -418,4 +450,19 @@ members = [
   { name = "Omar Reyes", seat = "At-large" },
   { name = "Angeliz Rosa", seat = "At-large" },
   { name = "Matthew Wildenhain", seat = "At-large" },
+]
+
+# The official results of the November 3, 2026 general election (Rhode Island
+# Board of Elections, electionresults.ri.gov, "Pawtucket: School Committee",
+# official results as of November 24, 2026).
+[officials.bodies.incoming]
+takes_office = "2027-01-04"
+members = [
+  { name = "Kimberly Grant", seat = "At-large", term_ends = "2029-01" },
+  { name = "Juan Pablo Barrera", seat = "At-large", term_ends = "2029-01" },
+  { name = "Joanne Bonollo", seat = "At-large", term_ends = "2029-01" },
+  { name = "Jennifer C. Bustamante", seat = "At-large", term_ends = "2029-01" },
+  { name = "Angeliz Rosa", seat = "At-large", term_ends = "2029-01" },
+  { name = "Matthew Wildenhain", seat = "At-large", term_ends = "2029-01" },
+  { name = "James T. Chellel Jr.", seat = "At-large", term_ends = "2029-01" },
 ]
