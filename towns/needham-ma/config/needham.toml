@@ -3,10 +3,11 @@
 # (github.com/publick-org/publick-engine).
 #
 # Needham's website runs on CivicPlus. Its boards and committees list their
-# meetings on the town's Public Meetings Calendar, each event linking its
-# agenda, and post their minutes in the town's Archive Center ("Agendas &
-# Minutes"). The Select Board has begun posting its agendas on the town's
-# CivicClerk portal too (November 2026). The minutes are text PDFs. The
+# meetings on the town's Public Meetings Calendar, each event with its
+# agenda's text, and post their agendas and minutes in the town's Archive
+# Center ("Agendas & Minutes"), whose minutes are read. The Select Board has
+# begun posting its agendas on the town's CivicClerk portal (November 2026),
+# where they're read. The minutes are text PDFs. The
 # School Committee is Needham Public Schools', which lists its meetings on the
 # town calendar and keeps its minutes in a document library on its SharpSchool
 # website ([sharpschool_meetings]). The Needham Channel records the Select
@@ -62,7 +63,7 @@ areas = "precincts"
 [[sections]]
 slug = "meetings"
 title = "Meetings"
-summary = "When the Select Board, the School Committee and the town's boards and committees meet, from the town calendar and its CivicClerk portal, with agendas, and minutes from the town's Archive Center and the school district's website from January 2026 on."
+summary = "When the Select Board, Town Meeting, the School Committee and the town's boards and committees meet, from the town calendar, with minutes from the town's Archive Center and the school district's website from January 2026 on, and the Select Board's agendas from its CivicClerk portal."
 status = "live"
 
 [[sections]]
@@ -122,23 +123,51 @@ request_delay = 5.0
 max_event_pages = 40
 
 # The town calendar, read month by month: the meetings the town lists before
-# their agendas are posted, with their times and places. Read: the calendars
-# whose events, over the last three months and the next three, were mostly
-# meetings. Not read: Community Events, Memorial Park Trustees Sign Board,
-# Park and Recreation.
+# their minutes are posted, with their times and places. An event's page has
+# the agenda's text but no file: the Select Board's agendas come from the
+# CivicClerk portal, and the Archive Center's agenda collections aren't read.
+# Read: the Public Meetings Calendar. Not read: Community Events (the board
+# names in it, from October to December 2026, are the Needham Community
+# Council's coat sale and holiday boutique), Memorial Park Trustees Sign Board
+# (the sign's postings), and Park and Recreation (no events).
 [meetings.civicplus]
 calendars = ["Public Meetings Calendar"]
-# Some of their events aren't meetings: only titles naming a board are kept.
-include_pattern = '\b(boards?|commissions?|committees?|subcommittees?|councils?|authority|trustees|ZBA|task force)\b'
-# To fill in: include_pattern leaves out these meetings, which a board's name
-#   in it can bring back: "Norfolk County Conservation District Meeting";
-#   "Substance Prevention Alliance of Needham (SPAN) - Quarterly Meeting".
-# To fill in: check the calendars read, and any left out that list meetings.
+# Some of their events aren't meetings: only titles naming a board are kept,
+# and Town Meeting's sessions. Left out as not the town's: the Norfolk County
+# Conservation District's meeting, and the Substance Prevention Alliance of
+# Needham's quarterly meeting. Notices of a Zoning Board of Appeals hearing
+# ("ZONING BOARD OF APPEALS -NOTICE OF PUBLIC HEARING -77 Wellesley Avenue")
+# are left out too: the Board's meeting that evening, where the hearing is
+# held, is listed on its own.
+include_pattern = '\b(boards?|commissions?|committees?|subcommittees?|councils?|authority|trustees|ZBA|task force|town meeting)\b'
+exclude_pattern = '\bnotice of public hearing\b'
 
+# Calendar names, and the CivicClerk portal's, renamed to the board's usual
+# name, as the Archive Center's minutes name it. The calendar writes some in
+# capitals, some with "Needham" before them, and a reposted agenda as
+# "Revised". Found with python -m pipeline.listings on 2026-11-30.
 [meetings.aliases]
-# To fill in: board names the engine doesn't fix itself: a calendar meeting
-#   next to an Agenda Center one of the same day, not shown as one, needs an
-#   alias (python -m pipeline.listings, in the report).
+"SELECT BOARD" = "Select Board"
+"REVISED SELECT BOARD" = "Select Board"
+"Needham Select Board" = "Select Board"
+"Needham Planning Board" = "Planning Board"
+"Needham School Committee Hybrid" = "School Committee"
+"Needham Historical Commission" = "Historical Commission"
+"Needham Human Rights Committee" = "Human Rights Committee"
+"Needham Commission on Disabilities" = "Commission on Disabilities"
+"Needham Golf Advisory Committee" = "Needham Golf Club Advisory Committee"
+"Board of Library Trustees" = "Library Board of Trustees"
+"Council on Aging Board of Director’s" = "Council on Aging"
+"PARK AND RECREATION COMMISSION" = "Park & Recreation Commission"
+"COMMUNITY PRESERVATION COMMITTEE" = "Community Preservation Committee"
+"CONSERVATION COMMISSION" = "Conservation Commission"
+"MINUTEMAN SCHOOL COMMITTEE" = "Minuteman School Committee"
+"Revised MOBILITY PLANNING & COORDINATION COMMITTEE" = "Mobility Planning & Coordination Committee"
+"Revised Board of Registrars" = "Board of Registrars"
+"Board of Assessors Posting and" = "Board of Assessors"
+"Technology Advisory Board Posting and" = "Technology Advisory Board"
+"ZONING BOARD OF APPEALS" = "Zoning Board of Appeals"
+"Needham Housing Authority Board of Commissioners and NHA Development Corporation" = "Housing Authority Board of Commissioners"
 
 # The town's CivicClerk portal: the Select Board's agendas from November 24,
 # 2026 on, and the Historical Commission's of November 23; before that, a few
@@ -160,6 +189,8 @@ minutes_since = "2026-01-01"
 # Archive collection names (without "Minutes") mapped to the boards' usual
 # names, as the calendar names them.
 [archive.aliases]
+"PPBC" = "Permanent Public Building Committee"
+"Youth Commission Notes /" = "Youth Commission"
 
 # The School Committee's minutes, from Needham Public Schools' document
 # library (district_info/school_committee/minutes): a folder a school year
