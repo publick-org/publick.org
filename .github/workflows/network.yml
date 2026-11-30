@@ -95,6 +95,7 @@ on:
       - .github/workflows/remove-site.yml
       - .github/workflows/worker.yml
       - scripts/expire_previews.py
+      - scripts/held_back.py
   pull_request:
     # A pull request that changes only these has no town to build or check.
     paths-ignore:
@@ -109,6 +110,7 @@ on:
       - .github/workflows/remove-site.yml
       - .github/workflows/worker.yml
       - scripts/expire_previews.py
+      - scripts/held_back.py
   workflow_dispatch:
     inputs:
       daily:
@@ -294,7 +296,7 @@ jobs:
               # The files the triggers above ignore build no town, so they're left out here too: a push of
               # only them starts no run, and stays in the next run's changes, where the plan would count a
               # file under .github/ as every town's. The same files as both paths-ignore lists.
-              no_town='^(\.github/(dependabot\.yml|workflows/(add-town|digest-test|engine|evaluate|preview|public-check|recordings|remove-site|worker)\.yml)|scripts/expire_previews\.py)$'
+              no_town='^(\.github/(dependabot\.yml|workflows/(add-town|digest-test|engine|evaluate|preview|public-check|recordings|remove-site|worker)\.yml)|scripts/(expire_previews|held_back)\.py)$'
               grep -vE "$no_town" changed.txt > changed.kept || true
               mv changed.kept changed.txt
               args+=(--changed changed.txt)
@@ -781,6 +783,24 @@ jobs:
           elif [ -n "$number" ]; then
             gh issue close "$number" --comment "Every town is caught up."
           fi
+
+      # Each open "engine held back" issue (engine.yml's), closed once every town it lists has published well
+      # since it was opened, on that engine or a later one (scripts/held_back.py, from those towns' run records
+      # alone), with a comment naming each town's publish.
+      # Even after a step before it failed, so a publish isn't missed before a later run's record replaces it.
+      - name: Close the issues for towns held back by an engine, once they've published
+        if: "!cancelled() && (needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && github.event_name != 'pull_request'"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh issue list --label "engine held back" --state open --limit 1000 --json number,body,createdAt \
+            | python scripts/held_back.py > "$RUNNER_TEMP/held-back.jsonl"
+          while IFS= read -r item; do
+            number=$(jq -r .number <<< "$item")
+            gh issue close "$number" --comment "$(jq -r .comment <<< "$item")"
+            echo "Closed #$number: its towns have published since."
+          done < "$RUNNER_TEMP/held-back.jsonl"
 
       # The main boards' meetings of the last week, by how far each got toward a summary from its recording,
       # from towns/*/data/run.json (the engine's network.py recordings): one issue, its text replaced after

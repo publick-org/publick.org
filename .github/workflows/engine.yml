@@ -15,7 +15,8 @@
 # those towns are held back: each keeps the site it has (a build that fails
 # its checks isn't published), and an issue names them, assigned to the
 # ALERT_ASSIGNEE secret's account. Its data is still fetched every day. Once the engine or the
-# town is fixed, its next run publishes it again.
+# town is fixed, its next run publishes it again. The network run closes the issue once every town it
+# names has published since (scripts/held_back.py).
 #
 # If more towns fail, or anything but a town (the plan, say), nothing is
 # merged: the pull request stays open with its failed run, the towns stay on
@@ -175,7 +176,7 @@ jobs:
               --description "A town whose site failed its checks on a new engine" 2>/dev/null || true
             GH_TOKEN="$WORKFLOW_TOKEN" gh issue create --title "$title" --label "engine held back" \
               ${ALERT_ASSIGNEE:+--assignee "$ALERT_ASSIGNEE"} \
-              --body "Engine [$newest](https://github.com/publick-org/publick-engine/releases/tag/$newest) moved every town but these. $note Close this issue when they're published again."
+              --body "Engine [$newest](https://github.com/publick-org/publick-engine/releases/tag/$newest) moved every town but these. $note This issue closes by itself once each of them has published again."
           fi
           # Squashed, as this repository's other pull requests are; as a merge commit where the repository
           # doesn't allow squashing.
