@@ -1,8 +1,8 @@
 {
   "town": "bristol",
   "folder": "bristol-ct",
-  "started_at": "2026-11-29T09:10:41+00:00",
-  "finished_at": "2026-11-29T09:16:13+00:00",
+  "started_at": "2026-11-30T09:10:56+00:00",
+  "finished_at": "2026-11-30T09:15:43+00:00",
   "engine": "v1.116.0",
   "fetched": true,
   "steps": [
@@ -10,37 +10,37 @@
       "name": "Fetch new data",
       "ok": true,
       "error": null,
-      "seconds": 120.9
+      "seconds": 101.6
     },
     {
       "name": "Build site",
       "ok": true,
       "error": null,
-      "seconds": 119.1
+      "seconds": 122.5
     },
     {
       "name": "Check site",
       "ok": true,
       "error": null,
-      "seconds": 36.9
+      "seconds": 37.2
     },
     {
       "name": "Publish site",
       "ok": true,
       "error": null,
-      "seconds": 2.6
+      "seconds": 24.9
     },
     {
       "name": "Check live site",
       "ok": true,
       "error": null,
-      "seconds": 0.8
+      "seconds": 0.5
     }
   ],
   "update": {
     "town": "bristol",
     "sources": "all",
-    "started_at": "2026-11-29T09:10:41+00:00",
+    "started_at": "2026-11-30T09:10:57+00:00",
     "ok": true,
     "steps": [
       {
@@ -48,7 +48,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 85.9,
+        "seconds": 85.7,
         "cadence": "continuous"
       },
       {
@@ -56,7 +56,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.5,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -82,7 +82,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.7,
+        "seconds": 0.5,
         "cadence": "continuous"
       },
       {
@@ -99,7 +99,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 1.0,
+        "seconds": 0.7,
         "cadence": "continuous"
       },
       {
@@ -152,7 +152,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 17.6,
+        "seconds": 11.2,
         "cadence": "continuous"
       },
       {
@@ -160,7 +160,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 1.7,
+        "seconds": 1.1,
         "cadence": "continuous"
       },
       {
@@ -170,15 +170,16 @@
         "error": null,
         "seconds": 0,
         "cadence": "yearly",
-        "skipped": "checked 28 days ago; checked every 30 days"
+        "skipped": "checked 29 days ago; checked every 30 days"
       },
       {
         "name": "Fetch unemployment",
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.6,
-        "cadence": "monthly"
+        "seconds": 0,
+        "cadence": "monthly",
+        "skipped": "checked 0 days ago; checked every 7 days"
       },
       {
         "name": "Fetch school figures",
@@ -187,24 +188,24 @@
         "error": null,
         "seconds": 0,
         "cadence": "yearly",
-        "skipped": "checked 27 days ago; checked every 30 days"
+        "skipped": "checked 28 days ago; checked every 30 days"
       },
       {
         "name": "Fetch budget figures",
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 6.6,
-        "cadence": "yearly"
+        "seconds": 0,
+        "cadence": "yearly",
+        "skipped": "checked 0 days ago; checked every 7 days"
       },
       {
         "name": "Fetch housing figures",
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0,
-        "cadence": "monthly",
-        "skipped": "checked 5 days ago; checked every 7 days"
+        "seconds": 0.3,
+        "cadence": "monthly"
       },
       {
         "name": "Fetch place",
@@ -219,7 +220,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.4,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -236,7 +237,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 4.6,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -244,7 +245,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.4,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -281,21 +282,21 @@
     {
       "label": "Meetings (CivicClerk)",
       "file": "meetings/status.json",
-      "updated_at": "2026-11-29T04:10:42-05:00",
+      "updated_at": "2026-11-30T04:10:57-05:00",
       "max_days": 2,
       "stale": false
     },
     {
       "label": "Board of Education meetings (BoardBook)",
       "file": "meetings/boardbook_status.json",
-      "updated_at": "2026-11-29T04:12:09-05:00",
+      "updated_at": "2026-11-30T04:12:24-05:00",
       "max_days": 2,
       "stale": false
     },
     {
       "label": "Board of Education minutes (school district website)",
       "file": "meetings/page_status.json",
-      "updated_at": "2026-11-29T04:12:08-05:00",
+      "updated_at": "2026-11-30T04:12:23-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -386,9 +387,9 @@
     "Correction for Economic and Community Development Board 2026-11-05: its recording summary was made again after the correction was checked on 2026-11-09, so it isn't shown. Check it again."
   ],
   "ok": true,
-  "last_good_at": "2026-11-29T09:42:36+00:00",
-  "full_fetch_at": "2026-11-29T09:16:13+00:00",
-  "data_bytes": 3734510,
+  "last_good_at": "2026-11-30T09:15:43+00:00",
+  "full_fetch_at": "2026-11-30T09:15:43+00:00",
+  "data_bytes": 3734462,
   "data_bytes_added": 2,
   "activity": {
     "boards": 59,
@@ -414,8 +415,8 @@
     "vote_counts_left_out": 111
   },
   "recordings": {
-    "since": "2026-11-22",
-    "until": "2026-11-28",
+    "since": "2026-11-23",
+    "until": "2026-11-29",
     "held": 1,
     "next_day": 0,
     "steps": {
@@ -438,9 +439,9 @@
     ]
   },
   "documents": {
-    "since": "2026-08-31",
-    "until": "2026-11-28",
-    "held": 142,
+    "since": "2026-09-01",
+    "until": "2026-11-29",
+    "held": 141,
     "boards": 47,
     "counts": {
       "no_documents": 0,
@@ -485,7 +486,7 @@
     "backlog": {}
   },
   "gemini": {
-    "at": "2026-11-29T02:24:27-05:00",
+    "at": "2026-11-30T02:24:35-05:00",
     "refused": 0,
     "transcribed": 0,
     "last_transcribed_at": "2026-11-19T12:26:34-05:00"
@@ -493,7 +494,5 @@
   "officials": {
     "checked_at": "2026-11-29T04:12:37-05:00",
     "leads": []
-  },
-  "published_at": "2026-11-29T09:42:36+00:00",
-  "published_engine": "v1.116.0"
+  }
 }

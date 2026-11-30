@@ -13,24 +13,30 @@
     },
     "CivicClerk": {
       "listed": 5,
-      "updated_at": "2026-11-29T04:24:47-05:00"
+      "updated_at": "2026-11-30T04:47:30-05:00"
     },
     "city calendar": {
       "listed": 86,
       "updated_at": "2026-11-29T04:24:47-05:00"
     }
   },
-  "errors": [],
-  "event_pages_checked": 18,
-  "failed_calendars": [],
+  "errors": [
+    "city calendar: https://www.salemma.gov/Calendar.aspx?CID=0&view=list&month=11&year=2026: HTTPSConnectionPool(host='www.salemma.gov', port=443): Max retries exceeded with url: /Calendar.aspx?CID=0&view=list&month=11&year=2026 (Caused by ConnectTimeoutError(<HTTPSConnection(host='www.salemma.gov', port=443) at 0x73298ed022a0>, 'Connection to www.salemma.gov timed out. (connect timeout=30.0)'))",
+    "Agenda Center: https://www.salemma.gov/AgendaCenter/Search/?term=&CIDs=all&startDate=01/01/2026&endDate=01/29/2027&dateRange=&dateSelector=: HTTPSConnectionPool(host='www.salemma.gov', port=443): Max retries exceeded with url: /AgendaCenter/Search/?term=&CIDs=all&startDate=01/01/2026&endDate=01/29/2027&dateRange=&dateSelector= (Caused by ConnectTimeoutError(<HTTPSConnection(host='www.salemma.gov', port=443) at 0x73298ed01f70>, 'Connection to www.salemma.gov timed out. (connect timeout=30.0)'))"
+  ],
+  "event_pages_checked": 0,
+  "failed_calendars": [
+    "city calendar",
+    "Agenda Center"
+  ],
   "filed_with_meeting": {
     "count": 0,
     "listings": []
   },
-  "listed_in_feed": 641,
+  "listed_in_feed": 5,
   "new_meetings": 0,
   "renamed": 0,
-  "requests": 11,
+  "requests": 9,
   "seen_once_beside_another": [
     {
       "beside": [

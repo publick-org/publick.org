@@ -1,0 +1,406 @@
+# Site configuration for Needham, Massachusetts. Everything town-specific
+# lives here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Needham's website runs on CivicPlus. Its boards and committees list their
+# meetings on the town's Public Meetings Calendar, each event with its
+# agenda's text, and post their agendas and minutes in the town's Archive
+# Center ("Agendas & Minutes"), whose minutes are read. The Select Board has
+# begun posting its agendas on the town's CivicClerk portal (November 2026),
+# where they're read. The minutes are text PDFs. The
+# School Committee is Needham Public Schools', which lists its meetings on the
+# town calendar and keeps its minutes in a document library on its SharpSchool
+# website ([sharpschool_meetings]). The Needham Channel records the Select
+# Board, the School Committee, the Planning Board and the Zoning Board of
+# Appeals on its TelVue player ([recordings]). 311 requests go to the
+# town's SeeClickFix portal ("Report a Non-Emergency Public Works Issue"),
+# whose public requests are read as [seeclickfix]. Town Meeting, the town's
+# legislature, is a representative town meeting, its members elected by
+# precinct. The state sources (DLS, DESE, BLS, Census, the Subsidized Housing
+# Inventory) are the same as Malden's.
+#
+# Started on 2026-11-30 by the engine's helper (python -m pipeline.new_town),
+# from Essex's config.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; [strings.es], at
+# the end, can correct it.
+
+[site]
+name = "Needham Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Needham "
+domain = "needham-ma.publick.org"
+tagline = "Public data on how Needham, Massachusetts responds, decides, and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to town government in Needham, Massachusetts"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "needham-ma@publick.org"
+user_agent = "needham-ma.publick.org (+https://needham-ma.publick.org/about/)"
+
+# From the town website's stylesheets (www.needhamma.gov): its two most used
+# blues (105 and 16 uses), the blue of its header and links; the most used of
+# another hue (65 uses), the gold of its buttons, darkened from #fecc4e (1.5
+# to 1) to pass; primary_soft a light tint of primary. Each passes WCAG AA on
+# white (6.7, 12.1, 4.6 to 1).
+[site.colors]
+primary = "#005cad"
+primary_dark = "#003767"
+primary_soft = "#e6eff7"
+accent = "#8e722c"
+
+[town]
+name = "Needham"
+state_abbr = "MA"
+official_site = "https://www.needhamma.gov"
+# Needham has no wards: its areas are its voting precincts (MassGIS's 2022
+# file has no WARD).
+areas = "precincts"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "When the Select Board, the School Committee and the town's boards and committees meet, from the town calendar, with minutes from the town's Archive Center from January 2026 on and the School Committee's from July 2026, and the Select Board's agendas from its CivicClerk portal."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Graduation, attendance, and MCAS results compared with the state."
+status = "live"
+
+[[sections]]
+slug = "311"
+title = "311 Requests"
+nav = "311"
+summary = "How fast the town responds to service requests on SeeClickFix, by category and precinct."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "Town budget"
+nav = "Budget"
+summary = "Where general fund money comes from and how it is spent, reserves, and the property tax limit."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, affordable housing, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The Select Board and the School Committee, and how to reach them."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "needham-ma"
+
+# Public meetings, from the town calendar and its CivicClerk portal, with
+# minutes from its Archive Center.
+[meetings]
+base_url = "https://www.needhamma.gov"
+archive_url = "https://www.needhamma.gov/Archive.aspx"
+archive_name = "town's Agendas & Minutes archive"
+governing_body = "Select Board"
+# The town's site resets some connections (4 of the helper's); a slower pace
+# and the client's retries help.
+request_delay = 5.0
+max_event_pages = 40
+
+# The town calendar, read month by month: the meetings the town lists before
+# their minutes are posted, with their times and places. An event's page has
+# the agenda's text but no file: the Select Board's agendas come from the
+# CivicClerk portal, and the Archive Center's agenda collections aren't read.
+# Read: the Public Meetings Calendar. Not read: Community Events (the board
+# names in it, from October to December 2026, are the Needham Community
+# Council's coat sale and holiday boutique), Memorial Park Trustees Sign Board
+# (the sign's postings), and Park and Recreation (no events).
+[meetings.civicplus]
+calendars = ["Public Meetings Calendar"]
+# Some of their events aren't meetings: only titles naming a board are kept
+# (with "commissioners", "trust", "district", "retirement" and "working group"
+# for the Commissioners of Trust Funds, the Affordable Housing Trust Fund, the
+# West Suburban Veterans District and the Charles River Health District, the
+# Contributory Retirement System, and the town's working groups). Left out:
+# the Substance Prevention Alliance of Needham's quarterly meeting, the Town
+# Clerk's public notices, and public forums. Notices of a hearing are left out
+# too ("ZONING BOARD OF APPEALS NOTICE OF PUBLIC HEARING - 260 Chestnut St",
+# "LEGAL NOTICE Planning Board, TOWN OF NEEDHAM NOTICE OF HEARING", "Sign
+# By-law Notice of Hearing"): the board's meeting that evening, where the
+# hearing is held, is listed on its own. "Planning Board - LEGAL NOTICE" is
+# kept: it names the board, and is shown as one with its meeting. A
+# subcommittee written after its board without "Subcommittee" at its end
+# ("Select Board - Subcommittee to Study the Minuteman School") is read as the
+# board's own meeting.
+include_pattern = '\b(boards?|commissions?|commissioners|committees?|subcommittees?|councils?|authority|trusts?|trustees?|district|retirement|working group|ZBA|task force)\b'
+exclude_pattern = '^legal notice\b|\bnotice of (rescheduled )?(public )?hearing\b'
+
+# Calendar names renamed to the board's usual name, as the Archive Center's
+# minutes name it, where they differ by more than capitals, "&" or the words
+# the engine leaves out of a listing's name itself ("Revised", "Hybrid",
+# "Meeting Notice"). Found with python -m pipeline.listings on 2026-11-30, and
+# from the calendar's titles from April 2026 to January 2027. The CivicClerk
+# portal's names are read with these too, a key found anywhere in an event's
+# name: none is a board's name alone, so none takes a joint meeting or a
+# subcommittee's for the board's.
+[meetings.aliases]
+"Needham Select Board" = "Select Board"
+"Needham Planning Board" = "Planning Board"
+"Needham School Committee" = "School Committee"
+"Virtual Needham School Committee" = "School Committee"
+"Needham Historical Commission" = "Historical Commission"
+"Needham Human Rights Committee" = "Human Rights Committee"
+"Needham Commission on Disabilities" = "Commission on Disabilities"
+"Needham Golf Advisory Committee" = "Needham Golf Club Advisory Committee"
+"Needham Affordable Housing Trust Fund" = "Affordable Housing Trust Fund"
+"Needham Biosafety Committee" = "Biosafety Committee"
+"Board of Library Trustees" = "Library Board of Trustees"
+"Arts and Exhibitions Committee" = "Library Arts and Exhibitions Committee"
+"Needham Free Public Library Arts and Exhibitions Committee" = "Library Arts and Exhibitions Committee"
+"Council on Aging Board of Director’s" = "Council on Aging"
+"The Needham Council on Aging Board of Director’s" = "Council on Aging"
+"Needham Council on Aging Board of Director’s" = "Council on Aging"
+"Charles River Health District Shared Services Arrangement Towns of Dover, Medfield, Needham, Sherborn" = "Charles River Health District Shared Services Arrangement"
+"Town of Needham Conservation Commission" = "Conservation Commission"
+"Park and Recreation Commission Town of Needham, Massachusetts" = "Park & Recreation Commission"
+"Trustee of Memorial Park" = "Trustees of Memorial Park"
+"Retirement Board" = "Contributory Retirement System"
+"Needham Housing Authority" = "Housing Authority Board of Commissioners"
+"Needham Housing Authority Board of Commissioners and NHA Development Corporation" = "Housing Authority Board of Commissioners"
+
+# The town's CivicClerk portal: the Select Board's agendas from November 24,
+# 2026 on, and the Historical Commission's of November 23; before that, one
+# Finance Committee event (June 12, 2026) with no files.
+[meetings.civicclerk]
+api_url = "https://needhamma.api.civicclerk.com/v1"
+portal_url = "https://needhamma.portal.civicclerk.com"
+# Meetings, agendas, and minutes are collected from here on.
+since = "2026-01-01"
+
+# Minutes from the town's Archive Center ("Agendas & Minutes"): a collection a
+# board ("Select Board Minutes", "Planning Board Minutes"), each item titled
+# with the meeting's date. Its agenda collections aren't read: the engine reads
+# an Archive Center's minutes only. The Select Board's collection holds its
+# appointment subcommittees' minutes too, which are filed as the Select
+# Board's subcommittee meetings. Collections whose items aren't dated ("2026
+# February Youth & Family Minutes", "NCOD Minutes - June 2025") aren't read.
+[archive]
+index = "Archive.aspx"
+minutes_since = "2026-01-01"
+
+# Archive collection names (without "Minutes") mapped to the boards' usual
+# names, as the calendar names them.
+[archive.aliases]
+"PPBC" = "Permanent Public Building Committee"
+"Needham Contributory Retirement System" = "Contributory Retirement System"
+"Library Board of Trustees_Arts and Exhibits Committee" = "Library Arts and Exhibitions Committee"
+"Bio Safety Committee" = "Biosafety Committee"
+"Rail Trail Advisory Cmte" = "Rail Trail Advisory Committee"
+"Memorial Park Trustees" = "Trustees of Memorial Park"
+"Solid Waste Recycling Advisory Committee" = "Solid Waste Disposal & Recycling Advisory Committee"
+
+# The School Committee's minutes, from Needham Public Schools' document
+# library (district_info/school_committee/minutes): a folder a school year
+# ("2026-2027 School Committee Minutes"), each file named by its meeting's
+# date ("October 20, 2026 School Committee Meeting Minutes"). Read from July
+# 2026: the earlier files, in the 2025-2026 folder, are numbered ("1_June 16,
+# 2026 School Committee Meeting Minutes"), which the engine doesn't read as a
+# date; they're listed as not recognized in the run's summary. Its meetings
+# are listed on the town calendar; the district's agenda library isn't read.
+[sharpschool_meetings]
+page_url = "https://www.needham.k12.ma.us/district_info/school_committee/minutes"
+source_name = "Needham Public Schools"
+since = "2026-07-01"
+body = "School Committee"
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py). Keys: STORAGE_ACCESS_KEY_ID,
+# STORAGE_SECRET_ACCESS_KEY.
+[storage]
+prefix = "needham-ma"
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, the first of the month about three months
+# before launch, so the town's history doesn't take the month's budget.
+[summaries]
+since = "2026-08-01"
+
+# The boards' meetings below, transcribed from their recordings for a summary
+# the day after, until the minutes come (the engine's pipeline/recordings.py).
+[recordings]
+since = "2026-11-30"
+
+# The Needham Channel's TelVue player, which needhamchannel.org embeds and the
+# School Committee's agendas and meeting dates page name ("broadcast on the
+# Needham Channel"): a playlist a board, each recording titled "Needham Select
+# Board, 11/24/26", "Needham School Committee, 11/17/26": the Select Board
+# (6260), the School Committee (6261), the Planning Board (6274) and the
+# Zoning Board of Appeals (6262). Town Meeting's playlist (6267) is left out: the town calendar
+# doesn't list its sessions, so its recordings would match no meeting. Its
+# other playlists are sports, concerts, news and community programs.
+[[recordings.sources]]
+platform = "telvue"
+player = "O7e6JrKKSJ3H_TX3VgEvpbSSL7Dbnrk2"
+playlists = [6260, 6261, 6274, 6262]
+boards = "listed"
+
+# How residents can take part, per board, shown on its meeting pages. The
+# Select Board's from its policy SB-ADMIN-006, Public Participation in
+# Meetings; the School Committee's from its agendas. Both boards' meetings
+# are broadcast and streamed by the Needham Channel, which the School
+# Committee's agendas name.
+[participation."Select Board"]
+comment = "Each regular meeting begins with a Public Comment Period, generally no more than ten minutes, for comments on matters within the Select Board's authority. Speakers give their name and town of residence and have three minutes. Telling the Town Manager's office by the end of the business day before the meeting is encouraged but not required. Written comments can be sent to selectboard@needhamma.gov two business days before the meeting."
+source_title = "Select Board Policy SB-ADMIN-006, Public Participation in Meetings"
+source_url = "https://www.needhamma.gov/DocumentCenter/View/24339/SB-ADMIN-006-Public-Participation-in-Meetings"
+video_title = "the Needham Channel"
+video_url = "https://www.needhamchannel.org/"
+
+[participation."School Committee"]
+comment = "Each meeting begins with Public Comment. Comment can be given in person or by Zoom, with the link given on the meeting's agenda; the Zoom webinar closes once public comment ends."
+source_title = "School Committee agenda of November 17, 2026"
+source_url = "https://www.needham.k12.ma.us/district_info/school_committee/agendas"
+video_title = "the Needham Channel"
+video_url = "https://www.needhamchannel.org/"
+
+# Terms of Needham's own, from its General By-Laws.
+[[glossary]]
+term = "PPBC"
+definition = "The Permanent Public Building Committee, set up by the town's General By-Laws to oversee the design, including feasibility studies, and the construction, alteration or enlargement of the town's buildings."
+
+[[glossary]]
+term = "Town Meeting member"
+definition = "Needham's Town Meeting is a representative town meeting: its members are elected by precinct at the annual town election, for three-year terms, and only they vote at Town Meeting."
+
+# School district figures from the state's education data portal (DESE).
+[schools]
+district_code = "01990000"
+district_name = "Needham Public Schools"
+
+# Tax bill and budget figures (Mass. Division of Local Services). Some DLS
+# reports take the name, others the DOR code.
+[finance]
+dls_municipality = "Needham"
+dls_code = "199"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids), and the state's
+# Subsidized Housing Inventory PDF (the town's name as the PDF lists it).
+[housing]
+bps_mcd = "44105"
+census_geo = "06000US2502144105"
+shi_name = "Needham"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CS2544105000000, Needham town, MA). City rates are not seasonally adjusted;
+# the state series is shown for context.
+[labor]
+local_series = "LAUCS254410500000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (town calendar and CivicClerk)", file = "meetings/status.json", max_days = 2 },
+  { label = "School Committee minutes (school district website)", file = "meetings/sharpschool_status.json", max_days = 2 },
+  { label = "311 requests", file = "311/status.json", max_days = 2 },
+  { label = "311 scorecard", file = "311/scorecard.json", field = "generated_at", max_days = 2 },
+]
+
+# 311 requests, from SeeClickFix (public requests only). The town's
+# organization is 365 ("Needham, MA"), the service provider SeeClickFix's
+# Needham page (seeclickfix.com/needham, place 10017) lists, whose web portal
+# (seeclickfix.com/web_portal/rN9AFXJQehiJjKeMTHx9Xhw2) the town's homepage
+# links as "Report a Non-Emergency Public Works Issue". Its Open311 services
+# (seeclickfix.com/open311/v2/365/services.json) are 24 request types, all
+# "Town of Needham". It's in use: 2,899 requests in the place, and of the
+# newest 20 on 2026-11-30, 4 acknowledged and 3 closed.
+[seeclickfix]
+organization_id = 365
+report_url = "https://seeclickfix.com/web_portal/rN9AFXJQehiJjKeMTHx9Xhw2/report/category"
+# The month the full history starts (python -m pipeline.fetch_311 --backfill).
+# Older requests are included only while they are still open.
+history_since = "2026-01"
+# Request types about a household that the engine's own sensitive categories
+# don't name: their requests are shown to the block.
+sensitive_categories = [
+  "Water Restriction - Reports",
+  "Animal Issues (S007)",
+]
+precincts_file = "needham-precincts-2022.geojson"
+wards_publisher = "MassGIS"
+wards_year = "2022"
+wards_url = "https://gis.data.mass.gov/maps/aec5130790814ace94438d3bcf23cf9a"
+
+# Who represents you (the Officials page). Kept by hand from official town and
+# school websites; checked is the date the list was last checked against them.
+# Only town- and school-issued email addresses: the School Committee's page
+# also lists members' own phones and home addresses, which aren't used.
+[officials]
+checked = "2026-11-30"
+# The annual town election: the second Tuesday in April (General By-Laws,
+# 1.1.1), April 13, 2027. The last two were on April 8, 2025 and April 14,
+# 2026.
+next_election = "2027-04-13"
+# No wards: data/static/needham-precincts-2022.geojson (MassGIS) has the
+# voting precincts, for 311.
+
+# Names from the Town Clerk's results of the annual town elections of 2024
+# (Keane, Levy), April 8, 2025 (Frail) and April 14, 2026 (Dermody, Dowd),
+# each "for three years"; all five, with Heidi Frail as Chair, are on the roll
+# of the Board's minutes of September 22, 2026. The Board's page gives one
+# address for the whole Board.
+[[officials.bodies]]
+name = "Select Board"
+url = "https://www.needhamma.gov/488/Select-Board"
+note = "Five members, elected townwide for staggered three-year terms at the annual town election in April. The Select Board is the town's executive body; it appoints the Town Manager. Town Meeting, whose members are elected by precinct, is the town's legislature. Write to the whole Board at selectboard@needhamma.gov."
+members = [
+  { name = "Heidi Frail", seat = "At-large", role = "Chair", term_ends = "2028-04" },
+  { name = "Joshua W. Levy", seat = "At-large", term_ends = "2027-04" },
+  { name = "Kevin J. Keane", seat = "At-large", term_ends = "2027-04" },
+  { name = "Catherine Reid Dowd", seat = "At-large", term_ends = "2029-04" },
+  { name = "William R. Dermody", seat = "At-large", term_ends = "2029-04" },
+]
+
+# Names, officers, terms (the year each ends) and addresses from the district's
+# School Committee Members page (April 2026 - April 2027). Confirmed against
+# the Town Clerk's results of the annual town elections of 2024 (Lee,
+# O'Brien), April 8, 2025 (Carter, Skatrud, Baqri) and April 14, 2026 (Greis,
+# Spengler), each "for three years". The student representative doesn't vote
+# and isn't listed.
+[[officials.bodies]]
+name = "School Committee"
+url = "https://www.needham.k12.ma.us/district_info/school_committee/members"
+note = "Seven members, elected townwide for staggered three-year terms at the annual town election in April."
+members = [
+  { name = "Alisa M. Skatrud", seat = "At-large", role = "Chair", term_ends = "2028-04", email = "alisa_skatrud@needham.k12.ma.us" },
+  { name = "Michael J. Greis", seat = "At-large", role = "Vice Chair", term_ends = "2029-04", email = "Michael_Greis@needham.k12.ma.us" },
+  { name = "Sri Baqri", seat = "At-large", term_ends = "2028-04", email = "sri_baqri@needham.k12.ma.us" },
+  { name = "Elizabeth Lee", seat = "At-large", term_ends = "2027-04", email = "elizabeth_lee@needham.k12.ma.us" },
+  { name = "Andrea Longo Carter", seat = "At-large", term_ends = "2028-04", email = "andrea_longo_carter@needham.k12.ma.us" },
+  { name = "Michael E. O'Brien", seat = "At-large", term_ends = "2027-04", email = "michael_obrien@needham.k12.ma.us" },
+  { name = "Matthew Spengler", seat = "At-large", term_ends = "2029-04", email = "Matthew_Spengler@needham.k12.ma.us" },
+]
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]
