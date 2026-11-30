@@ -11,8 +11,8 @@
 # School Committee is Needham Public Schools', which lists its meetings on the
 # town calendar and keeps its minutes in a document library on its SharpSchool
 # website ([sharpschool_meetings]). The Needham Channel records the Select
-# Board, the School Committee, the Planning Board, the Zoning Board of Appeals
-# and Town Meeting on its TelVue player ([recordings]). 311 requests go to the
+# Board, the School Committee, the Planning Board and the Zoning Board of
+# Appeals on its TelVue player ([recordings]). 311 requests go to the
 # town's SeeClickFix portal ("Report a Non-Emergency Public Works Issue"),
 # whose public requests are read as [seeclickfix]. Town Meeting, the town's
 # legislature, is a representative town meeting, its members elected by
@@ -63,7 +63,7 @@ areas = "precincts"
 [[sections]]
 slug = "meetings"
 title = "Meetings"
-summary = "When the Select Board, Town Meeting, the School Committee and the town's boards and committees meet, from the town calendar, with minutes from the town's Archive Center and the school district's website from January 2026 on, and the Select Board's agendas from its CivicClerk portal."
+summary = "When the Select Board, the School Committee and the town's boards and committees meet, from the town calendar, with minutes from the town's Archive Center from January 2026 on and the School Committee's from July 2026, and the Select Board's agendas from its CivicClerk portal."
 status = "live"
 
 [[sections]]
@@ -132,46 +132,59 @@ max_event_pages = 40
 # (the sign's postings), and Park and Recreation (no events).
 [meetings.civicplus]
 calendars = ["Public Meetings Calendar"]
-# Some of their events aren't meetings: only titles naming a board are kept,
-# and Town Meeting's sessions. Left out as not the town's: the Norfolk County
-# Conservation District's meeting, and the Substance Prevention Alliance of
-# Needham's quarterly meeting. Notices of a Zoning Board of Appeals hearing
-# ("ZONING BOARD OF APPEALS -NOTICE OF PUBLIC HEARING -77 Wellesley Avenue")
-# are left out too: the Board's meeting that evening, where the hearing is
-# held, is listed on its own.
-include_pattern = '\b(boards?|commissions?|committees?|subcommittees?|councils?|authority|trustees|ZBA|task force|town meeting)\b'
-exclude_pattern = '\bnotice of public hearing\b'
+# Some of their events aren't meetings: only titles naming a board are kept
+# (with "commissioners", "trust", "district", "retirement" and "working group"
+# for the Commissioners of Trust Funds, the Affordable Housing Trust Fund, the
+# West Suburban Veterans District and the Charles River Health District, the
+# Contributory Retirement System, and the town's working groups). Left out:
+# the Substance Prevention Alliance of Needham's quarterly meeting, the Town
+# Clerk's public notices, and public forums. Notices of a hearing are left out
+# too ("ZONING BOARD OF APPEALS NOTICE OF PUBLIC HEARING - 260 Chestnut St",
+# "LEGAL NOTICE Planning Board, TOWN OF NEEDHAM NOTICE OF HEARING", "Sign
+# By-law Notice of Hearing"): the board's meeting that evening, where the
+# hearing is held, is listed on its own. "Planning Board - LEGAL NOTICE" is
+# kept: it names the board, and is shown as one with its meeting. A
+# subcommittee written after its board without "Subcommittee" at its end
+# ("Select Board - Subcommittee to Study the Minuteman School") is read as the
+# board's own meeting.
+include_pattern = '\b(boards?|commissions?|commissioners|committees?|subcommittees?|councils?|authority|trusts?|trustees?|district|retirement|working group|ZBA|task force)\b'
+exclude_pattern = '^legal notice\b|\bnotice of (rescheduled )?(public )?hearing\b'
 
-# Calendar names, and the CivicClerk portal's, renamed to the board's usual
-# name, as the Archive Center's minutes name it. The calendar writes some in
-# capitals, some with "Needham" before them, and a reposted agenda as
-# "Revised". Found with python -m pipeline.listings on 2026-11-30.
+# Calendar names renamed to the board's usual name, as the Archive Center's
+# minutes name it, where they differ by more than capitals, "&" or the words
+# the engine leaves out of a listing's name itself ("Revised", "Hybrid",
+# "Meeting Notice"). Found with python -m pipeline.listings on 2026-11-30, and
+# from the calendar's titles from April 2026 to January 2027. The CivicClerk
+# portal's names are read with these too, a key found anywhere in an event's
+# name: none is a board's name alone, so none takes a joint meeting or a
+# subcommittee's for the board's.
 [meetings.aliases]
-"SELECT BOARD" = "Select Board"
-"REVISED SELECT BOARD" = "Select Board"
 "Needham Select Board" = "Select Board"
 "Needham Planning Board" = "Planning Board"
-"Needham School Committee Hybrid" = "School Committee"
+"Needham School Committee" = "School Committee"
 "Needham Historical Commission" = "Historical Commission"
 "Needham Human Rights Committee" = "Human Rights Committee"
 "Needham Commission on Disabilities" = "Commission on Disabilities"
 "Needham Golf Advisory Committee" = "Needham Golf Club Advisory Committee"
+"Needham Affordable Housing Trust Fund" = "Affordable Housing Trust Fund"
+"Needham Biosafety Committee" = "Biosafety Committee"
 "Board of Library Trustees" = "Library Board of Trustees"
+"Arts and Exhibitions Committee" = "Library Arts and Exhibitions Committee"
+"Needham Free Public Library Arts and Exhibitions Committee" = "Library Arts and Exhibitions Committee"
 "Council on Aging Board of Director’s" = "Council on Aging"
-"PARK AND RECREATION COMMISSION" = "Park & Recreation Commission"
-"COMMUNITY PRESERVATION COMMITTEE" = "Community Preservation Committee"
-"CONSERVATION COMMISSION" = "Conservation Commission"
-"MINUTEMAN SCHOOL COMMITTEE" = "Minuteman School Committee"
-"Revised MOBILITY PLANNING & COORDINATION COMMITTEE" = "Mobility Planning & Coordination Committee"
-"Revised Board of Registrars" = "Board of Registrars"
-"Board of Assessors Posting and" = "Board of Assessors"
-"Technology Advisory Board Posting and" = "Technology Advisory Board"
-"ZONING BOARD OF APPEALS" = "Zoning Board of Appeals"
+"The Needham Council on Aging Board of Director’s" = "Council on Aging"
+"Needham Council on Aging Board of Director’s" = "Council on Aging"
+"Charles River Health District Shared Services Arrangement Towns of Dover, Medfield, Needham, Sherborn" = "Charles River Health District Shared Services Arrangement"
+"Town of Needham Conservation Commission" = "Conservation Commission"
+"Park and Recreation Commission Town of Needham, Massachusetts" = "Park & Recreation Commission"
+"Trustee of Memorial Park" = "Trustees of Memorial Park"
+"Retirement Board" = "Contributory Retirement System"
+"Needham Housing Authority" = "Housing Authority Board of Commissioners"
 "Needham Housing Authority Board of Commissioners and NHA Development Corporation" = "Housing Authority Board of Commissioners"
 
 # The town's CivicClerk portal: the Select Board's agendas from November 24,
-# 2026 on, and the Historical Commission's of November 23; before that, a few
-# Select Board events with no files.
+# 2026 on, and the Historical Commission's of November 23; before that, one
+# Finance Committee event (June 12, 2026) with no files.
 [meetings.civicclerk]
 api_url = "https://needhamma.api.civicclerk.com/v1"
 portal_url = "https://needhamma.portal.civicclerk.com"
@@ -180,8 +193,11 @@ since = "2026-01-01"
 
 # Minutes from the town's Archive Center ("Agendas & Minutes"): a collection a
 # board ("Select Board Minutes", "Planning Board Minutes"), each item titled
-# with the meeting's date. Its agenda collections aren't read: the calendar's
-# events link the same agendas.
+# with the meeting's date. Its agenda collections aren't read: the engine reads
+# an Archive Center's minutes only. The Select Board's collection holds its
+# appointment subcommittees' minutes too, which are filed as the Select
+# Board's subcommittee meetings. Collections whose items aren't dated ("2026
+# February Youth & Family Minutes", "NCOD Minutes - June 2025") aren't read.
 [archive]
 index = "Archive.aspx"
 minutes_since = "2026-01-01"
@@ -190,22 +206,26 @@ minutes_since = "2026-01-01"
 # names, as the calendar names them.
 [archive.aliases]
 "PPBC" = "Permanent Public Building Committee"
-"Youth Commission Notes /" = "Youth Commission"
+"Needham Contributory Retirement System" = "Contributory Retirement System"
+"Library Board of Trustees_Arts and Exhibits Committee" = "Library Arts and Exhibitions Committee"
+"Bio Safety Committee" = "Biosafety Committee"
+"Rail Trail Advisory Cmte" = "Rail Trail Advisory Committee"
+"Memorial Park Trustees" = "Trustees of Memorial Park"
+"Solid Waste Recycling Advisory Committee" = "Solid Waste Disposal & Recycling Advisory Committee"
 
 # The School Committee's minutes, from Needham Public Schools' document
 # library (district_info/school_committee/minutes): a folder a school year
 # ("2026-2027 School Committee Minutes"), each file named by its meeting's
-# date ("October 20, 2026 School Committee Meeting Minutes"). Files before
-# July 2026 are numbered ("1_June 16, 2026 School Committee Meeting
-# Minutes"), which the engine doesn't read as a date: they're older than
-# `since`, and left out by exclude_pattern. Its meetings are listed on the
-# town calendar, with their agendas; the district's agenda library isn't read.
+# date ("October 20, 2026 School Committee Meeting Minutes"). Read from July
+# 2026: the earlier files, in the 2025-2026 folder, are numbered ("1_June 16,
+# 2026 School Committee Meeting Minutes"), which the engine doesn't read as a
+# date; they're listed as not recognized in the run's summary. Its meetings
+# are listed on the town calendar; the district's agenda library isn't read.
 [sharpschool_meetings]
 page_url = "https://www.needham.k12.ma.us/district_info/school_committee/minutes"
 source_name = "Needham Public Schools"
 since = "2026-07-01"
 body = "School Committee"
-exclude_pattern = '^\d+_'
 
 # Agenda and minutes PDFs live in the network's documents bucket, not in git
 # (see pipeline/documents.py). Keys: STORAGE_ACCESS_KEY_ID,
@@ -215,8 +235,8 @@ prefix = "needham-ma"
 
 # Plain-English agenda text and previews, and decisions from minutes, written
 # by a language model and labeled as AI-generated on the site. Only meetings
-# from `since` on are summarized, about three months before launch, so the
-# town's history doesn't take the month's budget.
+# from `since` on are summarized, the first of the month about three months
+# before launch, so the town's history doesn't take the month's budget.
 [summaries]
 since = "2026-08-01"
 
@@ -229,13 +249,14 @@ since = "2026-11-30"
 # School Committee's agendas and meeting dates page name ("broadcast on the
 # Needham Channel"): a playlist a board, each recording titled "Needham Select
 # Board, 11/24/26", "Needham School Committee, 11/17/26": the Select Board
-# (6260), the School Committee (6261), the Planning Board (6274), the Zoning
-# Board of Appeals (6262) and Town Meeting (6267). Its other playlists are
-# sports, concerts, news and community programs.
+# (6260), the School Committee (6261), the Planning Board (6274) and the
+# Zoning Board of Appeals (6262). Town Meeting's playlist (6267) is left out: the town calendar
+# doesn't list its sessions, so its recordings would match no meeting. Its
+# other playlists are sports, concerts, news and community programs.
 [[recordings.sources]]
 platform = "telvue"
 player = "O7e6JrKKSJ3H_TX3VgEvpbSSL7Dbnrk2"
-playlists = [6260, 6261, 6274, 6262, 6267]
+playlists = [6260, 6261, 6274, 6262]
 boards = "listed"
 
 # How residents can take part, per board, shown on its meeting pages. The
@@ -334,8 +355,8 @@ wards_url = "https://gis.data.mass.gov/maps/aec5130790814ace94438d3bcf23cf9a"
 [officials]
 checked = "2026-11-30"
 # The annual town election: the second Tuesday in April (General By-Laws,
-# 1.1.1), April 13, 2027. The last three were on April 11, 2023, April 8, 2025
-# and April 14, 2026.
+# 1.1.1), April 13, 2027. The last two were on April 8, 2025 and April 14,
+# 2026.
 next_election = "2027-04-13"
 # No wards: data/static/needham-precincts-2022.geojson (MassGIS) has the
 # voting precincts, for 311.
