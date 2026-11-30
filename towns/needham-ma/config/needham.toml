@@ -5,7 +5,7 @@
 # Needham's website runs on CivicPlus. Its boards and committees list their
 # meetings on the town's Public Meetings Calendar, each event with its
 # agenda's text, and post their agendas and minutes in the town's Archive
-# Center ("Agendas & Minutes"), whose minutes are read. The Select Board has
+# Center ("Agendas & Minutes"), where both are read. The Select Board has
 # begun posting its agendas on the town's CivicClerk portal (November 2026),
 # where they're read. The minutes are text PDFs. The
 # School Committee is Needham Public Schools', which lists its meetings on the
@@ -63,7 +63,7 @@ areas = "precincts"
 [[sections]]
 slug = "meetings"
 title = "Meetings"
-summary = "When the Select Board, the School Committee and the town's boards and committees meet, from the town calendar, with minutes from the town's Archive Center from January 2026 on and the School Committee's from July 2026, and the Select Board's agendas from its CivicClerk portal."
+summary = "When the Select Board, the School Committee and the town's boards and committees meet, from the town calendar, with agendas from the town's Archive Center from August 2026 on and minutes from January 2026 on, the School Committee's minutes from July 2026, and the Select Board's agendas from its CivicClerk portal."
 status = "live"
 
 [[sections]]
@@ -124,8 +124,9 @@ max_event_pages = 40
 
 # The town calendar, read month by month: the meetings the town lists before
 # their minutes are posted, with their times and places. An event's page has
-# the agenda's text but no file: the Select Board's agendas come from the
-# CivicClerk portal, and the Archive Center's agenda collections aren't read.
+# the agenda's text but no file: the agendas come from the Archive Center's
+# agenda collections ([archive]), and the Select Board's from its CivicClerk
+# portal.
 # Read: the Public Meetings Calendar. Not read: Community Events (the board
 # names in it, from October to December 2026, are the Needham Community
 # Council's coat sale and holiday boutique), Memorial Park Trustees Sign Board
@@ -192,19 +193,26 @@ portal_url = "https://needhamma.portal.civicclerk.com"
 # Meetings, agendas, and minutes are collected from here on.
 since = "2026-01-01"
 
-# Minutes from the town's Archive Center ("Agendas & Minutes"): a collection a
-# board ("Select Board Minutes", "Planning Board Minutes"), each item titled
-# with the meeting's date. Its agenda collections aren't read: the engine reads
-# an Archive Center's minutes only. The Select Board's collection holds its
+# Minutes and agendas from the town's Archive Center ("Agendas & Minutes"): a
+# collection a board for each ("Select Board Minutes", "Planning Board
+# Agendas"), each item titled with the meeting's date. Agendas are read from
+# August 2026 on, when summaries start; the "Agenda Packets" collections,
+# each agenda with its supporting papers, aren't read. The PPBC's agenda
+# collection holds the School Building Committee's agendas too ("SBC Agenda
+# 08/10/2026"), which agenda_exclude leaves out. A few agenda titles give no
+# date the engine reads ("FinCom_Final_Agenda_20261021", "2026 March
+# Agenda"); those aren't read. The Select Board's minutes collection holds its
 # appointment subcommittees' minutes too, which are filed as the Select
 # Board's subcommittee meetings. Collections whose items aren't dated ("2026
 # February Youth & Family Minutes", "NCOD Minutes - June 2025") aren't read.
 [archive]
 index = "Archive.aspx"
 minutes_since = "2026-01-01"
+agendas_since = "2026-08-01"
+agenda_exclude = '^SBC\b'
 
-# Archive collection names (without "Minutes") mapped to the boards' usual
-# names, as the calendar names them.
+# Archive collection names (without "Minutes" or "Agendas") mapped to the
+# boards' usual names, as the calendar names them.
 [archive.aliases]
 "PPBC" = "Permanent Public Building Committee"
 "Needham Contributory Retirement System" = "Contributory Retirement System"
