@@ -1,19 +1,19 @@
-"""The towns whose weekly digest the scheduler Worker emails: its DIGEST_TOWNS.
+"""The towns whose weekly digest the scheduler Worker emails.
 
 A town's digest is on when its config has a [digest] table: the engine then
 shows the signup form on its /digest/ page (pipeline/digest.py signup), with the
 settings defaults/network.toml fills in. The list is every such town's hostname
 ([site] domain), read with the engine's own config reader, so a town whose form
 is shown is sent its issues, and one without isn't. It's written nowhere by
-hand: .github/workflows/worker.yml passes it to the scheduler when it deploys it,
-and makes each town's Buttondown tag from it.
+hand: .github/workflows/worker.yml writes it to the scheduler's DIGEST_STORE KV
+namespace when it deploys it (and passes it as DIGEST_TOWNS while it fits in a
+Worker variable), and makes each town's Buttondown tag from it.
 
 --check fails when the list and the configs could disagree: a town with a
 [digest] table whose signup is off (or one without the table whose signup is
 on), two digest towns with one domain, or a DIGEST_TOWNS of its own in
-wrangler.scheduler.toml, which the deploy would override. It also fails when
-the list outgrows what one Worker variable can hold (VARIABLE_BYTES). The
-network workflow runs it on every pull request.
+wrangler.scheduler.toml, which the deploy would override. The network workflow
+runs it on every pull request.
 
     PYTHONPATH=../publick-engine python scripts/digest_towns.py            # the hostnames, comma-separated
     PYTHONPATH=../publick-engine python scripts/digest_towns.py --check    # exits 1 on a disagreement
@@ -33,8 +33,6 @@ from pipeline.network import TOWNS, slug, town_config, town_dirs
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEDULER_CONFIG = "wrangler.scheduler.toml"
-# Cloudflare's limit on one Worker variable's value, which DIGEST_TOWNS is (about 200 towns' hostnames).
-VARIABLE_BYTES = 5 * 1024
 
 
 def own_table(root: Path, name: str) -> bool:
@@ -70,10 +68,6 @@ def problems(root: Path, rows: list[tuple[str, str, bool]]) -> list[str]:
     hosts = [host for _, host, on in rows if on]
     found += [f"{host} is the domain of more than one town with a digest." for host in sorted(set(hosts))
               if hosts.count(host) > 1]
-    size = len(",".join(sorted(hosts)).encode())
-    if size > VARIABLE_BYTES:
-        found.append(f"DIGEST_TOWNS would be {size} bytes, past Cloudflare's limit of {VARIABLE_BYTES} on a Worker "
-                     "variable, so the scheduler's deploy would be refused: it needs to be read from KV instead.")
     scheduler = root / SCHEDULER_CONFIG
     if scheduler.is_file():
         if "DIGEST_TOWNS" in read_toml(scheduler).get("vars", {}):

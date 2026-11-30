@@ -43,15 +43,39 @@ ENGINE_WORKFLOW = "engine.yml"
 RECORDINGS_WORKFLOW = "recordings.yml"
 # Who the "network stopped", "digest not sent" and "site down" issues are assigned to, ALERT_ASSIGNEE, is a
 # secret on the Worker, set by .github/workflows/worker.yml from the repository secret of the same name.
-# The towns whose weekly digest is emailed, DIGEST_TOWNS, aren't listed here: .github/workflows/worker.yml
-# makes the list from the towns' configs (each with a [digest] table; scripts/digest_towns.py) and passes it
-# with the deploy, which it runs again when a town's config changes.
+# The towns whose weekly digest is emailed aren't listed here: .github/workflows/worker.yml makes the list
+# from the towns' configs (each with a [digest] table; scripts/digest_towns.py) and writes it to DIGEST_STORE
+# (the key "towns") with the deploy, which it runs again when a town's config changes.
 
-# What the weekly digest's send remembers between runs (the engine's worker/digest.js): each
-# issue sent, by its town and week, and each town's tag ID in Buttondown.
+# What the weekly digest's send remembers between runs (the engine's worker/digest.js): its towns,
+# each issue sent, by its town and week, each town's tag ID in Buttondown, and the towns it couldn't send.
 [[kv_namespaces]]
 binding = "DIGEST_STORE"
 id = "1fc8797035b94556940004778d6fedf3"
+
+# The weekly digest's send, split over a queue (the engine's worker/digest.js): each hourly run on Sunday and
+# Monday puts one message for each digest town on publick-digest, and this Worker, its consumer, sends a few
+# towns to an invocation, each with its own limits, so no one run sends to every town. A message whose tries
+# all stop goes to publick-digest-unsent, whose consumer (this Worker too) records the town as not reached.
+# The names must match DIGEST_QUEUE_NAME and DIGEST_DEAD_LETTER_QUEUE in digest.js, as written; the deploy
+# makes either queue that isn't there yet. At most a few invocations at once, as each sends through Buttondown.
+[[queues.producers]]
+binding = "DIGEST_QUEUE"
+queue = "publick-digest"
+
+[[queues.consumers]]
+queue = "publick-digest"
+max_batch_size = 10
+max_batch_timeout = 5
+max_retries = 3
+max_concurrency = 5
+dead_letter_queue = "publick-digest-unsent"
+
+[[queues.consumers]]
+queue = "publick-digest-unsent"
+max_batch_size = 10
+max_batch_timeout = 5
+max_retries = 3
 
 # The status page is read through the sites Worker directly: a Worker's
 # request to its own zone may not reach another Worker's route.

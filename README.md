@@ -122,9 +122,10 @@ Worker, which picks the site by hostname: `gloucester-ma.publick.org` is
 - **On a pull request:** builds and checks the towns it touches. Nothing is published.
 - **The weekly digest**, each Sunday at 7 AM in the town's time, from the
   issue each town's Saturday run builds (its Sunday run, if Saturday's
-  didn't publish): the scheduler Worker emails each town in its `DIGEST_TOWNS`,
+  didn't publish): the scheduler Worker emails each digest town,
   every town whose config has a `[digest]` table (`scripts/digest_towns.py`,
-  run when `.github/workflows/worker.yml` deploys it), its newest issue through Buttondown, to that
+  run when `.github/workflows/worker.yml` deploys it, which writes the list to
+  the scheduler's `DIGEST_STORE`), its newest issue through Buttondown, to that
   town's readers alone. The signup form on a town's `/digest/` page (its
   config's `[digest] signup`) posts to the sites Worker, which passes the
   address on to Buttondown, within the `SIGNUP_LIMITER` rate limit
