@@ -535,17 +535,15 @@ sources = [
 # addresses, the mayor's office phone, and the council's page are left out
 # until they're checked there.
 [officials]
-checked = "2026-10-12"
-# The next regular municipal election: Tuesday, November 3, 2026 (Order
-# 53-26/27, setting the polls' hours, on the council's agenda of October 5,
-# 2026). Up on that ballot: on the City Council, the at-large seat of April
-# D. Fournier and the District 4 and 5 seats (Anna Bullett, Kate Sykes),
-# elected in 2023 for three years; on the Board of Public Education, the
-# at-large seat of Usira Ali and the District 4 and 5 seats (Fatuma Noor,
-# Sarah Brydon), whose terms end in 2026 (the district's Board Members page).
-# Once the City Clerk certifies the results, update those members and their
-# term_ends, and checked; the winners take office in December.
-next_election = "2026-11-03"
+checked = "2026-11-30"
+# The election of November 3, 2026 chose the City Council's at-large seat of
+# April D. Fournier and its District 4 and 5 seats (Anna Bullett, Kate Sykes),
+# and the Board of Public Education's at-large seat of Usira Ali and its
+# District 4 and 5 seats (Fatuma Noor, Sarah Brydon); the winners are each
+# body's incoming members. The next regular municipal election: Tuesday,
+# November 2, 2027 (the Tuesday after the first Monday in November, as on
+# November 3, 2026), for the seats whose terms end in December 2027.
+next_election = "2027-11-02"
 
 # Elected citywide on November 7, 2023, for four years (the City Clerk's
 # returns, read at the inaugural meeting of December 4, 2023).
@@ -576,6 +574,28 @@ members = [
   { name = "Benjamin Grant", seat = "At-large", term_ends = "2027-12" },
 ]
 
+# Elected November 3, 2026 (the City Clerk's unofficial results of November 4,
+# 2026, the first round; the ranked-choice runoffs and the District 4 recount
+# of November 13 as the Portland Press Herald reported them): at-large,
+# Kathleen M. Snyder, 55% to Joey Brunelle's 45% in the final round; District
+# 4, Anna Bullett, 3,423 to Jacob M. Viola's 3,411 on the recount; District 5,
+# Ilma J. Lopez, 59% to Michael Todd Chretien's 41%. Names as the City Clerk's
+# results give them. Three-year terms, from the inaugural meeting of Monday,
+# December 7, 2026 (the council's meetings calendar), where the mayor names the
+# Mayor Pro Tempore, so none is listed.
+[officials.bodies.incoming]
+takes_office = "2026-12-07"
+members = [
+  { name = "Sarah Michniewicz", seat = "District 1", ward = 1, term_ends = "2027-12" },
+  { name = "Wesley Pelletier", seat = "District 2", ward = 2, term_ends = "2027-12" },
+  { name = "Regina L. Phillips", seat = "District 3", ward = 3, term_ends = "2028-12" },
+  { name = "Anna Bullett", seat = "District 4", ward = 4, term_ends = "2029-12" },
+  { name = "Ilma J. Lopez", seat = "District 5", ward = 5, term_ends = "2029-12" },
+  { name = "Pious Ali", seat = "At-large", term_ends = "2028-12" },
+  { name = "Benjamin Grant", seat = "At-large", term_ends = "2027-12" },
+  { name = "Kathleen M. Snyder", seat = "At-large", term_ends = "2029-12" },
+]
+
 # From the district's Board Members page (seats, officers, the year each term
 # ends, and school-issued email addresses). The board's own meetings portal
 # (Diligent Community) names the District 2 member Abdul Ali, as his address
@@ -598,5 +618,26 @@ members = [
   { name = "Sarah Lentz", seat = "At-large", role = "Board Chair", term_ends = "2028-12", email = "lentzs@portlandschools.org" },
   { name = "Usira Ali", seat = "At-large", term_ends = "2026-12", email = "aliu@portlandschools.org" },
   { name = "Maya Lena", seat = "At-large", term_ends = "2027-12", email = "lenam@portlandschools.org" },
+  { name = "Jayne Sawtelle", seat = "At-large", term_ends = "2028-12", email = "sawtej@portlandschools.org" },
+]
+
+# Elected November 3, 2026, unopposed (the City Clerk's unofficial results of
+# November 4, 2026, and the district's news of the same day): Lucia Rico,
+# at-large; Alexandra R. Reissman, District 4; Richard J. Leone, District 5.
+# Three-year terms. The board's caucus agenda of December 1, 2026 (its
+# meetings portal) makes its meeting of December 15, 2026 the first of the
+# 2026-2027 board, where it elects its chair and vice chair, so no officers
+# are listed. No school email addresses yet for the new members.
+[officials.bodies.incoming]
+takes_office = "2026-12-15"
+members = [
+  { name = "Abusana \"Micky\" Bondo", seat = "District 1", ward = 1, term_ends = "2027-12", email = "bondom@portlandschools.org" },
+  { name = "Abdul Ali", seat = "District 2", ward = 2, term_ends = "2027-12", email = "aliab@portlandschools.org" },
+  { name = "Julianne Opperman", seat = "District 3", ward = 3, term_ends = "2028-12", email = "opperj@portlandschools.org" },
+  { name = "Alexandra R. Reissman", seat = "District 4", ward = 4, term_ends = "2029-12" },
+  { name = "Richard J. Leone", seat = "District 5", ward = 5, term_ends = "2029-12" },
+  { name = "Sarah Lentz", seat = "At-large", term_ends = "2028-12", email = "lentzs@portlandschools.org" },
+  { name = "Maya Lena", seat = "At-large", term_ends = "2027-12", email = "lenam@portlandschools.org" },
+  { name = "Lucia Rico", seat = "At-large", term_ends = "2029-12" },
   { name = "Jayne Sawtelle", seat = "At-large", term_ends = "2028-12", email = "sawtej@portlandschools.org" },
 ]
