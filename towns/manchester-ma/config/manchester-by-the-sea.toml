@@ -28,13 +28,13 @@ name = "Manchester-by-the-Sea Publick"
 # The masthead shows name_prefix in dark ink and name_suffix in the accent
 # color: the town, then the network.
 name_prefix = "Manchester-by-the-Sea "
-domain = "manchester-by-the-sea-ma.publick.org"
+domain = "manchester-ma.publick.org"
 tagline = "Public data on how Manchester-by-the-Sea, Massachusetts decides and spends. Updated daily."
 # One line under the name at the top of every page.
 masthead = "An independent guide to town government in Manchester-by-the-Sea, Massachusetts"
 # Public contact address. Shown on the About and Accessibility pages when set.
-contact_email = "manchester-by-the-sea-ma@publick.org"
-user_agent = "manchester-by-the-sea-ma.publick.org (+https://manchester-by-the-sea-ma.publick.org/about/)"
+contact_email = "manchester-ma@publick.org"
+user_agent = "manchester-ma.publick.org (+https://manchester-ma.publick.org/about/)"
 
 # From the town website's stylesheets (www.manchester.ma.us): its two most
 # used blues (75 and 75 uses); the most used of another hue (24 uses);
@@ -98,7 +98,7 @@ status = "live"
 # Page view counting with GoatCounter, on the network's site; prefix is this
 # town's folder.
 [analytics]
-prefix = "manchester-by-the-sea-ma"
+prefix = "manchester-ma"
 
 # Public meetings, from the town calendar and its Agenda Center.
 [meetings]
@@ -188,7 +188,9 @@ one_meeting_a_day = true
 
 # Agenda and minutes PDFs live in the network's documents bucket, not in git
 # (see pipeline/documents.py). Keys: STORAGE_ACCESS_KEY_ID,
-# STORAGE_SECRET_ACCESS_KEY.
+# STORAGE_SECRET_ACCESS_KEY. The prefix is the town's first folder name, which
+# the documents already saved are kept under: changing it would leave them
+# behind.
 [storage]
 prefix = "manchester-by-the-sea-ma"
 
