@@ -241,7 +241,8 @@ jobs:
           # What the town's meetings readers left for a later run, every reader's together (the engine's
           # pipeline/waiting.py), from their status files (data/meetings/*status.json) as minutes() last fetched
           # main; each reader's count goes to the log. "unknown" when a status file or the count couldn't be
-          # read, which isn't done.
+          # read, or when the minutes reader's status (written by every run that reaches it) is older than this
+          # Network run: a run that stopped before it, or didn't commit, counted nothing. Neither is done.
           waiting() {
             local data="$RUNNER_TEMP/waiting/data" names name count
             rm -rf "$RUNNER_TEMP/waiting"
@@ -252,6 +253,12 @@ jobs:
                 *status.json) git show "origin/main:towns/$folder/data/meetings/$name" > "$data/meetings/$name" || { echo unknown; return 0; } ;;
               esac
             done <<< "$names"
+            if ! python3 - "$data/meetings/minutes_status.json" "$started_at" <<'PY' 2>/dev/null; then echo unknown; return 0; fi
+          import json, sys
+          from datetime import datetime
+          status = json.load(open(sys.argv[1], encoding="utf-8"))
+          sys.exit(datetime.fromisoformat(status["updated_at"]).timestamp() < int(sys.argv[2]))
+          PY
             count=$(python3 -m pipeline.waiting --data "$data") || count=""
             if [[ "$count" =~ ^[0-9]+$ ]]; then echo "$count"; else echo unknown; fi
           }
@@ -269,7 +276,7 @@ jobs:
           fi
           before=$(minutes)
           # The minutes reader's count is in its status file from the engine that writes minutes_status.json.
-          if ! grep -q minutes_status.json .publick-engine/pipeline/fetch_minutes.py; then
+          if ! grep -q '^STATUS_FILE = "minutes_status.json"' .publick-engine/pipeline/fetch_minutes.py; then
             echo "::error::The engine at $(cat engine-version) doesn't count the minutes it leaves for a later run (pipeline/fetch_minutes.py, minutes_status.json), so the first fetches can't tell when they're done."
             exit 1
           fi
@@ -277,6 +284,7 @@ jobs:
           deadline=$(( step_start + FETCH_MINUTES * 60 ))
           longest=0
           last_left=""
+          stalled=0
           for i in $(seq 1 "$RUNS"); do
             # Another run as long as the longest so far must end before the job's timeout, or the job is
             # stopped partway with no word of what's left.
@@ -326,19 +334,25 @@ jobs:
               echo "::error::Run $i couldn't fetch meetings from: $failed (towns/$folder/data/meetings/status.json has the errors). Run the first fetches again once the town's site answers."
               exit 1
             fi
-            # A run a daily start replaced while it waited collected nothing; the next one goes on.
-            if [ "$conclusion" != cancelled ]; then
+            # Only a run that succeeded decides: one a daily start replaced while it waited collected nothing, and
+            # one that failed may not have counted or committed; the next one goes on.
+            if [ "$conclusion" = success ]; then
               if [ "$left" = 0 ]; then
                 echo "Nothing more waiting for $folder."
                 exit 0
               fi
-              # A count that didn't go down is left by a reader that isn't reading it (a source no longer in the
-              # config, say): more runs wouldn't read it either.
+              # A count that didn't go down over two runs in a row is left by a reader that isn't reading it (a
+              # source no longer in the config, say): more runs wouldn't read it either.
               if [ "$left" != unknown ] && [ -n "$last_left" ] && [ "$last_left" != unknown ] && [ "$left" -ge "$last_left" ]; then
-                echo "::warning::Run $i left as much waiting as the run before ($left), so another run wouldn't read it: the log names each reader's count."
+                stalled=$(( stalled + 1 ))
+              else
+                stalled=0
+              fi
+              if [ "$stalled" -ge 2 ]; then
+                echo "::warning::Runs $(( i - 1 )) and $i each left as much waiting as the run before ($left), so another run wouldn't read it: the log names each reader's count."
                 exit 0
               fi
+              last_left=$left
             fi
-            if [ "$conclusion" != cancelled ]; then last_left=$left; fi
           done
           echo "::warning::After $RUNS runs (the last $conclusion, $collected), run the first fetches again for the rest."
