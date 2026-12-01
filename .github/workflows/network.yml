@@ -193,10 +193,6 @@ jobs:
       first_fetching: ${{ steps.plan.outputs.first_fetching }}
       engine: ${{ steps.engine.outputs.ref }}
     steps:
-      # A push waits for a daily or manual run in progress. That run publishes each town before it commits
-      # the town's data, so a push building from the branch meanwhile would put older data back on the
-      # town's site. After the wait, the jobs below start from the branch with the data that run committed.
-      # A queued run isn't waited for: it starts from the branch as it is, and publishes after this one.
       - name: Check a first fetches run's inputs
         if: inputs.first_fetches
         env:
@@ -209,6 +205,10 @@ jobs:
             exit 1
           fi
 
+      # A push waits for a daily or manual run in progress. That run publishes each town before it commits
+      # the town's data, so a push building from the branch meanwhile would put older data back on the
+      # town's site. After the wait, the jobs below start from the branch with the data that run committed.
+      # A queued run isn't waited for: it starts from the branch as it is, and publishes after this one.
       # A new town's first fetches wait the same way for a daily or manual run that started before them, which
       # may be fetching the town (one that starts after them leaves it out). Neither waits for a town's first
       # fetches: the plan leaves their towns out.
