@@ -144,17 +144,6 @@ include_pattern = '\b(boards?|commissions?|committees?|subcommittees?|councils?|
 "Sutton Housing Authority" = "Housing Authority"
 "Sutton Cultural Council" = "Cultural Council"
 "Council On Aging" = "Council on Aging"
-# Town Meeting's sessions. The calendar's parser drops a title's trailing
-# "Meeting", so "Annual Fall Town Meeting" (as the calendar lists the fall
-# session) would be a board named "Annual Fall Town", and "Town Meeting" or
-# "Special Town Meeting" one named "Town". Each is the Agenda Center's "Town
-# Meeting", as are the names the town's Town Meeting & Election page gives
-# its sessions.
-"Annual Fall Town Meeting" = "Town Meeting"
-"Annual Spring Town Meeting" = "Town Meeting"
-"Fall Town Meeting" = "Town Meeting"
-"Spring Town Meeting" = "Town Meeting"
-"Town Meeting" = "Town Meeting"
 
 [meetings.agenda_center]
 base_url = "https://www.suttonma.gov"
@@ -174,7 +163,7 @@ prefix = "sutton-ma"
 # Plain-English agenda text and previews, and decisions from minutes, written
 # by a language model and labeled as AI-generated on the site. Only meetings
 # from `since` on are summarized, about three months before launch, so the
-# town's history doesn't take the month's budget.
+# summaries begin with recent meetings.
 [summaries]
 since = "2026-08-01"
 

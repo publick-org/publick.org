@@ -288,8 +288,8 @@ shows no ward map; a town with neither (Bangor) has no 311 section yet.
       to summarize its first months in a day, set **catch_up** (a percent of
       the month's budget, e.g. 3) on the first fetches or a manual run. Only meetings from `[summaries] since` on are
       summarized: set it to the first of the month about three months before
-      launch, so the town's history doesn't take the month's budget (older
-      meetings keep their records and documents). The month's budget and the town's own limit per
+      launch, so the summaries begin with recent meetings (older meetings
+      keep their records and documents). The month's budget and the town's own limit per
       run still apply.
 - [ ] The town's `data/README.md`, once its first fetches have run, since it
       lists the files its data folder has: `python -m pipeline.data_readme`
