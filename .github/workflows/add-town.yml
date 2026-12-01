@@ -188,13 +188,12 @@ jobs:
   first-fetches:
     if: ${{ inputs.step == 'first fetches' }}
     runs-on: ubuntu-latest
-    # One town's first fetches at a time. Their Network runs queue in network.yml's one group for manual and
-    # daily runs, which holds a single run waiting: a second town's loop, side by side, would replace the
-    # first's waiting run with its own, and each would lose runs to the other. GitHub keeps one job waiting in a
-    # group: start a town's first fetches while another's run, and a third's while that one waits, and the third
-    # replaces the second (cancelled, in the Actions list). Start the next once the one waiting has begun.
+    # Each town's first fetches on their own, side by side with other towns'. Their Network runs are started
+    # with first_fetches, which queues them by town in network.yml, apart from its daily and manual runs. The
+    # group is the inputs as typed, as start's is; a second loop for the same town would replace its waiting
+    # Network run, so it waits here instead.
     concurrency:
-      group: add-town-first-fetches
+      group: add-town-first-fetches-${{ inputs.town }}-${{ inputs.state }}
       cancel-in-progress: false
     # A new town's first fetching runs take up to an hour or two each, after any run they queue behind.
     timeout-minutes: 350
@@ -298,7 +297,8 @@ jobs:
             # The dispatch answers with the run it started (return_run_details), so the loop follows its own run,
             # not another Network run started about the same time (a daily start, recordings.yml's).
             dispatched=$(gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/network.yml/dispatches" \
-              -f ref=main -f "inputs[towns]=$folder" -f "inputs[fetch]=true" -f "inputs[catch_up]=$CATCH_UP" \
+              -f ref=main -f "inputs[towns]=$folder" -f "inputs[fetch]=true" -f "inputs[first_fetches]=true" \
+              -f "inputs[catch_up]=$CATCH_UP" \
               -F return_run_details=true) || { echo "::error::The Network run couldn't be started."; exit 1; }
             run=$(jq -r '(.workflow_run_id // (.run_url // "" | capture("/runs/(?<id>[0-9]+)$").id) // empty) | tostring' \
               <<< "$dispatched" 2>/dev/null) || run=""
@@ -337,7 +337,7 @@ jobs:
               echo "::error::Run $i couldn't fetch meetings from: $failed (towns/$folder/data/meetings/status.json has the errors). Run the first fetches again once the town's site answers."
               exit 1
             fi
-            # A run a daily start replaced while it waited collected nothing; the next one goes on. A reader that
+            # A run cancelled while it waited collected nothing; the next one goes on. A reader that
             # saves only so many documents a run, newest first, can fill a run with agendas and collect few
             # minutes while hundreds of its meetings wait: its count decides with the minutes.
             if [ "$conclusion" != cancelled ] && [ "$added" -lt "$MINUTES_PER_RUN" ]; then

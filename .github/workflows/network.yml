@@ -64,6 +64,8 @@
 # more towns (a pull request or push that touches every town, once there are
 # more towns than that). Within a job, the browser checks use every core.
 name: Network
+# A new town's first fetches are named for it, so a daily run can find them and leave the town to them.
+run-name: ${{ inputs.first_fetches && format('First fetches of {0}', inputs.towns) || '' }}
 
 on:
   # A backup for the scheduler Worker's starts. Towns are picked by need, so this only matters when
@@ -132,6 +134,10 @@ on:
         description: "Check every figure source now, due or not (one checked weekly or monthly whose calculation changed)"
         type: boolean
         default: false
+      first_fetches:
+        description: "A new town's first fetches (add-town.yml): queued by town, not behind daily and manual runs"
+        type: boolean
+        default: false
       catch_up:
         description: "For a new town's first runs: the percent of the month's summary budget its older documents may use in this run (empty for the usual share). Capped by the town's share of what's left of the month's budget and its own limit per run"
         type: string
@@ -140,9 +146,13 @@ on:
 # Scheduled and manual runs queue behind each other, so two data commits for a
 # town never race; pushes queue separately (a daily start would replace a push waiting in the same
 # queue, and it would never publish), and wait in their plan job for a daily or manual run in progress;
-# a pull request's newer run replaces its older one.
+# a pull request's newer run replaces its older one. A new town's first fetches (first_fetches) queue by
+# town, so several towns' wait side by side and a daily start never replaces one: each waits in its plan
+# job for a daily or manual run in progress, and a daily run leaves out a town whose first fetches are
+# running or waiting, so only one run fetches a town at a time. Their data commits, to different towns'
+# folders, are replayed onto main and retried as every run's are (the engine's commit-data.sh).
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('network-pr-{0}', github.event.number) || (github.event_name == 'push' && 'network-push' || 'network-update') }}
+  group: ${{ github.event_name == 'pull_request' && format('network-pr-{0}', github.event.number) || (github.event_name == 'push' && 'network-push' || (inputs.first_fetches && format('network-first-fetches-{0}', inputs.towns) || 'network-update')) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -185,17 +195,22 @@ jobs:
       # the town's data, so a push building from the branch meanwhile would put older data back on the
       # town's site. After the wait, the jobs below start from the branch with the data that run committed.
       # A queued run isn't waited for: it starts from the branch as it is, and publishes after this one.
+      # A new town's first fetches wait the same way, for a daily or manual run other than another town's
+      # first fetches: one already going may be fetching the town.
       - name: Wait for a daily or manual run in progress
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || inputs.first_fetches
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
           # Past a daily run's time limit; after this, publish anyway.
           WAIT_MINUTES: 320
         run: |
           deadline=$(( $(date +%s) + WAIT_MINUTES * 60 ))
           while :; do
             running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow network.yml --status in_progress \
-              --json event --jq '[.[] | select(.event == "schedule" or .event == "workflow_dispatch")] | length')
+              --json event,displayTitle,databaseId --jq "[.[] | select(.event == \"schedule\" or .event == \"workflow_dispatch\")
+                | select(.databaseId != $GITHUB_RUN_ID)
+                | select(\"$EVENT\" == \"push\" or (.displayTitle | startswith(\"First fetches of \") | not))] | length")
             [ "$running" = 0 ] && break
             if [ "$(date +%s)" -ge "$deadline" ]; then
               echo "::warning::A daily or manual run was still in progress after $WAIT_MINUTES minutes; publishing anyway."
@@ -320,8 +335,23 @@ jobs:
             echo "$count towns: $batch a job, to stay within $most jobs"
             matrix=$(python -m pipeline.network plan "${args[@]}" --batch-size "$batch")
           fi
+          # A daily run leaves out a town whose first fetches are running or waiting (add-town.yml): they fetch
+          # it, one run after another, and a second run fetching it alongside would only redo their work.
+          if [ "$daily" = true ]; then
+            first=$(for status in queued waiting pending in_progress; do
+                gh run list --repo "$GITHUB_REPOSITORY" --workflow network.yml --event workflow_dispatch --status "$status" \
+                  --limit 100 --json displayTitle --jq '.[].displayTitle | select(startswith("First fetches of ")) | ltrimstr("First fetches of ")'
+              done | sort -u | jq -R . | jq -sc .)
+            if [ "$first" != "[]" ]; then
+              echo "Left to their first fetches: $(jq -r 'join(", ")' <<< "$first")"
+              matrix=$(jq -c --argjson first "$first" '.include |= map((.towns | split(" ") - $first) as $kept
+                | select($kept | length > 0)
+                | .towns = ($kept | join(" "))
+                | .name = $kept[0] + (if ($kept | length) > 1 then " +\(($kept | length) - 1)" else "" end))' <<< "$matrix")
+            fi
+          fi
           echo "$matrix"
-          any=$([ "$matrix" = '{"include": []}' ] && echo false || echo true)
+          any=$([ "$(jq '.include | length' <<< "$matrix")" = 0 ] && echo false || echo true)
           # A run that fetches records each town's result (data/run.json), and one that publishes without fetching
           # records that it did; the homepage's status page shows them.
           [ "$fetch" = true ] && [ "$any" = true ] && home=true
