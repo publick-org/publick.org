@@ -130,10 +130,12 @@ max_event_pages = 40
 # or none, and the Police Department's events are community events.
 [meetings.civicplus]
 calendars = ["Main Calendar"]
-# Some of their events aren't meetings: only titles naming a board are kept,
+# Some of their events aren't meetings: only titles naming a board are kept
+# (boards_only: the engine's words for a public body, fetch_meetings.BOARD_WORD),
 # and the Records Retention Committee's, which the calendar lists as "Records
 # Retention Meeting".
-include_pattern = '\b(boards?|commissions?|committees?|subcommittees?|councils?|authority|trustees|ZBA|task force|records retention)\b'
+boards_only = true
+include_pattern = '\brecords retention\b'
 # A meeting on the calendar and in the Agenda Center is shown once.
 
 # Agenda Center categories and calendar names renamed to the board's usual

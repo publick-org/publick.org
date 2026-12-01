@@ -118,12 +118,14 @@ max_event_pages = 40
 # three.
 [meetings.civicplus]
 calendars = ["Town Meetings"]
-# Only titles naming a board, or Town Meeting, are kept: the calendar lists
+# Only titles naming a board, or Town Meeting, are kept (boards_only: the
+# engine's words for a public body, fetch_meetings.BOARD_WORD): the calendar lists
 # Town Meeting's sessions ("Special Town Meeting"), and bodies named a trust,
 # a team or a district (the Affordable Housing Trust, the Coastal Stream Team,
 # the regional mosquito control district) and Parks and Recreation. Left out:
 # public forums and an open house, which name none.
-include_pattern = '\b(boards?|commissions?|committees?|subcommittees?|councils?|authority|trusts?|trustees|teams?|district|ZBA|task force|town meeting|parks and recreation)\b'
+boards_only = true
+include_pattern = '\bparks and recreation\b'
 # A meeting on the calendar and in the Agenda Center is shown once.
 
 # The calendar's and the Agenda Center's names for one body: the cable

@@ -172,13 +172,15 @@ calendars = [
   "Transportation Policy Advisory Committee",
   "Zoning Board of Adjustment",
 ]
-# Some of their events aren't meetings: only titles naming a board are kept,
-# with the Main Calendar's "Poles and Wires" and the semiquincentennial
-# committee's "Parade Subcomittee" (so spelled). Left out: events of a board
+# Some of their events aren't meetings: only titles naming a board are kept
+# (boards_only: the engine's words for a public body, fetch_meetings.BOARD_WORD,
+# which spell "Parade Subcomittee" as the semiquincentennial committee does),
+# with the Main Calendar's "Poles and Wires". Left out: events of a board
 # that aren't its meetings (the Tree Subcommittee's trivia night, the Energy &
 # Environment Advisory Committee's Weatherize Concord launch, the Planning
 # Board's Master Plan open house).
-include_pattern = '\b(boards?|commissions?|committees?|subcomm?ittees?|councils?|authority|trustees|ZBA|task force|poles and wires)\b'
+boards_only = true
+include_pattern = '\bpoles and wires\b'
 exclude_pattern = '\b(trivia|launch|open house)\b'
 
 # Calendar names and Archive Center collections renamed to the board's usual

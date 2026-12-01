@@ -148,7 +148,10 @@ calendars = ["Public Meetings Calendar"]
 # subcommittee written after its board without "Subcommittee" at its end
 # ("Select Board - Subcommittee to Study the Minuteman School") is read as the
 # board's own meeting.
-include_pattern = '\b(boards?|commissions?|commissioners|committees?|subcommittees?|councils?|authority|trusts?|trustees?|district|retirement|working group|ZBA|task force)\b'
+# The engine's words for a public body (boards_only, fetch_meetings.BOARD_WORD),
+# and the town's own: a trustee, the Retirement Board's, a working group's.
+boards_only = true
+include_pattern = '\b(trustee|retirement|working group)\b'
 exclude_pattern = '^legal notice\b|\bnotice of (rescheduled )?(public )?hearing\b'
 
 # Calendar names renamed to the board's usual name, as the Archive Center's

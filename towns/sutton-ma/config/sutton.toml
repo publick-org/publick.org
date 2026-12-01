@@ -132,10 +132,11 @@ max_event_pages = 40
 [meetings.civicplus]
 calendars = ["Main Calendar", "Meetings"]
 # Some of their events aren't meetings: only titles naming a board, or Town
-# Meeting, are kept. Left out: community meetings a department holds
+# Meeting, are kept (boards_only: the engine's words for a public body,
+# fetch_meetings.BOARD_WORD). Left out: community meetings a department holds
 # ("Manchaug Village Community Meeting - Municipal Vulnerability Preparedness
 # Grant").
-include_pattern = '\b(boards?|commissions?|committees?|subcommittees?|councils?|authority|trustees|ZBA|task force|town meeting)\b'
+boards_only = true
 # A meeting on the calendar and in the Agenda Center is shown once.
 
 # The calendar's names for boards the Agenda Center names otherwise.

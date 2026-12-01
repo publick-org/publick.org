@@ -122,10 +122,11 @@ max_event_pages = 40
 # and Parking Communications (parking bans), which isn't read.
 [meetings.civicplus]
 calendars = ["Main Calendar"]
-# Some of its events aren't meetings: only titles naming a board are kept.
-# "Committeee" is how the calendar spells the Capital Projects / Operations
-# Committee's meetings.
-include_pattern = '\b(boards?|commissions?|committees?|committeee|subcommittees?|councils?|authority|trustees|ZBA|task force)\b'
+# Some of its events aren't meetings: only titles naming a board are kept
+# (boards_only: the engine's words for a public body, fetch_meetings.BOARD_WORD,
+# which spell "Committeee" as the calendar does the Capital Projects /
+# Operations Committee's meetings).
+boards_only = true
 
 [meetings.aliases]
 # Other names the calendar's and the portal's titles use for a board, as the

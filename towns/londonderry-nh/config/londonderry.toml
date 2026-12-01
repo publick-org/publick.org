@@ -133,12 +133,15 @@ max_event_pages = 40
 # district's.
 [meetings.civicplus]
 calendars = ["Arts Council", "Beautify Londonderry", "Budget Committee", "CIP Committee", "Conservation Commission", "Elections", "Heritage / Historic District Commission", "Housing & Redevelopment Authority", "Leach Library Trustees", "Old Home Day", "Planning Board", "Recreation Commission", "Senior Resources Committee", "Town Council", "Traffic Safety Committee", "Utilities Committee", "Zoning Board of Adjustment"]
-# Some of their events aren't meetings: only titles naming a board are kept.
+# Some of their events aren't meetings: only titles naming a board are kept
+# (boards_only: the engine's words for a public body, fetch_meetings.BOARD_WORD).
 # "Beautify Londonderry Meeting" names its committee without the word. The
-# school district's budget presentation on the Budget Committee's calendar
-# ("School District Fiscal Year 2028 Budget Presentation") is left out, with
-# the School Board's other meetings.
-include_pattern = '\b(boards?|commissions?|committees?|subcommittees?|councils?|authority|trustees|ZBA|task force|Beautify Londonderry)\b'
+# school district's sessions on the Budget Committee's calendar ("School
+# District Fiscal Year 2028 Budget Presentation", "School District
+# Deliberative Session") are left out, with the School Board's other meetings.
+boards_only = true
+include_pattern = '\bBeautify Londonderry\b'
+exclude_pattern = '\bschool district\b'
 # A meeting on the calendar and in the Agenda Center is shown once.
 
 [meetings.aliases]

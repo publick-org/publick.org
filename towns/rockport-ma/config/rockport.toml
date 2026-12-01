@@ -119,11 +119,13 @@ max_event_pages = 40
 # holidays and the like.
 [meetings.civicplus]
 calendars = ["Upcoming Meetings"]
-# Some of its events aren't meetings: only titles naming a board are kept,
-# with the town's own names for some ("DPW Commissioners Meeting", "Fall Town
-# Meeting", "Millbrook Meadow Meeting", "Thacher and Straitsmouth Island
-# Meeting").
-include_pattern = '\b(boards?|commissions?|commissioners|committees?|subcommittees?|councils?|authority|trusts?|trustees|ZBA|task force|town meeting|millbrook meadow|thacher)\b'
+# Some of its events aren't meetings: only titles naming a board are kept
+# (boards_only: the engine's words for a public body, fetch_meetings.BOARD_WORD,
+# among them "DPW Commissioners Meeting" and "Fall Town Meeting"), with the
+# town's own names for two ("Millbrook Meadow Meeting", "Thacher and
+# Straitsmouth Island Meeting").
+boards_only = true
+include_pattern = '\b(millbrook meadow|thacher)\b'
 # Left out: the schools' councils of parents and staff that advise each
 # principal ("RPS MHS & ES Joint Council"), which aren't the town's or the
 # district's boards.

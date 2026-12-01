@@ -137,8 +137,10 @@ max_event_pages = 40
 [meetings.civicplus]
 calendars = ["Main Calendar", "Westbrook City Council Meetings", "Committee of The Whole", "Westbrook Planning Board Meetings", "Zoning Board Meetings", "WEIC Meetings"]
 # Main Calendar's holiday closures aren't meetings: only titles naming a board
-# are kept.
-include_pattern = '\b(boards?|commissions?|committees?|subcommittees?|councils?|authority|trustees|ZBA|WEIC|task force)\b'
+# are kept (boards_only: the engine's words for a public body,
+# fetch_meetings.BOARD_WORD), and WEIC's.
+boards_only = true
+include_pattern = '\bWEIC\b'
 
 # Calendar titles, and an Agenda Center category, as the board's usual name.
 # The City Council's standing committees (the council's page) are named as
