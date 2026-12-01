@@ -197,6 +197,18 @@ jobs:
       # the town's data, so a push building from the branch meanwhile would put older data back on the
       # town's site. After the wait, the jobs below start from the branch with the data that run committed.
       # A queued run isn't waited for: it starts from the branch as it is, and publishes after this one.
+      - name: Check a first fetches run's inputs
+        if: inputs.first_fetches
+        env:
+          DAILY: ${{ inputs.daily }}
+          TOWNS: ${{ inputs.towns }}
+          FETCH: ${{ inputs.fetch }}
+        run: |
+          if [ "$DAILY" = true ] || [ "$FETCH" != true ] || ! [[ "$TOWNS" =~ ^[a-z0-9-]+$ ]]; then
+            echo "::error::first_fetches is for one town's folder, fetching, not a daily run (add-town.yml)."
+            exit 1
+          fi
+
       # A new town's first fetches wait the same way for a daily or manual run that started before them, which
       # may be fetching the town (one that starts after them leaves it out). Neither waits for a town's first
       # fetches: the plan leaves their towns out.
@@ -277,10 +289,6 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$FIRST_FETCHES" = true ] && { [ "$DAILY" = true ] || [ "$FETCH" != true ] || ! [[ "$TOWNS" =~ ^[a-z0-9-]+$ ]]; }; then
-            echo "::error::first_fetches is for one town's folder, fetching, not a daily run (add-town.yml)."
-            exit 1
-          fi
           # The towns whose first fetches are running or waiting, other than this run (each run's title names
           # its town). A list that can't be read leaves no town out, with a warning.
           first_fetching() {
@@ -362,7 +370,8 @@ jobs:
           fi
           # Every run but a pull request's and a town's own first fetches leaves out the towns whose first fetches
           # are running or waiting (add-town.yml): they fetch and publish them, one run after another, and another
-          # run fetching or publishing one alongside would race them.
+          # run fetching or publishing one alongside would race them. A push's change to what every town shares
+          # (defaults/, home/) reaches such a town with its next run's build, which starts from main.
           first="[]"
           if [ "$EVENT" != pull_request ] && [ "$FIRST_FETCHES" != true ]; then
             first=$(first_fetching | { grep -E '^[a-z0-9-]+$' || true; } | sort -u | jq -R . | jq -sc .)
@@ -394,7 +403,15 @@ jobs:
             echo "full_towns=$full"
             # The towns of other runs' first fetches, which share what's left of the month's summary budget
             # with this run's towns (the budget job).
-            echo "first_fetching=$( { [ "$FIRST_FETCHES" = true ] && first_fetching || echo "$first" | jq -r '.[]'; } | grep -cE '^[a-z0-9-]+$' || true)"
+            # A town's first fetches count, besides, the towns due for a daily run, which may start beside them.
+            if [ "$FIRST_FETCHES" = true ]; then
+              others=$(first_fetching | { grep -E '^[a-z0-9-]+$' || true; } | sort -u | grep -c . || true)
+              due=$(python -m pipeline.network plan --due-hours "$DUE_HOURS" --batch-size 1 |
+                jq --arg me "$TOWNS" '[.include[].towns | split(" ")[] | select(. != $me)] | length') || due=0
+              echo "first_fetching=$(( others + due ))"
+            else
+              echo "first_fetching=$(jq 'length' <<< "$first")"
+            fi
           } >> "$GITHUB_OUTPUT"
 
   # Each town's share, for this run, of what's left of the month's summary budget, as a fraction of the budget:
