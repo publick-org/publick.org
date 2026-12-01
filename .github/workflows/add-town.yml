@@ -242,7 +242,9 @@ jobs:
           # pipeline/waiting.py), from their status files (data/meetings/*status.json) as minutes() last fetched
           # main; each reader's count goes to the log. "unknown" when a status file or the count couldn't be
           # read, or when the minutes reader's status (written by every run that reaches it) is older than this
-          # Network run: a run that stopped before it, or didn't commit, counted nothing. Neither is done.
+          # Network run, or says a source couldn't be read (complete = false): a run that stopped before it, or
+          # didn't commit, counted nothing, and one whose Archive Center didn't answer carried its last count.
+          # None of these is done, or a stall.
           waiting() {
             local data="$RUNNER_TEMP/waiting/data" names name count
             rm -rf "$RUNNER_TEMP/waiting"
@@ -257,7 +259,9 @@ jobs:
           import json, sys
           from datetime import datetime
           status = json.load(open(sys.argv[1], encoding="utf-8"))
-          sys.exit(datetime.fromisoformat(status["updated_at"]).timestamp() < int(sys.argv[2]))
+          # Older than this run, or with a source it couldn't read (whose count is the last run's).
+          sys.exit(datetime.fromisoformat(status["updated_at"]).timestamp() < int(sys.argv[2])
+                   or status.get("complete") is False)
           PY
             count=$(python3 -m pipeline.waiting --data "$data") || count=""
             if [[ "$count" =~ ^[0-9]+$ ]]; then echo "$count"; else echo unknown; fi
@@ -349,7 +353,7 @@ jobs:
                 stalled=0
               fi
               if [ "$stalled" -ge 2 ]; then
-                echo "::warning::Runs $(( i - 1 )) and $i each left as much waiting as the run before ($left), so another run wouldn't read it: the log names each reader's count."
+                echo "::warning::Two runs in a row, the last run $i, each left as much waiting as the run before ($left), so another run wouldn't read it: the log names each reader's count."
                 exit 0
               fi
               last_left=$left
