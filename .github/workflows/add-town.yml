@@ -9,12 +9,11 @@
 #                   fail while any is left. A helper that stops (a browser check, a meeting platform the engine
 #                   doesn't read) opens nothing, and its report is in the run's summary.
 #   first fetches   Once that pull request is merged: the town's first fetching runs (ADDING-A-TOWN.md, step 7),
-#                   one Network run after another, until a run collects fewer minutes than one run may
-#                   (MINUTES_PER_RUN) and the town's meetings readers have nothing left waiting for a later run
-#                   (the engine's `python -m pipeline.waiting`, from their status files), or `runs` runs have
-#                   collected, each with `catch_up` if it's given. With an engine from before that command, the
-#                   minutes alone decide. A run that couldn't fetch one of the town's meeting sources stops it with
-#                   an error, naming them.
+#                   one Network run after another, until the town's meetings readers, minutes included, have
+#                   nothing left waiting for a later run (the engine's `python -m pipeline.waiting`, from their
+#                   status files; each reader's own limit a run decides what it leaves), or `runs` runs have
+#                   collected, each with `catch_up` if it's given. A run that couldn't fetch one of the town's
+#                   meeting sources stops it with an error, naming them.
 #
 # The pull request is opened with ENGINE_PR_TOKEN (engine.yml says what it is): one this workflow's own token
 # opened wouldn't start its checks. The Network runs are started with this workflow's own token, which a
@@ -59,10 +58,6 @@ permissions:
 
 env:
   PYTHONPATH: ${{ github.workspace }}/.publick-engine
-  # The minutes a Network run collects for a source at most (the engine's fetch_minutes.py,
-  # max_minutes_per_run): a run that collects fewer has found every one waiting. fetch_minutes.py doesn't save
-  # what it leaves in a status file, so pipeline.waiting (below) doesn't count minutes.
-  MINUTES_PER_RUN: 60
 
 jobs:
   start:
@@ -213,9 +208,7 @@ jobs:
         run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
 
       # Its pipeline/waiting.py, which reads the readers' status files with Python's standard library alone.
-      # Without it, the minutes alone decide.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        continue-on-error: true
         with:
           persist-credentials: false
           repository: publick-org/publick-engine
@@ -248,9 +241,8 @@ jobs:
           # What the town's meetings readers left for a later run, every reader's together (the engine's
           # pipeline/waiting.py), from their status files (data/meetings/*status.json) as minutes() last fetched
           # main; each reader's count goes to the log. "unknown" when a status file or the count couldn't be
-          # read, which isn't done; nothing with an engine from before the command.
+          # read, which isn't done.
           waiting() {
-            [ -n "$counts" ] || return 0
             local data="$RUNNER_TEMP/waiting/data" names name count
             rm -rf "$RUNNER_TEMP/waiting"
             mkdir -p "$data/meetings"
@@ -276,12 +268,10 @@ jobs:
             exit 1
           fi
           before=$(minutes)
-          # An engine from before the command has pipeline/waiting.py without main(), and prints nothing.
-          if python3 -c 'import sys, pipeline.waiting as w; sys.exit(not hasattr(w, "main"))' 2>/dev/null; then
-            counts=yes
-          else
-            counts=""
-            echo "::notice::The engine at $(cat engine-version) has no pipeline.waiting command, or it couldn't be checked out: only the minutes a run collects decide when the first fetches are done."
+          # The minutes reader's count is in its status file from the engine that writes minutes_status.json.
+          if ! grep -q minutes_status.json .publick-engine/pipeline/fetch_minutes.py; then
+            echo "::error::The engine at $(cat engine-version) doesn't count the minutes it leaves for a later run (pipeline/fetch_minutes.py, minutes_status.json), so the first fetches can't tell when they're done."
+            exit 1
           fi
           step_start=$(date +%s)
           deadline=$(( step_start + FETCH_MINUTES * 60 ))
@@ -324,7 +314,6 @@ jobs:
             before=$after
             left=$(waiting)
             case "$left" in
-              "") note="" ;;
               unknown) note=", what the readers left waiting couldn't be read" ;;
               *) note=", $left meetings, documents or posts still waiting" ;;
             esac
@@ -337,11 +326,9 @@ jobs:
               echo "::error::Run $i couldn't fetch meetings from: $failed (towns/$folder/data/meetings/status.json has the errors). Run the first fetches again once the town's site answers."
               exit 1
             fi
-            # A run a daily start replaced while it waited collected nothing; the next one goes on. A reader that
-            # saves only so many documents a run, newest first, can fill a run with agendas and collect few
-            # minutes while hundreds of its meetings wait: its count decides with the minutes.
-            if [ "$conclusion" != cancelled ] && [ "$added" -lt "$MINUTES_PER_RUN" ]; then
-              if [ -z "$left" ] || [ "$left" = 0 ]; then
+            # A run a daily start replaced while it waited collected nothing; the next one goes on.
+            if [ "$conclusion" != cancelled ]; then
+              if [ "$left" = 0 ]; then
                 echo "Nothing more waiting for $folder."
                 exit 0
               fi
