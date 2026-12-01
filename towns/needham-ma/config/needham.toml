@@ -4,12 +4,13 @@
 #
 # Needham's website runs on CivicPlus. Its boards and committees list their
 # meetings on the town's Public Meetings Calendar, each event with its
-# agenda's text, and post their agendas and minutes in the town's Archive
-# Center ("Agendas & Minutes"), where both are read. The Select Board has
+# agenda's text typed into the page, which is read as the agenda, and many
+# post their agendas and minutes in the town's Archive Center ("Agendas &
+# Minutes"), where both are read. The Select Board has
 # begun posting its agendas on the town's CivicClerk portal (November 2026),
-# where they're read. The minutes are text PDFs. The
-# School Committee is Needham Public Schools', which lists its meetings on the
-# town calendar and keeps its minutes in a document library on its SharpSchool
+# where they're read. The minutes are text PDFs. The School Committee is
+# Needham Public Schools', which lists its meetings on the town calendar and
+# keeps its agendas and minutes in document libraries on its SharpSchool
 # website ([sharpschool_meetings]). The Needham Channel records the Select
 # Board, the School Committee, the Planning Board and the Zoning Board of
 # Appeals on its TelVue player ([recordings]). 311 requests go to the
@@ -63,7 +64,7 @@ areas = "precincts"
 [[sections]]
 slug = "meetings"
 title = "Meetings"
-summary = "When the Select Board, the School Committee and the town's boards and committees meet, from the town calendar, with agendas from the town's Archive Center from August 2026 on and minutes from January 2026 on, the School Committee's minutes from July 2026, and the Select Board's agendas from its CivicClerk portal."
+summary = "When the Select Board, the School Committee and the town's boards and committees meet, from the town calendar, with their agendas from the calendar and the town's Archive Center, and minutes from January 2026 on; the School Committee's agendas and minutes from July 2026, from Needham Public Schools; and the Select Board's agendas from its CivicClerk portal."
 status = "live"
 
 [[sections]]
@@ -124,15 +125,18 @@ max_event_pages = 40
 
 # The town calendar, read month by month: the meetings the town lists before
 # their minutes are posted, with their times and places. An event's page has
-# the agenda's text but no file: the agendas come from the Archive Center's
-# agenda collections ([archive]), and the Select Board's from its CivicClerk
-# portal.
+# the agenda's text but no file, which agenda_text saves as the meeting's
+# agenda (most boards post nowhere else: the Library Trustees, the Human Rights
+# Committee, the Housing Authority). Where the Archive Center's agenda
+# collections ([archive]), the Select Board's CivicClerk portal or the
+# district's library has the agenda as a file, the file is the agenda.
 # Read: the Public Meetings Calendar. Not read: Community Events (the board
 # names in it, from October to December 2026, are the Needham Community
 # Council's coat sale and holiday boutique), Memorial Park Trustees Sign Board
 # (the sign's postings), and Park and Recreation (no events).
 [meetings.civicplus]
 calendars = ["Public Meetings Calendar"]
+agenda_text = true
 # Some of their events aren't meetings: only titles naming a board are kept
 # (with "commissioners", "trust", "district", "retirement" and "working group"
 # for the Commissioners of Trust Funds, the Affordable Housing Trust Fund, the
@@ -232,12 +236,16 @@ agenda_exclude = '^SBC\b'
 # 2026: the earlier files, in the 2025-2026 folder, are numbered ("1_June 16,
 # 2026 School Committee Meeting Minutes"), which the engine doesn't read as a
 # date; they're listed as not recognized in the run's summary. Its meetings
-# are listed on the town calendar; the district's agenda library isn't read.
+# are listed on the town calendar. Its agendas are in a library of their own
+# (district_info/school_committee/agendas), a folder a school year ("2026-2027
+# Agendas"), each file named with its meeting's date ("November 17, 2026
+# School Committee Meeting Agenda", "SC Agenda 7-28-26").
 [sharpschool_meetings]
 page_url = "https://www.needham.k12.ma.us/district_info/school_committee/minutes"
 source_name = "Needham Public Schools"
 since = "2026-07-01"
 body = "School Committee"
+agendas_url = "https://www.needham.k12.ma.us/district_info/school_committee/agendas"
 
 # Agenda and minutes PDFs live in the network's documents bucket, not in git
 # (see pipeline/documents.py). Keys: STORAGE_ACCESS_KEY_ID,
