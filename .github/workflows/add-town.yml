@@ -337,7 +337,7 @@ jobs:
               echo "::error::Run $i couldn't fetch meetings from: $failed (towns/$folder/data/meetings/status.json has the errors). Run the first fetches again once the town's site answers."
               exit 1
             fi
-            # A run cancelled while it waited collected nothing; the next one goes on. A reader that
+            # A run a daily start replaced while it waited collected nothing; the next one goes on. A reader that
             # saves only so many documents a run, newest first, can fill a run with agendas and collect few
             # minutes while hundreds of its meetings wait: its count decides with the minutes.
             if [ "$conclusion" != cancelled ] && [ "$added" -lt "$MINUTES_PER_RUN" ]; then
