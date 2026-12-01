@@ -13,7 +13,9 @@
 #                   nothing left waiting for a later run (the engine's `python -m pipeline.waiting`, from their
 #                   status files; each reader's own limit a run decides what it leaves), or `runs` runs have
 #                   collected, each with `catch_up` if it's given. A run that couldn't fetch one of the town's
-#                   meeting sources stops it with an error, naming them.
+#                   meeting sources stops it with an error, naming them. Then it fails if too few of the meetings
+#                   held lately have an agenda (the last run's record; the engine's pipeline/launch_check.py),
+#                   naming the boards with none.
 #
 # The pull request is opened with ENGINE_PR_TOKEN (engine.yml says what it is): one this workflow's own token
 # opened wouldn't start its checks. The Network runs are started with this workflow's own token, which a
@@ -360,3 +362,37 @@ jobs:
             fi
           done
           echo "::warning::After $RUNS runs (the last $conclusion, $collected), run the first fetches again for the rest."
+
+      # Whether the town's meetings have their agendas, before it's announced: the last run's record
+      # (data/run.json, "agendas"; the engine's pipeline/launch_check.py) of the meetings held in the last 60
+      # days, and the share of them with an agenda, against the town's [meetings] min_agenda_share. Below it, the
+      # town's boards file their agendas somewhere its config doesn't read: find where, or set the share lower in
+      # its config with a comment saying why. Python's standard library alone reads the record.
+      - name: Agendas
+        env:
+          TOWN: ${{ inputs.town }}
+          STATE: ${{ inputs.state }}
+        run: |
+          folder=$(python3 -c 'import re, sys; print(re.sub(r"[^a-z0-9]+", "-", sys.argv[1].lower()).strip("-") + "-" + sys.argv[2].lower())' "$TOWN" "$STATE")
+          git fetch -q --filter=blob:none origin main
+          if ! git show "origin/main:towns/$folder/data/run.json" > "$RUNNER_TEMP/run.json" 2>/dev/null; then
+            echo "::warning::towns/$folder has no run record yet, so its agendas weren't checked."
+            exit 0
+          fi
+          python3 - "$RUNNER_TEMP/run.json" <<'PY'
+          import json, os, sys
+          agendas = json.load(open(sys.argv[1], encoding="utf-8")).get("agendas")
+          summary = open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8")
+          if not agendas:
+              print("::warning::The town's last run recorded no agenda count (an engine before pipeline/launch_check.py), "
+                    "so its agendas weren't checked: run python -m pipeline.launch_check on its data.")
+              sys.exit(0)
+          share = "none held" if agendas["share"] is None else f"{agendas['share']:.0%}"
+          line = (f"{agendas['with_agenda']} of {agendas['held']} meetings held from {agendas['since']} to "
+                  f"{agendas['until']} have an agenda ({share}; the town's least is {agendas['min_share']:.0%})")
+          print(line)
+          summary.write(f"- Agendas: {line}\n")
+          for i, problem in enumerate(agendas.get("problems") or []):
+              print(f"::error::{problem}" if i == 0 else problem)
+          sys.exit(0 if agendas["ok"] else 1)
+          PY
