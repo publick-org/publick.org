@@ -9,8 +9,9 @@
 # Committee, the Planning Board and the Fiscal Policy Advisory Committee post
 # their agendas on the city's Legistar system, read through Legistar's public
 # web API, with the Council's and the Fiscal Policy Advisory Committee's
-# minutes. The city's other boards and commissions post their minutes in the
-# city's Archive Center ([archive]), the Planning Board's among them, and
+# minutes. The city's other boards and commissions post their agendas and
+# minutes in the city's Archive Center ([archive]), the Planning Board's
+# minutes among them, and
 # list their meetings on the city's calendars ([meetings.civicplus]). The
 # minutes are text PDFs. The Board of Education is the Concord School
 # District's (SAU 8), which posts its agendas and minutes on a page of its
@@ -113,8 +114,8 @@ prefix = "concord-nh"
 
 # Public meetings, from the city calendar and its Legistar system. The city's
 # "Agendas & Minutes" link is its Archive Center, which has every board's
-# minutes; the City Council's page links Legistar for the Council's agendas
-# and minutes since April 2015.
+# agendas and minutes; the City Council's page links Legistar for the
+# Council's agendas and minutes since April 2015.
 [meetings]
 base_url = "https://www.concordnh.gov"
 archive_url = "https://www.concordnh.gov/Archive.aspx"
@@ -202,14 +203,18 @@ client = "concordnh"
 # Meetings, agendas, and minutes are collected from here on.
 since = "2026-01-01"
 
-# Minutes from the city's Archive Center, for the boards that don't post them
-# on Legistar: a collection a board ("Planning Board Minutes", "Zoning Board
-# Minutes"), each item titled with the meeting's date ("October 21, 2026
-# (Draft)"). The City Council's collection ends in 2015: its minutes are on
-# Legistar.
+# Agendas and minutes from the city's Archive Center, for the boards that don't
+# post them on Legistar: a collection a board for each ("Zoning Board Agendas",
+# "Planning Board Minutes"), each item titled with the meeting's date
+# ("October 21, 2026 (Draft)"). Agendas are read from August 2026 on, when
+# summaries start; a meeting whose agenda Legistar posts keeps Legistar's. The
+# City Council's collections end in 2015, and the Planning Board's and Library
+# Board's agenda collections hold a link to a page and month-only titles
+# ("December 2026 Library Trustees Agenda"), which aren't read.
 [archive]
 index = "Archive.aspx"
 minutes_since = "2026-01-01"
+agendas_since = "2026-08-01"
 
 # Archive collection names (without "Minutes") mapped to the boards' usual
 # names.
