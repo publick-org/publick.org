@@ -260,8 +260,9 @@ shows no ward map; a town with neither (Bangor) has no 311 section yet.
       pipeline.fetch_meetings`, then `python -m pipeline.fetch_minutes`, which
       reads an Archive Center's agendas and minutes), `python -m
       pipeline.launch_check` passes: at least `[meetings] min_agenda_share`
-      (half, unless the config says otherwise) of the meetings held in the
-      last 60 days have an agenda. It names the boards with none. Find where
+      (0.7, unless the config says otherwise) of the meetings held in the
+      last 60 days have an agenda, and the governing body has some. It names
+      the boards with none. Find where
       they post their agendas and read them (often the same place as their
       minutes) before merging; where a town's boards don't post agendas
       online, set `min_agenda_share` lower with a comment saying which. The

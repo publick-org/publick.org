@@ -365,9 +365,10 @@ jobs:
 
       # Whether the town's meetings have their agendas, before it's announced: the last run's record
       # (data/run.json, "agendas"; the engine's pipeline/launch_check.py) of the meetings held in the last 60
-      # days, and the share of them with an agenda, against the town's [meetings] min_agenda_share. Below it, the
-      # town's boards file their agendas somewhere its config doesn't read: find where, or set the share lower in
-      # its config with a comment saying why. Python's standard library alone reads the record.
+      # days, and the share of them with an agenda, against the town's [meetings] min_agenda_share, and whether
+      # its governing body has any. Below it, the town's boards file their agendas somewhere its config doesn't
+      # read: find where, or set the share lower in its config with a comment saying why. A count that failed
+      # fails here; too few meetings held to tell is a warning. Python's standard library alone reads the record.
       - name: Agendas
         env:
           TOWN: ${{ inputs.town }}
@@ -387,12 +388,21 @@ jobs:
               print("::warning::The town's last run recorded no agenda count (an engine before pipeline/launch_check.py), "
                     "so its agendas weren't checked: run python -m pipeline.launch_check on its data.")
               sys.exit(0)
+          if agendas.get("error"):
+              summary.write(f"- Agendas: not counted ({agendas['error']})\n")
+              print(f"::error::The town's agendas couldn't be counted: {agendas['error']}")
+              sys.exit(1)
+          if not agendas.get("checked", True):
+              summary.write(f"- Agendas: not checked ({agendas.get('why', '')})\n")
+              print(f"::warning::The town's agendas weren't checked: {agendas.get('why', '')}. Run the check again once "
+                    "more of its meetings are held: python -m pipeline.launch_check on its data.")
+              sys.exit(0)
           share = "none held" if agendas["share"] is None else f"{agendas['share']:.0%}"
           line = (f"{agendas['with_agenda']} of {agendas['held']} meetings held from {agendas['since']} to "
                   f"{agendas['until']} have an agenda ({share}; the town's least is {agendas['min_share']:.0%})")
           print(line)
           summary.write(f"- Agendas: {line}\n")
-          for i, problem in enumerate(agendas.get("problems") or []):
-              print(f"::error::{problem}" if i == 0 else problem)
+          for problem in agendas.get("problems") or []:
+              print(problem if problem.startswith((" ", "Boards")) else f"::error::{problem}")
           sys.exit(0 if agendas["ok"] else 1)
           PY
