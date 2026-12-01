@@ -338,7 +338,7 @@ jobs:
               echo "::error::Run $i couldn't fetch meetings from: $failed (towns/$folder/data/meetings/status.json has the errors). Run the first fetches again once the town's site answers."
               exit 1
             fi
-            # Only a run that succeeded decides: one a daily start replaced while it waited collected nothing, and
+            # Only a run that succeeded decides: one cancelled while it waited collected nothing, and
             # one that failed may not have counted or committed; the next one goes on.
             if [ "$conclusion" = success ]; then
               if [ "$left" = 0 ]; then
