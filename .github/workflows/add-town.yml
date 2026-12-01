@@ -57,11 +57,6 @@ on:
 permissions:
   contents: read
 
-# One at a time: a second start for the same town would find its branch taken.
-concurrency:
-  group: add-town
-  cancel-in-progress: false
-
 env:
   PYTHONPATH: ${{ github.workspace }}/.publick-engine
   # The minutes a Network run collects for a source at most (the engine's fetch_minutes.py,
@@ -73,6 +68,11 @@ jobs:
   start:
     if: ${{ inputs.step == 'start' }}
     runs-on: ubuntu-latest
+    # Each town's start on its own, side by side with other towns': a second start for the same town would find
+    # its branch taken. It pushes only that branch, never main.
+    concurrency:
+      group: add-town-start-${{ inputs.town }}-${{ inputs.state }}
+      cancel-in-progress: false
     # The helper's checks fetch a few weeks of meetings (every one with `full`) and run the site checks.
     timeout-minutes: 120
     permissions:
@@ -187,6 +187,12 @@ jobs:
   first-fetches:
     if: ${{ inputs.step == 'first fetches' }}
     runs-on: ubuntu-latest
+    # One town's first fetches at a time. Their Network runs queue in network.yml's one group for manual and
+    # daily runs, which holds a single run waiting: a second town's loop, side by side, would replace the
+    # first's waiting run with its own, and each would lose runs to the other.
+    concurrency:
+      group: add-town-first-fetches
+      cancel-in-progress: false
     # A new town's first fetching runs take up to an hour or two each, after any run they queue behind.
     timeout-minutes: 350
     permissions:
@@ -285,19 +291,16 @@ jobs:
               echo "::warning::Stopped after $(( i - 1 )) runs, before the job's time limit (the longest took $(( longest / 60 )) minutes): run the first fetches again for the rest."
               exit 0
             fi
-            started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
             started_at=$(date +%s)
-            gh workflow run network.yml --ref main -f towns="$folder" -f fetch=true -f catch_up="$CATCH_UP"
-            # This workflow's run of it: the newest this token started since.
-            run=""
-            for _ in $(seq 1 30); do
-              sleep 10
-              run=$(gh run list --workflow network.yml --event workflow_dispatch --user "github-actions[bot]" \
-                --created ">=$started" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-              [ -n "$run" ] && break
-            done
-            if [ -z "$run" ]; then
-              echo "::error::The Network run started at $started didn't appear."
+            # The dispatch answers with the run it started (return_run_details), so the loop follows its own run,
+            # not another Network run started about the same time (a daily start, recordings.yml's).
+            dispatched=$(gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/network.yml/dispatches" \
+              -f ref=main -f "inputs[towns]=$folder" -f "inputs[fetch]=true" -f "inputs[catch_up]=$CATCH_UP" \
+              -F return_run_details=true) || { echo "::error::The Network run couldn't be started."; exit 1; }
+            run=$(jq -r '(.workflow_run_id // (.run_url // "" | capture("/runs/(?<id>[0-9]+)$").id) // empty) | tostring' \
+              <<< "$dispatched" 2>/dev/null) || run=""
+            if ! [[ "$run" =~ ^[0-9]+$ ]]; then
+              echo "::error::The Network run was started, but its answer didn't name the run: $dispatched"
               exit 1
             fi
             echo "Run $i of $RUNS: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
