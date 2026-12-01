@@ -245,10 +245,16 @@ jobs:
             echo "The digest's towns are past 5 KB, so they're passed in DIGEST_STORE alone."
           fi
           # The digest's queues (the scheduler's config), made if they aren't there: a deploy that names a queue
-          # that isn't there is refused.
-          for queue in $(sed -n 's/^queue = "\(.*\)"$/\1/p' wrangler.scheduler.toml | sort -u); do
-            if ! npx --yes wrangler@4.137.0 queues info "$queue" > /dev/null 2>&1; then
-              npx --yes wrangler@4.137.0 queues create "$queue"
+          # that isn't there is refused. One that's there already is left as it is; any other failure stops here.
+          for queue in $(python -c 'import sys, tomllib; q = tomllib.load(open("wrangler.scheduler.toml", "rb")).get("queues", {}); print(*sorted({e["queue"] for e in q.get("producers", []) + q.get("consumers", [])} | {e["dead_letter_queue"] for e in q.get("consumers", []) if "dead_letter_queue" in e}))'); do
+            if made=$(npx --yes wrangler@4.137.0 queues create "$queue" 2>&1); then
+              echo "Made the queue $queue."
+            elif grep -qi "already exists\|already taken" <<< "$made" \
+              || npx --yes wrangler@4.137.0 queues info "$queue" > /dev/null; then
+              echo "The queue $queue is there."
+            else
+              echo "$made"
+              exit 1
             fi
           done
           npx --yes wrangler@4.137.0 deploy -c wrangler.scheduler.toml "${vars[@]}"
