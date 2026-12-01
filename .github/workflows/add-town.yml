@@ -69,7 +69,8 @@ jobs:
     if: ${{ inputs.step == 'start' }}
     runs-on: ubuntu-latest
     # Each town's start on its own, side by side with other towns': a second start for the same town would find
-    # its branch taken. It pushes only that branch, never main.
+    # its branch taken. It pushes only that branch, never main. The group is the inputs as typed ("St. Albans" and
+    # "St Albans" are two groups for one folder); a second start for a folder already started fails at its branch.
     concurrency:
       group: add-town-start-${{ inputs.town }}-${{ inputs.state }}
       cancel-in-progress: false
@@ -189,7 +190,9 @@ jobs:
     runs-on: ubuntu-latest
     # One town's first fetches at a time. Their Network runs queue in network.yml's one group for manual and
     # daily runs, which holds a single run waiting: a second town's loop, side by side, would replace the
-    # first's waiting run with its own, and each would lose runs to the other.
+    # first's waiting run with its own, and each would lose runs to the other. GitHub keeps one job waiting in a
+    # group: start a town's first fetches while another's run, and a third's while that one waits, and the third
+    # replaces the second (cancelled, in the Actions list). Start the next once the one waiting has begun.
     concurrency:
       group: add-town-first-fetches
       cancel-in-progress: false
