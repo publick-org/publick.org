@@ -9,10 +9,12 @@ workers_dev = false
 # Every town is <town>-<state>.publick.org, plus the bare publick.org.
 # Other hostnames on the zone that must not reach this Worker need a route with
 # no Worker (Workers Routes, Worker: None). files.publick.org, the documents
-# bucket, may reach it: it's in FILES_HOSTS below, so the Worker passes its
-# requests through to the bucket and adds each saved PDF's meeting page as its
-# canonical address (the engine's worker/sites.js). Its route with no Worker is
-# removed only once a Worker with FILES_HOSTS is deployed.
+# bucket, has no route of its own, so *.publick.org/* sends it here: it's in
+# FILES_HOSTS below, so the Worker passes its requests through to the bucket
+# and adds each saved PDF's meeting page as its canonical address (the engine's
+# worker/sites.js). Take it out of FILES_HOSTS only after giving it a route with
+# no Worker again: otherwise the Worker looks for a site there, finds none, and
+# answers every PDF with a 404.
 routes = [
   { pattern = "publick.org/*", zone_name = "publick.org" },
   { pattern = "*.publick.org/*", zone_name = "publick.org" },
