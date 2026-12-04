@@ -1,0 +1,274 @@
+# Site configuration for Westford, Massachusetts. Everything town-specific
+# lives here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Started on 2026-12-04 by the engine's helper (python -m pipeline.new_town),
+# from Essex's config.
+# To fill in: what the town uses for meetings, minutes, 311, and its school
+#   board, in a few sentences, as other towns' configs begin.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Westford Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Westford "
+domain = "westford-ma.publick.org"
+tagline = "Public data on how Westford, Massachusetts decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to town government in Westford, Massachusetts"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "westford-ma@publick.org"
+user_agent = "westford-ma.publick.org (+https://westford-ma.publick.org/about/)"
+
+# From the town website's stylesheets (www.westfordma.gov): its most used
+# color (32 uses), and a darker shade of it; primary_soft a light tint of
+# primary. Each passes WCAG AA on white (10.4, 15.0 to 1).
+# To fill in: check the colors against the town's website.
+[site.colors]
+primary = "#772112"
+primary_dark = "#4a140b"
+primary_soft = "#f1e9e7"
+
+[town]
+name = "Westford"
+state_abbr = "MA"
+official_site = "https://www.westfordma.gov"
+# Westford has no wards: its areas are its voting precincts (MassGIS's 2022
+# file has no WARD).
+areas = "precincts"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "Every board and committee meeting on the town calendar and in its Agenda Center, with agendas, and minutes from January 2026 on."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Graduation, attendance, and MCAS results compared with the state."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "Town budget"
+nav = "Budget"
+summary = "Where general fund money comes from and how it is spent, reserves, and the property tax limit."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, affordable housing, and the housing stock."
+status = "live"
+
+# To fill in: the Officials page's section (below, commented out), once
+#   [officials] is filled in.
+# [[sections]]
+# slug = "officials"
+# title = "Who represents you"
+# nav = "Officials"
+# summary = "The mayor, Select Board, and School Committee, by office and by ward, and how to reach them."
+# status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "westford-ma"
+
+# Public meetings, from the town calendar and its Agenda Center.
+[meetings]
+base_url = "https://www.westfordma.gov"
+archive_url = "https://www.westfordma.gov/AgendaCenter"
+archive_name = "town's Agenda Center"
+governing_body = "Select Board"
+# The town's site resets some connections (4 of the helper's); a slower pace
+# and the client's retries help.
+request_delay = 5.0
+max_event_pages = 40
+
+# The town calendar, read month by month: the meetings the town lists before
+# their agendas are posted, with their times and places. Read: the calendars
+# whose events, over the last three months and the next three, were mostly
+# meetings, and Main Calendar - Events, with meetings of the town's boards
+# among its other events. Not read: Council on Aging, Health Department, Town
+# Common, Veterans Services.
+[meetings.civicplus]
+calendars = ["Discover Westford", "Main Calendar - Events", "Main Calendar - Meetings"]
+# Some of their events aren't meetings: only titles with a word for a public
+# body (the engine's list, fetch_meetings.BOARD_WORD) are kept.
+boards_only = true
+# To fill in: boards_only leaves out these meetings; an include_pattern of the
+#   board's name in them brings them back: "EDC Meeting"; "Tree Hearing
+#   Notice- 34 Nutting Rd".
+# To fill in: boards_only keeps these from calendars with other events; an
+#   exclude_pattern can leave out any that aren't a board's meetings:
+#   "Affordable Housing Trust"; "Affordable Housing Trust Fund"; "Health
+#   Insurance Trust Fund"; "**CANCELED** Capital Planning Committee"; "300th
+#   Anniversary Committee"; "Abbot Elementary School Advisory Council"; "Abbot
+#   School Advisory Council"; "Agricultural Commission"; "Blanchard School-
+#   School Advisory Council"; "Board of Assessors"; "Board of Cemetery
+#   Commissioners"; "Board of Health"; and 60 more (the report's calendars).
+# A meeting on the calendar and in the Agenda Center is shown once.
+# To fill in: check the calendars read, and any left out that list meetings.
+
+[meetings.aliases]
+# To fill in: board names the engine doesn't fix itself: a calendar meeting
+#   next to an Agenda Center one of the same day, not shown as one, needs an
+#   alias (python -m pipeline.listings, in the report).
+
+[meetings.agenda_center]
+base_url = "https://www.westfordma.gov"
+# The first run lists meetings from here, and minutes are collected from here
+# on.
+since = "2026-01-01"
+
+# To fill in: [meetings.agenda_center.committees."<category>"]: committees and
+#   other bodies posted under another's category, each by a phrase in its
+#   titles: under "Select Board", "Select Board & Finance Committee", "Select
+#   Board with School Committee", "Finance Committee and Select Board"; under
+#   "Library Trustees", "Library Board of Trustees", "Library Board of
+#   Trustees with PTBC", "J.V. Fletcher Library Board of Trustees"; under
+#   "Permanent Town Building Committee", "Library Trustees with PTBC",
+#   "Library Board of Trustees with PTBC", "Library Trustees with PTBC &
+#   Select Board"; under "Finance Committee", "Tri Board Meeting", "Select
+#   Board & Finance Committee", "Finance Committee and Select Board"; under
+#   "School Committee", "Tri Board Meeting", "Select Board with School
+#   Committee", "Select Board, School Committee and Finance Committee"; under
+#   "Health Insurance Trust Fund", "Select Board with Finance Committee,
+#   Health Insurance Trust, & Planning Board", "School Committee with Select
+#   Board, Finance Committee, & Health Insurance Trust"; under "_Abbot
+#   Elementary School Advisory Council", "Abbot School Advisory Council";
+#   under "Board of Water Commissioners", "Westford Board of Water
+#   Commission".
+
+# The School Committee posts with the other boards ("School Committee").
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py). Keys: STORAGE_ACCESS_KEY_ID,
+# STORAGE_SECRET_ACCESS_KEY.
+[storage]
+prefix = "westford-ma"
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history.
+[summaries]
+since = "2026-09-01"
+
+# To fill in: how residents can take part, per board ([participation."Select
+#   Board"], [participation."School Committee"]): comment, source_title,
+#   source_url, video_title, video_url, each from the board's own rules or
+#   agendas.
+# To fill in: [[glossary]], terms that come up in this city's agendas and mean
+#   something of its own here, each from an official page. The state's and the
+#   network's terms are in its glossary already: CPA, CPC, creditable service,
+#   executive session, free cash, levy, M.G.L., MACRIS, MBTA Communities,
+#   Notice of Intent, Open Meeting Law, Order of Conditions, PERAC, PRIM,
+#   PRIT, special permit, superannuation, ZBA, abatement, ADA, CBA, CDBG, CIP,
+#   COLA, Committee of the Whole, consent agenda, first reading, mill rate,
+#   quitclaim deed, receive and file, Select Board, tabled, TIF, town meeting,
+#   variance, warrant article.
+
+# To fill in: [schools], the town's school district (the keys in the engine's
+#   pipeline/states/ma/__init__.py): the portal lists 03260000 Westford.
+
+# Tax bill and budget figures (Mass. Division of Local Services). Some DLS
+# reports take the name, others the DOR code.
+[finance]
+dls_municipality = "Westford"
+dls_code = "330"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids), and the state's
+# Subsidized Housing Inventory PDF (the town's name as the PDF lists it).
+[housing]
+bps_mcd = "76135"
+census_geo = "06000US2501776135"
+shi_name = "Westford"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CS2576135000000, Westford town, MA). City rates are not seasonally adjusted;
+# the state series is shown for context.
+[labor]
+local_series = "LAUCS257613500000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (Agenda Center)", file = "meetings/status.json", max_days = 2 },
+]
+
+# To fill in: [seeclickfix], with the city's organization ID, once a person
+#   has confirmed the city uses it (the issues listing needs a login now; the
+#   Open311 listing at seeclickfix.com/open311/v2/<id>/services.json names its
+#   request types), and the 311 section and its [freshness] sources (with 311
+#   the tagline can say "responds, decides, and spends", as Gloucester's,
+#   Malden's, and Methuen's do); or, if the city takes requests some other
+#   way, [absences] 311 saying so. SeeClickFix's places: Westford, place 75396
+#   (https://seeclickfix.com/westford).
+
+# Who represents you (the Officials page). Kept by hand from official city and
+# school websites; checked is the date the list was last checked against them.
+# Only city- and school-issued email addresses, and the mayor's office phone.
+[officials]
+# To fill in: checked, the date the list below was checked against official
+#   pages.
+# To fill in: next_election, the date of the town's next regular municipal
+#   election, from the city's election calendar or its charter.
+# No wards: data/static/westford-precincts-2022.geojson (MassGIS) has the
+# voting precincts, for 311.
+
+# To fill in: the Mayor, from the town's and the school district's own pages,
+#   confirmed against the last election's official results (ADDING-A-TOWN.md,
+#   step 4). Never from news sites or memory.
+# [[officials.bodies]]
+# name = "Mayor"
+# url = ""
+# note = ""
+# members = [
+#   { name = "", seat = "" },
+# ]
+
+# To fill in: the Select Board, from the town's and the school district's own
+#   pages, confirmed against the last election's official results
+#   (ADDING-A-TOWN.md, step 4). Never from news sites or memory.
+# [[officials.bodies]]
+# name = "Select Board"
+# url = ""
+# note = ""
+# members = [
+#   { name = "", seat = "" },
+# ]
+
+# To fill in: the School Committee, from the town's and the school district's
+#   own pages, confirmed against the last election's official results
+#   (ADDING-A-TOWN.md, step 4). Never from news sites or memory.
+# [[officials.bodies]]
+# name = "School Committee"
+# url = ""
+# note = ""
+# members = [
+#   { name = "", seat = "" },
+# ]
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]
