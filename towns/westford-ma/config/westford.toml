@@ -126,19 +126,33 @@ calendars = ["Discover Westford", "Main Calendar - Events", "Main Calendar - Mee
 # Some of their events aren't meetings: only titles naming a board are kept
 # (the engine's words for a public body, fetch_meetings.BOARD_WORD), and the
 # Economic Development Committee's, which the calendar titles "EDC Meeting".
-# Left out: the Tree Warden's notices of a hearing ("Tree Hearing Notice- 34
-# Nutting Rd"), which the Agenda Center lists under "Tree Warden" too.
+# Left out: the committee's office hours ("EDC Office Hour"), and the
+# Recycling Commission's collection day ("Westford Recycling Commission Junk
+# in the Trunk"), which aren't meetings. The Tree Warden's notices of a
+# hearing ("Tree Hearing Notice- 34 Nutting Rd") name no board and aren't
+# kept from the calendar; the Agenda Center lists each under "Tree Warden",
+# where it's shown as the hearing.
 boards_only = true
-include_pattern = '\bEDC\b'
+include_pattern = '\bEDC Meeting\b'
+exclude_pattern = '\boffice hours?\b|\bjunk in the trunk\b'
 # A meeting on the calendar and in the Agenda Center is shown once.
 
 # Calendar and Agenda Center names renamed to the board's usual name, where
 # they differ by more than capitals, "&" or the words the engine leaves out
 # of a listing's name itself. Found with python -m pipeline.listings on
-# 2026-12-04, from the meetings since January 2026.
+# 2026-12-04, from the meetings since January 2026, and from the calendar's
+# titles from October 2026 to January 2027.
 [meetings.aliases]
 "EDC" = "Economic Development Committee"
+"Select Board Meeting 2nd Tuesday" = "Select Board"
 "Select Board Meeting 4th Tuesday" = "Select Board"
+"Board of Water Commissioners Monthly" = "Board of Water Commissioners"
+"Library Board of Trustees" = "Library Trustees"
+"Library Board of Trustees with Permanent Town Building Committee" = "Library Trustees"
+"Conservation Committee" = "Conservation Commission"
+"Affordable Housing Trust Fund" = "Affordable Housing Trust"
+"Blanchard School- School Advisory Council" = "Blanchard Middle School Advisory Council"
+"School Committee - Policy SubCommittee" = "School Committee Policy Subcommittee"
 "Crisafulli School Advisory Council" = "J.A. Crisafulli School Advisory Council"
 "_Abbot Elementary School Advisory Council" = "Abbot Elementary School Advisory Council"
 "Abbot School Advisory Council" = "Abbot Elementary School Advisory Council"
@@ -208,14 +222,14 @@ comment = "Each regular meeting has an Open Forum near its start. Meetings are h
 source_title = "the Select Board's agenda of November 24, 2026"
 source_url = "https://www.westfordma.gov/AgendaCenter/ViewFile/Agenda/_11242026-7069"
 video_title = "WestfordCAT's meeting videos"
-video_url = "https://cloud.castus.tv/vod/westfordcat/?page=HOME"
+video_url = "https://cloud.castus.tv/vod/#/westfordcat"
 
 [participation."School Committee"]
 comment = "Each meeting has Public Comment near its start, on matters within the committee's purview: two minutes a speaker, and the Chair may extend the period. Anyone can join on Zoom, public comment included, with the link on the agenda."
 source_title = "the School Committee's agenda of November 16, 2026"
 source_url = "https://www.westfordma.gov/AgendaCenter/ViewFile/Agenda/_11162026-7051"
 video_title = "WestfordCAT's meeting videos"
-video_url = "https://cloud.castus.tv/vod/westfordcat/?page=HOME"
+video_url = "https://cloud.castus.tv/vod/#/westfordcat"
 
 # No glossary terms of the town's own yet: the state's and the network's cover
 # its agendas' terms.
@@ -260,9 +274,9 @@ sources = [
 [absences]
 311 = "The town takes residents' requests through its departments and the forms on its website, which don't publish them, so there's no data to show."
 
-# Who represents you (the Officials page). Kept by hand from official city and
+# Who represents you (the Officials page). Kept by hand from official town and
 # school websites; checked is the date the list was last checked against them.
-# Only city- and school-issued email addresses, and the mayor's office phone.
+# Only town- and school-issued email addresses.
 [officials]
 checked = "2026-12-04"
 # The annual town election: the first Tuesday in May (General Bylaws, Chapter
@@ -276,8 +290,9 @@ next_election = "2027-05-04"
 
 # Names and officers from the roll of the Board's minutes of October 13, 2026
 # (Chair Chris Barrett, Vice Chair Sean Kelly, Clerk Noëlle Donovan, G. Thomas
-# Clay, Elizabeth Sawyer), and the town's staff directory (the Select Board's
-# page), which gives two members' town addresses and one for the Board. Terms
+# Clay, Elizabeth Sawyer), and the town's directory page for the Select Board
+# (url), which lists all five and gives two members' town addresses and one
+# for the Board. Terms
 # from the FY25 Annual Town Report's list of elected officials and its
 # official results of the May 6, 2025 election (Donovan and Kelly, three
 # years). Clay's and Barrett's seats (2023 to 2026) were on the 2026 ballot,
@@ -285,7 +300,7 @@ next_election = "2027-05-04"
 # the 2026 results aren't posted yet, so their terms are left out.
 [[officials.bodies]]
 name = "Select Board"
-url = "https://www.westfordma.gov/297/Board-of-Selectmen"
+url = "https://www.westfordma.gov/Directory.aspx?did=29"
 note = "Five members, elected townwide for staggered three-year terms at the annual town election in May. The Select Board is the town's chief policy-making and governing body; it appoints the Town Manager. Town Meeting, open to every registered voter, is the town's legislature. Write to the whole Board at selectboard@westfordma.gov."
 members = [
   { name = "Chris Barrett", seat = "At-large", role = "Chair", email = "cbarrett@westfordma.gov" },
@@ -295,17 +310,18 @@ members = [
   { name = "Elizabeth Sawyer", seat = "At-large" },
 ]
 
-# Names from the roll of the Committee's minutes of October 19, 2026, which
-# give Laurie Oliver as its Secretary; terms from the FY25 Annual Town
-# Report's list of elected officials and the May 6, 2025 results (Farnsworth
-# and Silverman, three years; LaFlamme, 2025 to 2027). Valery Young's and
-# William McDonald's seats (2023 to 2026) were on the 2026 ballot, whose
-# results aren't posted yet, so their terms are left out. The district's own
-# page of the Committee (westfordk12.us) can't be read automatically, so its
-# Chair and its members' addresses aren't listed.
+# Names as the roll of the Committee's minutes of October 19, 2026 writes
+# them, which give Laurie Oliver as its Secretary; terms from the FY25 Annual
+# Town Report's list of elected officials ("Thomas LaFlamme", "William
+# McDonald") and the May 6, 2025 results (Farnsworth and Silverman, three
+# years; LaFlamme, 2025 to 2027). Valery Young's and McDonald's seats (2023
+# to 2026) were on the 2026 ballot, whose results aren't posted yet, so their
+# terms are left out. No page on the town's website lists the Committee's
+# members, and the district's own page (westfordk12.us) can't be read
+# automatically, so the body has no url, and its Chair and its members'
+# addresses aren't listed.
 [[officials.bodies]]
 name = "School Committee"
-url = "https://www.westfordma.gov/27/Government"
 note = "Seven members, elected townwide for staggered three-year terms at the annual town election in May. The School Committee oversees Westford Public Schools: it sets policy, adopts the district's budget and hires the Superintendent."
 members = [
   { name = "Laurie Oliver", seat = "At-large", role = "Secretary", term_ends = "2027-05" },
