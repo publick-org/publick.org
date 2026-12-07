@@ -495,8 +495,9 @@ jobs:
             echo "backlog_share=$(tr '0-9' 'a-j' <<< "$backlog")"
           } >> "$GITHUB_OUTPUT"
 
-  # Statewide sources (Massachusetts's DLS reports, Subsidized Housing Inventory, and DESE school figures), fetched
-  # once for every town before the towns run, into states/: only those not saved or over a week old, so most runs
+  # The network's words (states/words.txt), joined from every town's, and the statewide sources (Massachusetts's
+  # DLS reports, Subsidized Housing Inventory, and DESE school figures), fetched once for every town before the
+  # towns run, into states/: only those not saved or over a week old, so most runs
   # ask for nothing. A failure is
   # recorded in states/<state>/status.json (the daily issue lists a state that keeps failing), and the towns run
   # with what was saved.
@@ -517,6 +518,7 @@ jobs:
             /.github/
             /defaults/
             /towns/*/config/
+            /towns/*/data/words.txt
             /states/
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -533,6 +535,21 @@ jobs:
           cache-dependency-path: .publick-engine/requirements*.txt
 
       - run: pip install -r .publick-engine/requirements.txt
+
+      # Every town's ordinary words (towns/*/data/words.txt, which each town's summary step writes), joined into
+      # states/words.txt, which every town's translation and fact checks read beside its own summaries: the same
+      # words for every town that day, whichever towns share its job. Committed by itself, whatever the statewide
+      # fetch does; an engine without the step leaves the list as it is.
+      - name: Join the towns' words
+        run: |
+          if python -m pipeline.network --help | grep -q "words"; then
+            python -m pipeline.network words
+          fi
+
+      - name: Commit the words
+        env:
+          COMMIT_ATTEMPTS: 10
+        run: .publick-engine/.github/scripts/commit-data.sh "Update the network's words" states/words.txt
 
       - name: Fetch statewide sources
         run: python -m pipeline.network states
