@@ -636,6 +636,9 @@ jobs:
           # collects them once the job's towns are done (the engine's pipeline/summarize.py).
           PUBLICK_SUMMARY_BATCH: ${{ needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request' && '1' || '' }}
           BLS_API_KEY: ${{ github.event_name != 'pull_request' && secrets.BLS_API_KEY || '' }}
+          # On a fetching run, every HTTP request the towns' steps make, a line each: host, path without the
+          # query, status or error (the engine's pipeline/request_log.py). Kept as the job's requests artifact.
+          PUBLICK_REQUEST_LOG: ${{ needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request' && format('{0}/requests/requests.jsonl', runner.temp) || '' }}
           STORAGE_ACCESS_KEY_ID: ${{ github.event_name != 'pull_request' && secrets.STORAGE_ACCESS_KEY_ID || '' }}
           STORAGE_SECRET_ACCESS_KEY: ${{ github.event_name != 'pull_request' && secrets.STORAGE_SECRET_ACCESS_KEY || '' }}
           SITES_ENDPOINT: ${{ github.event_name != 'pull_request' && secrets.SITES_ENDPOINT || '' }}
@@ -645,6 +648,7 @@ jobs:
         # $FETCH, $DEPLOY, $sample, $SOURCES and $force are unquoted on purpose: each is a flag (and its value) or nothing.
         # A town that fails, or whose commit fails, doesn't stop the next; the step fails at the end if either did.
         run: |
+          if [ -n "$PUBLICK_REQUEST_LOG" ]; then mkdir -p "$(dirname "$PUBLICK_REQUEST_LOG")"; fi
           if [ -n "$ALLOWANCE_SHARE" ]; then
             PUBLICK_SUMMARY_ALLOWANCE_SHARE=$(tr 'a-j' '0-9' <<< "$ALLOWANCE_SHARE")
             PUBLICK_SUMMARY_BACKLOG_SHARE=$(tr 'a-j' '0-9' <<< "$BACKLOG_SHARE")
@@ -778,6 +782,15 @@ jobs:
         with:
           name: report-${{ strategy.job-index }}
           path: reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # The request log (PUBLICK_REQUEST_LOG above), for looking at which sources answered what.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request' }}
+        with:
+          name: requests-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/requests/
           if-no-files-found: ignore
           retention-days: 7
 
