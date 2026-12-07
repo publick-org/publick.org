@@ -495,12 +495,11 @@ jobs:
             echo "backlog_share=$(tr '0-9' 'a-j' <<< "$backlog")"
           } >> "$GITHUB_OUTPUT"
 
-  # The network's words (states/words.txt), joined from every town's, and the statewide sources (Massachusetts's
-  # DLS reports, Subsidized Housing Inventory, and DESE school figures), fetched once for every town before the
-  # towns run, into states/: only those not saved or over a week old, so most runs
-  # ask for nothing. A failure is
-  # recorded in states/<state>/status.json (the daily issue lists a state that keeps failing), and the towns run
-  # with what was saved.
+  # Before the towns run, into states/: the network's words (states/words.txt), joined from every town's; and the
+  # statewide sources (Massachusetts's DLS reports, Subsidized Housing Inventory, and DESE school figures), fetched
+  # once for every town, only those not saved or over a week old, so most runs ask for nothing. A source's failure
+  # is recorded in states/<state>/status.json (the daily issue lists a state that keeps failing), and the towns
+  # run with what was saved.
   states:
     needs: plan
     if: needs.plan.outputs.towns == 'true' && needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request'
@@ -538,18 +537,15 @@ jobs:
 
       # Every town's ordinary words (towns/*/data/words.txt, which each town's summary step writes), joined into
       # states/words.txt, which every town's translation and fact checks read beside its own summaries: the same
-      # words for every town that day, whichever towns share its job. Committed by itself, whatever the statewide
-      # fetch does; an engine without the step leaves the list as it is.
+      # words for every town in the run, whichever towns share its job. Committed with the statewide sources
+      # below; a join that fails leaves the list as it was, and the fetch runs all the same. An engine without the
+      # command leaves the list as it is.
       - name: Join the towns' words
+        continue-on-error: true
         run: |
-          if python -m pipeline.network --help | grep -q "words"; then
+          if python -m pipeline.network words --help > /dev/null 2>&1; then
             python -m pipeline.network words
           fi
-
-      - name: Commit the words
-        env:
-          COMMIT_ATTEMPTS: 10
-        run: .publick-engine/.github/scripts/commit-data.sh "Update the network's words" states/words.txt
 
       - name: Fetch statewide sources
         run: python -m pipeline.network states
