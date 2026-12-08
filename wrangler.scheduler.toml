@@ -22,11 +22,11 @@ workers_dev = false
 # Every hour at :50: the uptime check, which loads every site's homepage and opens a "site down"
 # issue for one that doesn't load; it must match UPTIME_CRON in the engine's worker/scheduler.js,
 # as written (a scheduler without it would take it for a daily run's start).
-# 05:23, 07:23, 09:23, 13:23 and 17:23 UTC: the recordings run (RECORDINGS_WORKFLOW), which
-# transcribes the meetings' recordings for the next morning's summaries; it must match
-# RECORDINGS_CRON in the engine's worker/scheduler.js, as written (from engine v1.78.0: an older
-# scheduler would take it for a daily run's start).
-crons = ["20 8 * * *", "40 8 * * *", "5 9-14 * * *", "35 * * * SUN,MON", "50 * * * *", "23 5,7,9,13,17 * * *"]
+# 05:23, 07:23, 13:23, 17:23 and 23:23 UTC: the recordings run (RECORDINGS_WORKFLOW), which
+# transcribes the meetings' recordings for their summaries; it must match RECORDINGS_CRON below,
+# as written (the scheduler takes any other cron for a daily run's start), and the schedule in
+# .github/workflows/recordings.yml.
+crons = ["20 8 * * *", "40 8 * * *", "5 9-14 * * *", "35 * * * SUN,MON", "50 * * * *", "23 5,7,13,17,23 * * *"]
 
 [vars]
 REPOSITORY = "publick-org/publick.org"
@@ -39,7 +39,12 @@ STATUS_URL = "https://publick.org/status/"
 ENGINE_REPOSITORY = "publick-org/publick-engine"
 RELEASE_WORKFLOW = "release.yml"
 ENGINE_WORKFLOW = "engine.yml"
-# The recordings run the scheduler starts at RECORDINGS_CRON.
+# The recordings run the scheduler starts at RECORDINGS_CRON, the one of the crons above that
+# starts it, as written there and in .github/workflows/recordings.yml. The engine's
+# worker/scheduler.js reads it where it compares with env.RECORDINGS_CRON; an older one knows
+# only "23 5,7,9,13,17 * * *", so .github/workflows/worker.yml doesn't deploy the scheduler from
+# an engine-version without it, nor with this var missing from the crons or the workflow.
+RECORDINGS_CRON = "23 5,7,13,17,23 * * *"
 RECORDINGS_WORKFLOW = "recordings.yml"
 # Who the "network stopped", "digest not sent" and "site down" issues are assigned to, ALERT_ASSIGNEE, is a
 # secret on the Worker, set by .github/workflows/worker.yml from the repository secret of the same name.

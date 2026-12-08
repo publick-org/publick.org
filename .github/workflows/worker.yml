@@ -233,6 +233,19 @@ jobs:
             echo "::warning::SCHEDULER_GITHUB_TOKEN isn't set, so the scheduler isn't deployed; runs start on GitHub's schedule."
             exit 0
           fi
+          # The recordings runs' cron (RECORDINGS_CRON) must be one of the scheduler's crons and the recordings
+          # workflow's schedule, as written, and engine-version's scheduler must read it: one that doesn't would
+          # take that cron for a daily run's start.
+          python - <<'PY'
+          import re, sys, tomllib
+          config = tomllib.load(open("wrangler.scheduler.toml", "rb"))
+          cron = config.get("vars", {}).get("RECORDINGS_CRON")
+          workflow = re.findall(r'^\s*- cron: "([^"]+)"', open(".github/workflows/recordings.yml").read(), re.M)
+          if cron and (cron not in config["triggers"]["crons"] or workflow != [cron]):
+              sys.exit(f"::error::RECORDINGS_CRON ({cron}) isn't one of the scheduler's crons and recordings.yml's schedule ({workflow}).")
+          if cron and "env.RECORDINGS_CRON" not in open(".publick-engine/worker/scheduler.js").read():
+              sys.exit("::error::engine-version's scheduler doesn't read RECORDINGS_CRON: it would start daily runs at the recordings runs' times.")
+          PY
           # The list as a Worker variable too, while it fits in one (Cloudflare's 5 KB): an engine before the
           # list in KV reads only the variable (digest_towns.py --check fails a list past it on such an engine).
           vars=()
