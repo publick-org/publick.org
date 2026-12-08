@@ -330,11 +330,22 @@ boards = "listed"
 
 # The Board of Education's and its committees' Zoom cloud recordings, each linked as "Recording" in its
 # meeting's row on the district's BOE Meeting Agendas/Minutes page, and read from the captions its host
-# saved; a recording without them gives the meeting no transcript.
+# saved; a recording without them gives the meeting no transcript. A row's date and name ("11/10/26 |
+# Finance Committee Meeting") name its board as [page_meetings.bodies] does, so a school committee's
+# recording is matched only to the Board of Education's committee, not to the Legislative Council's
+# Finance Committee ([meetings.aliases]) on the same day.
 [[recordings.sources]]
 platform = "zoom"
 page = "https://www.hamden.org/boe-meeting-agendas-minutes"
-boards = "listed"
+
+[recordings.sources.boards]
+"Board of Education" = '\|\s*(?:Special\s+)?Board of Education Meeting\b'
+"Board of Education Curriculum Committee" = '\|\s*(?:Special\s+)?Curriculum Committee\b'
+"Board of Education Finance Committee" = '\|\s*(?:Special\s+)?Finance Committee\b'
+"Board of Education Goals and Evaluations Committee" = '\|\s*(?:Special\s+)?Goals and Evaluations\b'
+"Board of Education Operations Committee" = '\|\s*(?:Special\s+)?Operations Committee\b'
+"Board of Education Personnel Committee" = '\|\s*(?:Special\s+)?Personnel Committee\b'
+"Board of Education Policy Committee" = '\|\s*(?:Special\s+)?Policy Committee\b'
 
 # How residents can take part, per board, shown on its meeting pages. Only
 # what the town or the school district has published; each entry names its
