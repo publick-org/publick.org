@@ -183,6 +183,12 @@ jobs:
           STORAGE_SECRET_ACCESS_KEY: ${{ secrets.STORAGE_SECRET_ACCESS_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          # The private store: each Gemini request's cost-log line, and the day's request count shared by
+          # every town's job (the engine's docs/storage.md, Cost records).
+          PRIVATE_ENDPOINT: ${{ secrets.PRIVATE_ENDPOINT }}
+          PRIVATE_BUCKET: ${{ secrets.PRIVATE_BUCKET }}
+          PRIVATE_ACCESS_KEY_ID: ${{ secrets.PRIVATE_ACCESS_KEY_ID }}
+          PRIVATE_SECRET_ACCESS_KEY: ${{ secrets.PRIVATE_SECRET_ACCESS_KEY }}
         run: |
           failed=""
           for folder in ${TOWNS//,/ }; do
@@ -335,6 +341,12 @@ jobs:
           STORAGE_SECRET_ACCESS_KEY: ${{ secrets.STORAGE_SECRET_ACCESS_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          # The private store: each Gemini request's cost-log line, and the day's request count shared by
+          # every town's job (the engine's docs/storage.md, Cost records).
+          PRIVATE_ENDPOINT: ${{ secrets.PRIVATE_ENDPOINT }}
+          PRIVATE_BUCKET: ${{ secrets.PRIVATE_BUCKET }}
+          PRIVATE_ACCESS_KEY_ID: ${{ secrets.PRIVATE_ACCESS_KEY_ID }}
+          PRIVATE_SECRET_ACCESS_KEY: ${{ secrets.PRIVATE_SECRET_ACCESS_KEY }}
         run: |
           failed=""
           for folder in ${TOWNS//,/ }; do
