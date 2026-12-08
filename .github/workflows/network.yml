@@ -31,7 +31,8 @@
 #   pull_request  Builds and checks every page of the towns a change touches.
 #              Nothing is published. Also checks the weekly digest's towns,
 #              which worker.yml makes from the towns' configs, agree with them
-#              (scripts/digest_towns.py --check). An engine update's (engine.yml's, from
+#              (scripts/digest_towns.py --check), and that the changed towns'
+#              colors have the contrast they need (the colors job). An engine update's (engine.yml's, from
 #              its engine-version branch) checks every page of the canaries,
 #              the fewest towns with every kind of town between them (the
 #              engine's network.py canaries), and a sample of the rest, so it
@@ -415,6 +416,115 @@ jobs:
               echo "first_fetching=$(jq 'length' <<< "$first")"
             fi
           } >> "$GITHUB_OUTPUT"
+
+  # Each changed town's colors against every background its pages draw them on, at 4.5:1 for text and 3:1 for
+  # borders and bars (the engine's pipeline/contrast.py and site/color-pairs.toml): a pull request that gives a
+  # town a light accent fails here, naming the town, the pair and its ratio. Every town when what they share
+  # changed (engine-version, which brings the engine's pairs, defaults/, or this workflow); the engine's own CI
+  # checks every town here against a new pair before it's released. Only the towns' [site.colors] are read,
+  # with the standard library: a fifth of a second for every town today, about five seconds for 3,000. A job
+  # of its own that no other job needs, so the towns are still built and checked beside it, and a pull request
+  # only, so a daily run never stops for it. Its name isn't a town's, so an engine update it fails isn't merged
+  # (engine.yml).
+  colors:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # The towns' config files and what they share; no town's data.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /engine-version
+            /defaults/
+            /towns/*/config/
+
+      - id: engine
+        run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ steps.engine.outputs.ref }}
+          path: .publick-engine
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Check the towns' colors
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          ENGINE: ${{ steps.engine.outputs.ref }}
+          # The most failures shown as annotations on the pull request: GitHub shows 10 a step. All of them are
+          # in the log and the run's summary.
+          ANNOTATIONS: 8
+        run: |
+          if [ ! -f .publick-engine/pipeline/contrast.py ]; then
+            echo "::warning::The engine at $ENGINE has no pipeline/contrast.py: the towns' colors aren't checked."
+            exit 0
+          fi
+          git fetch --quiet --depth=1 origin "$BASE"
+          git diff --name-only "$BASE" HEAD > changed.txt
+          if grep -qE '^(engine-version|defaults/.*|\.github/workflows/network\.yml)$' changed.txt; then
+            targets=(.)
+          else
+            targets=()
+            while IFS= read -r path; do
+              [ -f "$path" ] && targets+=("$path")
+            done < <(grep -E '^towns/[^/]+/config/[^/]+\.toml$' changed.txt || true)
+          fi
+          if [ ${#targets[@]} -eq 0 ]; then
+            echo "No town's config changed: no colors to check."
+            exit 0
+          fi
+          status=0
+          output=$(python -m pipeline.contrast "${targets[@]}" 2>&1) || status=$?
+          # Its output quotes the configs, which a pull request writes: printed with workflow commands off.
+          token=$(openssl rand -hex 16)
+          echo "::stop-commands::$token"
+          echo "$output"
+          echo "::$token::"
+          # The last line counts the towns: "39 towns, 22 color pairs: ...". Without it, the check didn't finish.
+          if ! tail -n 1 <<< "$output" | grep -qE '^[0-9]+ towns, [0-9]+ color pairs: '; then
+            echo "::error::pipeline.contrast stopped before checking every town (above), exit status $status."
+            exit 1
+          fi
+          [ "$status" -eq 0 ] && exit 0
+          # Each line before it is a pair short of contrast, or a config whose colors can't be read, and starts
+          # with its town: "worcester-ma: ..." or, in a town folder with two configs, "folder/name: ...".
+          failures=$(sed '$d' <<< "$output")
+          count=$(grep -c . <<< "$failures" || true)
+          echo "::error::$count town color pairs short of contrast or not read: change the [site.colors] named until each pair reaches the ratio it needs."
+          {
+            echo "### Town colors short of contrast"
+            echo '```'
+            echo "$output"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          shown=0
+          while IFS= read -r line && [ "$shown" -lt "$ANNOTATIONS" ]; do
+            [ -n "$line" ] || continue
+            town=${line%%: *}
+            file=""
+            if [[ "$town" =~ ^([a-z0-9-]+)/([A-Za-z0-9_-]+)$ ]]; then
+              file="towns/${BASH_REMATCH[1]}/config/${BASH_REMATCH[2]}.toml"
+            elif [[ "$town" =~ ^[a-z0-9-]+$ ]]; then
+              configs=(towns/"$town"/config/*.toml)
+              [ -f "${configs[0]}" ] && file=${configs[0]}
+            fi
+            line=${line//'%'/'%25'}
+            echo "::error${file:+ file=$file}::$line"
+            shown=$(( shown + 1 ))
+          done <<< "$failures"
+          [ "$count" -le "$ANNOTATIONS" ] || echo "::error::$(( count - ANNOTATIONS )) more in the log and the run's summary."
+          exit 1
 
   # Each town's share, for this run, of what's left of the month's summary budget, as a fraction of the budget:
   # the job prints how much of the budget is used, and the shares, as fractions, never an amount. It reads what
