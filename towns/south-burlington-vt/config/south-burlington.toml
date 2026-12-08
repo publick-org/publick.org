@@ -229,6 +229,17 @@ platform = "youtube"
 playlist = "PLljLFn4BZd2NhM59Ok6XPPTGC8lTj9w32"
 boards = "listed"
 
+# The Zoom recordings the city's Agenda Center links in a meeting's media
+# cell, read from their Zoom captions, with the meeting's row (its date, its
+# category's board and its agenda) and preferred to the same meeting's video
+# above. Few meetings have one: checked December 8, 2026, from June 1 only
+# the Development Review Board's of November 3, 2026, in Zoom's newer player,
+# which has captions.
+[[recordings.sources]]
+platform = "zoom"
+agenda_center = "https://www.southburlingtonvt.gov"
+boards = "listed"
+
 # How residents can take part, per board, shown on its meeting pages. Only
 # what the city or the school district has published; each entry names its
 # source. The City Council's: Article 6 of its Rules of Procedure, and its
