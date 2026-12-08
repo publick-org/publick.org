@@ -17,6 +17,12 @@ should have been published by now; a failed check of one isn't shown here, since
 the site still has the latest figures (the engine reports repeated failures as
 alerts).
 
+Each town's section also gives its meetings of the last four weeks with a
+recording found, and says when its governing body, or any of its meetings, had
+none (the engine's pipeline/recording_share.py, from the run record). That is
+shown, never counted toward the town's status: a town whose council isn't
+recorded isn't delayed.
+
 It never shows what running the network costs or how much data it keeps:
 those aren't for the towns' readers.
 
@@ -39,6 +45,8 @@ from pathlib import Path
 # Each town's config as the engine reads it, over the network's shared settings (defaults/network.toml,
 # defaults/states/<st>.toml): the engine is on PYTHONPATH, as for building a town.
 from pipeline.config import read_config
+# Each town's meetings of the last four weeks with a recording found, from its run record ("recording_share").
+from pipeline import recording_share
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -178,9 +186,12 @@ def summary_table(towns: list[dict], states: dict) -> str:
     for t in towns:
         found = notes(t, states[t["folder"]]) if states[t["folder"]] != "ok" else []
         note = ('<ul class="plain">' + "".join(f"<li>{escape(n)}</li>" for n in found) + "</ul>") if found else "–"
+        counts = (t["record"] or {}).get("recording_share")
         rows.append([f'<a href="#{t["folder"]}">{escape(t["name"])}</a>', badge(states[t["folder"]]),
-                     when(t["record"] and last_run(t["record"]), t["tz"]), note])
-    return table("towns-caption", "Every site", ["Site", "Status", "Last updated", "Notes"], rows)
+                     when(t["record"] and last_run(t["record"]), t["tz"]),
+                     recording_share.fraction(counts["all"]) if counts else "–", note])
+    return table("towns-caption", "Every site", ["Site", "Status", "Last updated", f"Recording found, {recording_share.WINDOW_DAYS // 7} weeks",
+                                                 "Notes"], rows)
 
 
 def town_section(t: dict, state: str) -> str:
@@ -190,6 +201,13 @@ def town_section(t: dict, state: str) -> str:
              f'<p class="town-place">{escape(t["place"])} · <a href="{escape(t["url"])}">{escape(t["domain"])}</a></p>']
     if record is not None:
         parts.append(f"<p>Last updated {when(last_run(record), t['tz'])}.</p>")
+        # The town's meetings recorded: shown, never counted toward its status, which is about whether data
+        # is arriving. A town whose council isn't recorded isn't delayed.
+        counts = record.get("recording_share")
+        line = recording_share.status_line(counts)
+        if line:
+            parts.append(f"<p>{escape(line)}</p>")
+        parts += [f'<p class="small">{escape(n)}</p>' for n in recording_share.status_notes(counts)]
     found = notes(t, state)
     if state == "none":
         parts.append(f"<p>{escape(found[0])}</p>")
