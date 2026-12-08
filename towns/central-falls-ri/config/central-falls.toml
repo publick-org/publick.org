@@ -134,6 +134,15 @@ channel = "UCi76DPS_-IhkSW-6N8wlrGQ"
 
 boards = "listed"
 
+# The same channel's City Council videos titled with the date alone ("December 4, 2026", "April 13, 2026
+# Part 1") or with "Council Meeting" ("November 09, 2026 Council Meeting"), which name no board for the
+# source above to read. On each such day the city lists only the City Council's meeting (ten checked,
+# February to December 2026), so they're the council's: each still matched to the council's meeting that day.
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCi76DPS_-IhkSW-6N8wlrGQ"
+boards = { "City Council" = '^(special )?(city )?(council )?(meeting )?(january|february|march|april|may|june|july|august|september|october|november|december) \d{1,2},? \d{4}( (city )?council meeting)?( part \d+)?$' }
+
 # The school district's channel, whose videos the School Board's minutes link
 # ("Recording:"): the board's meetings, titled "City of Central Falls School
 # Board 10/13/26".
