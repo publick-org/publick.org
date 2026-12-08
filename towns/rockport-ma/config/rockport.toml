@@ -13,12 +13,14 @@
 # the town's Laserfiche repository ([laserfiche_meetings]), which answers a
 # file download with a browser check: its documents are linked, not saved,
 # but for the agendas the town's Agendas page also posts on its own website.
-# So the town boards' minutes aren't summarized. Most boards meet on Zoom; the
-# town's Zoom recordings aren't read either. The School Committee is the
-# Rockport Public Schools' own: its postings are in the town's repository too,
-# and the district posts its agendas and minutes on its website
-# ([page_meetings]); its meetings and Town Meeting are recorded by 1623
-# Studios, Cape Ann's community media station ([recordings]).
+# So the town boards' minutes aren't summarized. Most boards meet on Zoom, and
+# the town posts their recordings on its Recorded Zoom Meetings page; they're
+# read from their captions where the host saved them ([recordings]). The
+# School Committee is the Rockport Public Schools' own: its postings are in
+# the town's repository too, and the district posts its agendas and minutes
+# on its website ([page_meetings]); its meetings and Town Meeting are
+# recorded by 1623 Studios, Cape Ann's community media station
+# ([recordings]).
 # 311 requests go to SeeClickFix, which isn't read yet (see [absences]). Its
 # tax bill and budget figures are Massachusetts's ([finance]).
 #
@@ -261,8 +263,8 @@ since = "2026-08-01"
 # later broadcasts". The channel carries Gloucester's, Essex's and
 # Manchester-by-the-Sea's meetings too, so each board is matched by a pattern
 # naming Rockport. YouTube is transcribed by Gemini from the video's link.
-# The town's other boards meet on Zoom; their recordings, on the town's
-# Recorded Zoom Meetings page, are behind Zoom's player and aren't read.
+# The town's other boards meet on Zoom; their recordings are on the town's
+# Recorded Zoom Meetings page (the zoom source, below).
 [recordings]
 since = "2026-11-01"
 # 1623 Studios posts some meetings close to two weeks after they're held (the
@@ -280,6 +282,22 @@ channel = "UCNazNGO0xUOdRfvvkEGrD4g"
 # Now and then the Planning Board's too ("Rockport Planning Board Meeting |
 # March 24, 2026").
 "Planning Board" = '^Rockport Planning Board(?:\s+Meeting)?\s*\|'
+
+# The town's Recorded Zoom Meetings page: a line a meeting, newest first
+# ("October 20, 2026 - Select Board - <share link>"), every board's. Read from
+# each recording's Zoom captions. Checked December 8, 2026: the Select Board's
+# recordings of October 6 and October 20, 2026 have captions (its September 1
+# one doesn't). None of the other boards' checked had any: Planning Board,
+# Historical Commission, Conservation Commission, Zoning Board of Appeals,
+# Board of Health, Finance Committee, Community Preservation Committee,
+# Affordable Housing Trust, DPW Commissioners, Cultural Council, Town
+# Government and By-Law Committee, Ad Hoc Water Committee, and Thacher &
+# Straitsmouth Island Town Committee. Their recordings are looked at too, in
+# case their hosts turn captions on.
+[[recordings.sources]]
+platform = "zoom"
+page = "https://www.rockportma.gov/598/Recorded-Zoom-Meetings"
+boards = "listed"
 
 # How residents can take part, per board, shown on its meeting pages. Only
 # what the town and the school district have published; each entry names its
