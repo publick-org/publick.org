@@ -311,11 +311,9 @@ since = "2026-08-01"
 # The Legislative Council's, its committees' and most commissions' meetings,
 # and the Board of Education's, are recorded on Zoom: the portal's events and
 # the district's page link each meeting's cloud recording share
-# (hamden.zoom.us/rec/share/...), which the engine doesn't read. Zoom's
-# robots.txt disallows /rec/ to every crawler, and its recordings API answers
-# only the recording's own account. The Council's meetings are also streamed
-# on the town's Facebook page; neither body publishes them on a platform the
-# engine reads (YouTube, an access station's Cablecast or TelVue).
+# (hamden.zoom.us/rec/share/...). The district's page is read (the zoom
+# source, below); the portal's events' Zoom links aren't. The Council's
+# meetings are also streamed on the town's Facebook page.
 [recordings]
 since = "2026-10-26"
 
@@ -328,6 +326,31 @@ api_url = "https://hamdenct.api.civicclerk.com/v1"
 portal_url = "https://hamdenct.portal.civicclerk.com"
 media_url = "https://cpmedia.azureedge.net/hamdenct"
 boards = "listed"
+
+# The Board of Education's and its committees' Zoom recordings, linked
+# "Recording" in each meeting's row of Hamden Public Schools' BOE Meeting
+# Agendas/Minutes page ([page_meetings]), read from their Zoom captions. A
+# row's date and name ("11/10/26 | Finance Committee Meeting") are matched as
+# [page_meetings.bodies] names the board, not by "listed": the Legislative
+# Council has a Finance Committee too. Checked December 8, 2026, the
+# recordings from October 1: captions on the Board of Education's (October 13
+# and November 10), the Finance Committee's (October 13, November 10), the
+# Policy Committee's (October 20, November 17), the Curriculum Committee's
+# (October 28, November 18) and the Goals and Evaluations Committee's
+# (October 19); none on the Operations Committee's of October 6 or the
+# Personnel Committee's of November 30.
+[[recordings.sources]]
+platform = "zoom"
+page = "https://www.hamden.org/boe-meeting-agendas-minutes"
+
+[recordings.sources.boards]
+"Board of Education" = '\|\s*(?:Special\s+)?Board of Education Meeting\b'
+"Board of Education Curriculum Committee" = '\|\s*(?:Special\s+)?Curriculum Committee\b'
+"Board of Education Finance Committee" = '\|\s*(?:Special\s+)?Finance Committee\b'
+"Board of Education Goals and Evaluations Committee" = '\|\s*(?:Special\s+)?Goals and Evaluations\b'
+"Board of Education Operations Committee" = '\|\s*(?:Special\s+)?Operations Committee\b'
+"Board of Education Personnel Committee" = '\|\s*(?:Special\s+)?Personnel Committee\b'
+"Board of Education Policy Committee" = '\|\s*(?:Special\s+)?Policy Committee\b'
 
 # How residents can take part, per board, shown on its meeting pages. Only
 # what the town or the school district has published; each entry names its
