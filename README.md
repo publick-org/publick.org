@@ -34,7 +34,8 @@ scripts/build_home.py         Writes the homepage's town lists, by state (each s
                               of its towns and a last item, "+ 4 more", leads to the page; from 150 towns, the
                               homepage lists only the states, and every state has a page); and the
                               network's sitemap.xml (an index of the homepage's and
-                              every town's sitemaps) and robots.txt
+                              every town's sitemaps), robots.txt, and llms.txt (the network and its towns, for
+                              language models and agents)
 scripts/build_status.py       Writes the network status page, publick.org/status/
 scripts/make_share_image.py   Draws home/share/publick.png, the homepage's card on Substack and social media
 scripts/digest_towns.py       Lists the towns whose weekly digest is emailed, from their configs ([digest]), for the
