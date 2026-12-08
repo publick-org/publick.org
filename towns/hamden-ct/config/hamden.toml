@@ -311,9 +311,10 @@ since = "2026-08-01"
 # The Legislative Council's, its committees' and most commissions' meetings,
 # and the Board of Education's, are recorded on Zoom, and each meeting's cloud
 # recording share (hamden.zoom.us/rec/share/...) is linked: the Board of
-# Education's from the district's page, read below, and the town's boards'
-# from the portal's events, which aren't. The Council's meetings are also
-# streamed on the town's Facebook page, not a platform the engine reads.
+# Education's and its committees' from the district's page, read below, and
+# the town's boards' from the portal's events, whose Zoom links the engine
+# doesn't read. The Council's meetings are also streamed on the town's
+# Facebook page, not a platform the engine reads.
 [recordings]
 since = "2026-10-26"
 
@@ -329,7 +330,7 @@ boards = "listed"
 
 # The Board of Education's and its committees' Zoom cloud recordings, each linked as "Recording" in its
 # meeting's row on the district's BOE Meeting Agendas/Minutes page, and read from the captions its host
-# saved; a recording without them isn't transcribed.
+# saved; a recording without them gives the meeting no transcript.
 [[recordings.sources]]
 platform = "zoom"
 page = "https://www.hamden.org/boe-meeting-agendas-minutes"
