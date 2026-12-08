@@ -251,8 +251,12 @@ playlist = "PLTfh1ln9eCurlVeWk3a36a-caK1UxzpXp"
 platform = "youtube"
 playlist = "PLTfh1ln9eCupOim-9mF-Ttc9sqcLLxR67"
 
+# Only titles naming the regional district ("Manchester Essex Regional School
+# District School Committee Meeting", "Manchester-Essex Regional School
+# Committee Meeting"), which the next source can't match, so no video is
+# kept by both.
 [recordings.sources.boards]
-"School Committee" = '\bschool\s+committee\s+meeting\b'
+"School Committee" = '\bregional\s+school\s+(?:district\s+school\s+)?committee\s+meeting\b'
 
 # The same playlist carries the town's boards' meetings, titled with the
 # town's name ("Manchester-By-The-Sea Select Board Meeting | November 2,

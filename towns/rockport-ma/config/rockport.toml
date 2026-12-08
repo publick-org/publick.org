@@ -265,9 +265,9 @@ since = "2026-08-01"
 # Recorded Zoom Meetings page, are behind Zoom's player and aren't read.
 [recordings]
 since = "2026-11-01"
-# 1623 Studios posts some meetings up to two weeks after they're held (the
-# School Committee of October 21, 2026, on November 3), and Cape Ann's other
-# towns' weeks after: recordings are looked for up to 60 days back.
+# 1623 Studios posts some meetings close to two weeks after they're held (the
+# School Committee of October 21, 2026, on November 3), and others of its
+# meetings weeks after: recordings are looked for up to 60 days back.
 max_age_days = 60
 
 [[recordings.sources]]
@@ -279,7 +279,7 @@ channel = "UCNazNGO0xUOdRfvvkEGrD4g"
 "Town Meeting" = '^(?:🚨\s*LIVE\s*🚨\s*-?\s*)?Rockport (?:Annual |Fall |Spring |Special )*Town Meeting\b'
 # Now and then the Planning Board's too ("Rockport Planning Board Meeting |
 # March 24, 2026").
-"Planning Board" = '^Rockport Planning Board\b'
+"Planning Board" = '^Rockport Planning Board(?:\s+Meeting)?\s*\|'
 
 # How residents can take part, per board, shown on its meeting pages. Only
 # what the town and the school district have published; each entry names its
