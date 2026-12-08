@@ -216,6 +216,10 @@ since = "2026-08-01"
 # their recordings aren't matched to a meeting.
 [recordings]
 since = "2026-11-01"
+# 1623 Studios posts some of the School Committee's meetings weeks after
+# they're held (September 1, 2026, on November 3; September 15 on November 3),
+# past the 14 days recordings are otherwise looked for.
+max_age_days = 60
 
 [[recordings.sources]]
 platform = "youtube"

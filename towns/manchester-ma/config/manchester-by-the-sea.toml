@@ -205,6 +205,11 @@ since = "2026-08-01"
 
 [recordings]
 since = "2026-11-01"
+# 1623 Studios posts some of the School Committee's meetings weeks after
+# they're held (September 1, 2026, on November 3; September 15 on November 3),
+# and the town's channel some of its boards' (April 7, 2026's Conservation
+# Commission, on June 2), past the 14 days recordings are otherwise looked for.
+max_age_days = 60
 
 # The town's YouTube channel ("Town of Manchester-by-the-Sea"), which the
 # homepage links (www.manchester.ma.us/youtube): its titles give the date, then
@@ -240,14 +245,24 @@ playlist = "PLTfh1ln9eCurlVeWk3a36a-caK1UxzpXp"
 # 1623 Studios posts some of the School Committee's meetings first, or only,
 # in its Manchester-By-The-Sea Government playlist (November 17, 2026), the
 # same videos as the Education playlist's where both have them (a recording is
-# kept once, by its video). Only the School Committee's are read from it: the
-# town's other boards are read from the town's own channel.
+# kept once, by its video). The district's titles there are read by this
+# pattern; the town's boards', by the next source.
 [[recordings.sources]]
 platform = "youtube"
 playlist = "PLTfh1ln9eCupOim-9mF-Ttc9sqcLLxR67"
 
 [recordings.sources.boards]
 "School Committee" = '\bschool\s+committee\s+meeting\b'
+
+# The same playlist carries the town's boards' meetings, titled with the
+# town's name ("Manchester-By-The-Sea Select Board Meeting | November 2,
+# 2026"): some a day or more before the town's channel, and some it doesn't
+# have (the Planning Board of October 26, 2026). A meeting both have is
+# transcribed once, from the recording found first.
+[[recordings.sources]]
+platform = "youtube"
+playlist = "PLTfh1ln9eCupOim-9mF-Ttc9sqcLLxR67"
+boards = "listed"
 
 # How residents can take part, per board, shown on its meeting pages. Only
 # what the town and the school district have published; each entry names its
