@@ -309,13 +309,11 @@ since = "2026-08-01"
 # The boards' meetings below, transcribed from their recordings for a summary
 # the day after, until the minutes come (the engine's pipeline/recordings.py).
 # The Legislative Council's, its committees' and most commissions' meetings,
-# and the Board of Education's, are recorded on Zoom: the portal's events and
-# the district's page link each meeting's cloud recording share
-# (hamden.zoom.us/rec/share/...), which the engine doesn't read. Zoom's
-# robots.txt disallows /rec/ to every crawler, and its recordings API answers
-# only the recording's own account. The Council's meetings are also streamed
-# on the town's Facebook page; neither body publishes them on a platform the
-# engine reads (YouTube, an access station's Cablecast or TelVue).
+# and the Board of Education's, are recorded on Zoom, and each meeting's cloud
+# recording share (hamden.zoom.us/rec/share/...) is linked: the Board of
+# Education's from the district's page, read below, and the town's boards'
+# from the portal's events, which aren't. The Council's meetings are also
+# streamed on the town's Facebook page, not a platform the engine reads.
 [recordings]
 since = "2026-10-26"
 
@@ -327,6 +325,14 @@ platform = "civicclerk"
 api_url = "https://hamdenct.api.civicclerk.com/v1"
 portal_url = "https://hamdenct.portal.civicclerk.com"
 media_url = "https://cpmedia.azureedge.net/hamdenct"
+boards = "listed"
+
+# The Board of Education's and its committees' Zoom cloud recordings, each linked as "Recording" in its
+# meeting's row on the district's BOE Meeting Agendas/Minutes page, and read from the captions its host
+# saved; a recording without them isn't transcribed.
+[[recordings.sources]]
+platform = "zoom"
+page = "https://www.hamden.org/boe-meeting-agendas-minutes"
 boards = "listed"
 
 # How residents can take part, per board, shown on its meeting pages. Only
