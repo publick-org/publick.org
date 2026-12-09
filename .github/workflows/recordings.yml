@@ -299,13 +299,20 @@ jobs:
               if [ -e "$f" ] && ! git check-ignore -q "$f"; then files+=("$f"); fi
             done
           done
-          if [ ${#files[@]} -gt 0 ]; then
-            .publick-engine/.github/scripts/commit-data.sh "Update recordings for ${TOWNS//,/, }" "${files[@]}"
+          committed=true
+          if [ ${#files[@]} -gt 0 ] && ! .publick-engine/.github/scripts/commit-data.sh "Update recordings for ${TOWNS//,/, }" "${files[@]}"; then
+            committed=false
           fi
           # And to the bucket, once committed, for the towns whose sync started: for a town kept there alone, a
-          # push that fails fails the step.
+          # push that fails fails the step. If the commit failed, the towns kept in the bucket alone all the same,
+          # as it's their only copy.
           IFS=, read -ra towns <<< "$TOWNS"
-          .github/scripts/town-data.sh push recordings "${towns[@]}"
+          if [ "$committed" = true ]; then
+            .github/scripts/town-data.sh push recordings "${towns[@]}"
+          else
+            .github/scripts/town-data.sh push recordings --store-only "${towns[@]}" || true
+            exit 1
+          fi
 
       # The job's towns that transcribed something in this run, as their recordings_status.json says (one written
       # before the run started is from a run before it), for the update job: an artifact, as a town kept in the
@@ -318,7 +325,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/transcribed"
           python3 - <<'EOF'
-          import json, os
+          import json, os, subprocess
           from datetime import datetime
           started = datetime.fromisoformat(os.environ["STARTED"])
           for town in os.environ["TOWNS"].split(","):
@@ -327,7 +334,12 @@ jobs:
                   new = status.get("transcribed") and datetime.fromisoformat(status["updated_at"]) >= started
               except (OSError, ValueError, KeyError, TypeError):
                   continue
-              if new:
+              path = f"towns/{town}/data/meetings/recordings_status.json"
+              # Committed (a town git keeps), or kept out of git (a town the bucket alone keeps): the run that
+              # follows reads the branch's copy, or the bucket's.
+              ignored = subprocess.run(["git", "check-ignore", "-q", path]).returncode == 0
+              saved = ignored or subprocess.run(["git", "diff", "--quiet", "HEAD", "--", path]).returncode == 0
+              if new and saved:
                   open(os.path.join(os.environ["RUNNER_TEMP"], "transcribed", town), "w").close()
           EOF
 
@@ -542,13 +554,20 @@ jobs:
               if [ -e "$f" ] && ! git check-ignore -q "$f"; then files+=("$f"); fi
             done
           done
-          if [ ${#files[@]} -gt 0 ]; then
-            .publick-engine/.github/scripts/commit-data.sh "Update recordings for ${TOWNS//,/, }" "${files[@]}"
+          committed=true
+          if [ ${#files[@]} -gt 0 ] && ! .publick-engine/.github/scripts/commit-data.sh "Update recordings for ${TOWNS//,/, }" "${files[@]}"; then
+            committed=false
           fi
           # And to the bucket, once committed, for the towns whose sync started: for a town kept there alone, a
-          # push that fails fails the step.
+          # push that fails fails the step. If the commit failed, the towns kept in the bucket alone all the same,
+          # as it's their only copy.
           IFS=, read -ra towns <<< "$TOWNS"
-          .github/scripts/town-data.sh push recordings "${towns[@]}"
+          if [ "$committed" = true ]; then
+            .github/scripts/town-data.sh push recordings "${towns[@]}"
+          else
+            .github/scripts/town-data.sh push recordings --store-only "${towns[@]}" || true
+            exit 1
+          fi
 
       # The job's towns that transcribed something in this run, as their recordings_status.json says (one written
       # before the run started is from a run before it), for the update job: an artifact, as a town kept in the
@@ -561,7 +580,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/transcribed"
           python3 - <<'EOF'
-          import json, os
+          import json, os, subprocess
           from datetime import datetime
           started = datetime.fromisoformat(os.environ["STARTED"])
           for town in os.environ["TOWNS"].split(","):
@@ -570,7 +589,12 @@ jobs:
                   new = status.get("transcribed") and datetime.fromisoformat(status["updated_at"]) >= started
               except (OSError, ValueError, KeyError, TypeError):
                   continue
-              if new:
+              path = f"towns/{town}/data/meetings/recordings_status.json"
+              # Committed (a town git keeps), or kept out of git (a town the bucket alone keeps): the run that
+              # follows reads the branch's copy, or the bucket's.
+              ignored = subprocess.run(["git", "check-ignore", "-q", path]).returncode == 0
+              saved = ignored or subprocess.run(["git", "diff", "--quiet", "HEAD", "--", path]).returncode == 0
+              if new and saved:
                   open(os.path.join(os.environ["RUNNER_TEMP"], "transcribed", town), "w").close()
           EOF
 

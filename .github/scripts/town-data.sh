@@ -6,7 +6,10 @@
 #   .github/scripts/town-data.sh start <writer> <town folder>...  lock each such town for the writer, and pull
 #   .github/scripts/town-data.sh read <town folder>...            pull each "store" town, with no lock, to build it
 #   .github/scripts/town-data.sh blocked <town folder>            whether start or read left the town out (exit 0)
-#   .github/scripts/town-data.sh push <writer> <town folder>...   save each started town's folder (after its commit)
+#   .github/scripts/town-data.sh push <writer> [--store-only] <town folder>...
+#                                                                 save each started town's folder (after its commit;
+#                                                                 --store-only: the "store" towns' alone, when the
+#                                                                 commit of the others' failed)
 #   .github/scripts/town-data.sh stop <writer>                     let each started town's lock go
 # The writer is daily, recordings, or publish (a run that publishes without fetching: its record of that). keep is
 # given the bucket (TOWN_DATA_BUCKET, TOWN_DATA_REGION) and the job's short-lived credentials (TOWN_DATA_KEY,
@@ -14,7 +17,9 @@
 # them for this script alone, not in the environment its towns' steps inherit. The others are given TOWN_DATA_RUN
 # (the job's id: run, attempt, job), and start TOWN_DATA_HOURS (the lock's length: the job's timeout and a quarter
 # hour, so it must follow the timeout), TOWN_DATA_COMPARE, a folder for each "both" town's comparison of its folder
-# with the bucket (pull --compare), and TOWN_DATA_UPDATE (below). read needs only credentials that can read.
+# with the bucket (pull --compare), and TOWN_DATA_UPDATE (below). read needs only credentials that can read; given
+# TOWN_DATA_NO_ROLE=true (a pull request's run that has no role to ask for: Dependabot's, a fork's), it skips a
+# "store" town with a warning rather than block it as an error.
 #
 # "both": git's copy is the one runs use, so a failure here is a warning, and the town's run and commit go on. A
 # town's daily and recordings runs are one at a time (network.yml's and recordings.yml's concurrency), so a job's
@@ -26,7 +31,9 @@
 # and the job doesn't run it (blocked), since its folder is empty or old (the engine's network run refuses it too).
 # A push that fails is an error, and push exits 1. Its data folder is kept out of git in the job's checkout
 # (.git/info/exclude), so a commit of towns/<town>/data adds nothing but README.md and static/, which git keeps;
-# a step that names one of its files to commit leaves out what git check-ignore says is ignored.
+# a step that names one of its files to commit leaves out what git check-ignore says is ignored. That holds only
+# for files git doesn't track, so a "store" town whose data git still has (moved without git rm --cached) is
+# blocked. Its push doesn't wait on a commit: the bucket is its only copy.
 #
 # A push and a rebuild can run at once, so the publish writer's lock may be taken by the other (a "both" town isn't
 # synced by that run; a "store" town is blocked), and its push is only for towns the run published: their record is
@@ -54,15 +61,16 @@ if [ "$command" = keep ]; then
   exit 0
 fi
 
-if [ "$command" = blocked ]; then
-  [ -e "$state/blocked/${1:-}" ]
+if [ "$command" = blocked ] || [ "$command" = skipped ]; then
+  [ -n "${1:-}" ] && [ -e "$state/$command/$1" ]
   exit $?
 fi
 
 started="$state/$writer"
-mkdir -p "$started"
-# Without the engine's sync, no town is kept in the bucket.
-[ -f "$root/.publick-engine/pipeline/town_data.py" ] || exit 0
+mkdir -p "$started" "$state/skipped"
+# An engine without the sync: nothing to do for a "both" town; a "store" town is blocked (below).
+synced=""
+[ -f "$root/.publick-engine/pipeline/town_data.py" ] && synced=1
 if [ -f "$keys" ]; then
   # shellcheck source=/dev/null
   . "$keys"
@@ -112,6 +120,18 @@ block() {
   echo "::error::$1 keeps its data in the town data bucket alone, and $2, so this run doesn't run it."
 }
 
+# Why a "store" town can't be pulled here, if it can't: no sync in the engine, no credentials, or its data still in
+# git, where a commit of its folder would save the bucket's files.
+unready() {
+  if [ -z "$synced" ]; then
+    echo "the engine in this run has no town data sync"
+  elif [ ! -f "$keys" ]; then
+    echo "the job has no credentials for the bucket"
+  elif git -C "$root" ls-files -- "towns/$1/data" | grep -qvE "^towns/$1/data/(README\.md|static/)"; then
+    echo "git still has its data files (git rm -r --cached them, as the move to the bucket alone does)"
+  fi
+}
+
 # A "store" town's data folder kept out of git in this checkout: its files are the bucket's.
 exclude() {
   local file
@@ -135,8 +155,13 @@ case "$command" in
         both|store) ;;
         *) continue ;;
       esac
-      if [ ! -f "$keys" ]; then
-        [ "$mode" = store ] && block "$folder" "the job has no credentials for the bucket"
+      if [ "$mode" = store ]; then
+        why=$(unready "$folder")
+        if [ -n "$why" ]; then
+          block "$folder" "$why"
+          continue
+        fi
+      elif [ -z "$synced" ] || [ ! -f "$keys" ]; then
         continue
       fi
       if ! town_data "$folder" 180 lock --hours "$TOWN_DATA_HOURS"; then
@@ -191,17 +216,25 @@ case "$command" in
       fi
       [ "$mode" = store ] || continue
       exclude "$folder"
-      if [ ! -f "$keys" ]; then
-        block "$folder" "the job has no credentials for the bucket"
+      why=$(unready "$folder")
+      if [ "$why" = "the job has no credentials for the bucket" ] && [ "${TOWN_DATA_NO_ROLE:-}" = true ]; then
+        touch "$state/blocked/$folder" "$state/skipped/$folder"
+        echo "::warning::$folder keeps its data in the town data bucket alone, and this run has no role for it (a Dependabot or fork pull request's), so it isn't built."
+      elif [ -n "$why" ]; then
+        block "$folder" "$why"
       elif ! town_data "$folder" 900 pull; then
         block "$folder" "its data couldn't be pulled"
       fi
     done
     ;;
   push)
-    # Called only after the town's data was committed (a "both" town's), so the bucket never has what git doesn't.
+    # Called only after the town's data was committed (a "both" town's), so the bucket never has what git doesn't;
+    # with --store-only, when that commit failed, the "store" towns' alone, whose only copy is the bucket's.
+    store_only=""
+    if [ "${1:-}" = --store-only ]; then store_only=1; shift; fi
     for folder in "$@"; do
       [ -e "$started/$folder" ] || continue
+      [ -z "$store_only" ] || [ "$(cat "$started/$folder")" = store ] || continue
       if town_data "$folder" 900 push; then
         continue
       elif [ "$(cat "$started/$folder")" = store ]; then
@@ -221,7 +254,7 @@ case "$command" in
     done
     ;;
   *)
-    echo "usage: .github/scripts/town-data.sh keep, read|blocked <town folder>..., or start|push|stop <writer> [<town folder>...]" >&2
+    echo "usage: .github/scripts/town-data.sh keep, read|blocked|skipped <town folder>..., or start|push|stop <writer> [<town folder>...]" >&2
     exit 2
     ;;
 esac

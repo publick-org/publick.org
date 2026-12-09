@@ -7,8 +7,9 @@ has until a later run publishes it: a newer engine, or a fix to its config.
 
 This reads the open issues (as `gh issue list --json number,body,createdAt` writes
 them) and, for each, the run records (towns/<town>/data/run.json, with the publish
-since, data/published.json, if it followed that run) of the towns it lists and no
-others. An issue is done once every town it lists has published since
+since, data/published.json, if it followed that run) of the towns it lists, through
+the engine's run_record() when it's on PYTHONPATH (which reads every town kept in the
+town data bucket alone from the bucket at once), else from their folders. An issue is done once every town it lists has published since
 it was opened, on the engine it names or a later one: its record says deployed, and
 its publish (published_at, from a run that published without fetching, or else the
 run's finished_at) is after the issue's createdAt, with that publish's engine

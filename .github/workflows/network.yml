@@ -800,22 +800,30 @@ jobs:
       # only its record of the publish (data/published.json; the engine's pipeline/town_data.py), and any other run
       # (a pull request's) reads the "store" towns' data and saves nothing, with the read role. The job's
       # credentials, from GitHub's OIDC for the bucket's role, last as long as a job may run. Without the role's
-      # secret (TOWN_DATA_ROLE, TOWN_DATA_READ_ROLE), none: a "both" town runs from git's copy, and a "store" town
-      # isn't run.
+      # secret (TOWN_DATA_ROLE for a run that saves, TOWN_DATA_READ_ROLE for one that doesn't), none: a "both" town
+      # runs from git's copy, and a "store" town isn't run (on a pull request with no role, Dependabot's or a fork's,
+      # with a warning; otherwise as an error).
       - name: Whether the town data bucket is set
         id: town-data
         env:
-          ROLE: ${{ ((needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && github.event_name != 'pull_request') && secrets.TOWN_DATA_ROLE || secrets.TOWN_DATA_READ_ROLE }}
-        run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          WRITES: ${{ (needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && github.event_name != 'pull_request' }}
+          WRITE_ROLE: ${{ secrets.TOWN_DATA_ROLE }}
+          READ_ROLE: ${{ secrets.TOWN_DATA_READ_ROLE }}
+        run: |
+          if [ "$WRITES" = true ]; then role=$WRITE_ROLE; else role=$READ_ROLE; fi
+          {
+            echo "writes=$WRITES"
+            echo "set=$([ -n "$role" ] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Town data credentials
-        id: town-data-keys
-        if: ${{ steps.town-data.outputs.set == 'true' }}
+        id: town-data-write
+        if: ${{ steps.town-data.outputs.set == 'true' && steps.town-data.outputs.writes == 'true' }}
         continue-on-error: true
         timeout-minutes: 5
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
-          role-to-assume: ${{ ((needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && github.event_name != 'pull_request') && secrets.TOWN_DATA_ROLE || secrets.TOWN_DATA_READ_ROLE }}
+          role-to-assume: ${{ secrets.TOWN_DATA_ROLE }}
           role-session-name: town-data-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
           aws-region: ${{ secrets.TOWN_DATA_REGION }}
           role-duration-seconds: 21600
@@ -824,12 +832,26 @@ jobs:
           output-credentials: true
           output-env-credentials: false
 
+      - name: Town data read credentials
+        id: town-data-read
+        if: ${{ steps.town-data.outputs.set == 'true' && steps.town-data.outputs.writes != 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.TOWN_DATA_READ_ROLE }}
+          role-session-name: town-data-read-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          aws-region: ${{ secrets.TOWN_DATA_REGION }}
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
       - name: Keep the town data credentials for the sync
-        if: ${{ steps.town-data-keys.outcome == 'success' }}
+        if: ${{ steps.town-data-write.outcome == 'success' || steps.town-data-read.outcome == 'success' }}
         env:
-          TOWN_DATA_KEY: ${{ steps.town-data-keys.outputs.aws-access-key-id }}
-          TOWN_DATA_SECRET: ${{ steps.town-data-keys.outputs.aws-secret-access-key }}
-          TOWN_DATA_TOKEN: ${{ steps.town-data-keys.outputs.aws-session-token }}
+          TOWN_DATA_KEY: ${{ steps.town-data-write.outputs.aws-access-key-id || steps.town-data-read.outputs.aws-access-key-id }}
+          TOWN_DATA_SECRET: ${{ steps.town-data-write.outputs.aws-secret-access-key || steps.town-data-read.outputs.aws-secret-access-key }}
+          TOWN_DATA_TOKEN: ${{ steps.town-data-write.outputs.aws-session-token || steps.town-data-read.outputs.aws-session-token }}
           TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
           TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
         run: .github/scripts/town-data.sh keep
@@ -881,6 +903,8 @@ jobs:
           # The job's timeout and a quarter hour: a lock outlasts any run that could hold it.
           TOWN_DATA_HOURS: "5.25"
           TOWN_DATA_COMPARE: reports/town-data
+          # A pull request's run with no role to ask for (Dependabot's, a fork's) skips the "store" towns.
+          TOWN_DATA_NO_ROLE: ${{ steps.town-data.outputs.set != 'true' && github.event_name == 'pull_request' }}
         # $FETCH, $DEPLOY, $sample, $SOURCES and $force are unquoted on purpose: each is a flag (and its value) or nothing.
         # A town that fails, or whose commit fails, doesn't stop the next; the step fails at the end if either did.
         run: |
@@ -922,9 +946,10 @@ jobs:
             else
               .github/scripts/town-data.sh read "$town"
             fi
-            # A town kept in the bucket alone whose data couldn't be pulled isn't run (the script says why).
+            # A town kept in the bucket alone whose data couldn't be pulled isn't run (the script says why): an error,
+            # unless the run has no role to read it with (skipped).
             if .github/scripts/town-data.sh blocked "$town"; then
-              status=1
+              .github/scripts/town-data.sh skipped "$town" || status=1
               continue
             fi
             python -m pipeline.network run --towns "$town" $FETCH $SOURCES $force $DEPLOY $sample --reports reports || status=1
@@ -956,6 +981,7 @@ jobs:
           if [ -n "$PUBLICK_SUMMARY_BATCH" ] && python -m pipeline.network run --help | grep -q -- --collect; then
             for town in "${towns[@]}"; do
               [ -f "towns/$town/data/summary-batch.json" ] || continue
+              if .github/scripts/town-data.sh blocked "$town"; then continue; fi
               python -m pipeline.network run --towns "$town" --collect $DEPLOY --sample-checks || status=1
               if [ "$COMMIT" = true ]; then
                 if .publick-engine/.github/scripts/commit-data.sh "Add summaries for $town" "towns/$town/data"; then
@@ -1021,9 +1047,14 @@ jobs:
           read -ra towns <<< "$TOWNS"
           paths=()
           for town in "${towns[@]}"; do paths+=("towns/$town/data"); done
-          .publick-engine/.github/scripts/commit-data.sh "Update data for $TOWNS" "${paths[@]}"
-          # And to the bucket, once committed, for the towns whose sync started.
-          .github/scripts/town-data.sh push daily "${towns[@]}"
+          # And to the bucket, once committed, for the towns whose sync started; if the commit failed, the towns kept
+          # in the bucket alone all the same, as it's their only copy.
+          if .publick-engine/.github/scripts/commit-data.sh "Update data for $TOWNS" "${paths[@]}"; then
+            .github/scripts/town-data.sh push daily "${towns[@]}"
+          else
+            .github/scripts/town-data.sh push daily --store-only "${towns[@]}" || true
+            exit 1
+          fi
 
       # A run that published without fetching (a push, a rebuild) updates only the run records (an engine from
       # before published.json rewrote run.json; one since writes published.json beside it), so the status page
@@ -1043,19 +1074,32 @@ jobs:
               [ -f "towns/$town/data/$f" ] && ! git check-ignore -q "towns/$town/data/$f" && paths+=("towns/$town/data/$f")
             done
           done
-          [ ${#paths[@]} -eq 0 ] || .publick-engine/.github/scripts/commit-data.sh "Record publishing $TOWNS" "${paths[@]}"
+          committed=true
+          if [ ${#paths[@]} -gt 0 ] && ! .publick-engine/.github/scripts/commit-data.sh "Record publishing $TOWNS" "${paths[@]}"; then
+            committed=false
+          fi
           # And to the bucket, once committed, for the towns this run published (its report says so) whose sync
           # started: a town it didn't publish has only the publish record its checkout had, which may be older than
-          # the bucket's (a push and a rebuild can run at once).
+          # the bucket's (a push and a rebuild can run at once). If the commit failed, the towns kept in the bucket
+          # alone all the same, as it's their only copy.
           published=()
           for town in "${towns[@]}"; do
             if [ "$(jq -r .deployed "reports/$town.json" 2>/dev/null)" = true ]; then published+=("$town"); fi
           done
-          [ ${#published[@]} -eq 0 ] || .github/scripts/town-data.sh push publish "${published[@]}"
+          status=0
+          if [ ${#published[@]} -gt 0 ]; then
+            if [ "$committed" = true ]; then
+              .github/scripts/town-data.sh push publish "${published[@]}" || status=1
+            else
+              .github/scripts/town-data.sh push publish --store-only "${published[@]}" || status=1
+            fi
+          fi
+          [ "$committed" = true ] || exit 1
+          exit "$status"
 
       # Each town's lock lets go of its town data, whatever happened above (one left runs out at its time).
       - name: Let the town data locks go
-        if: ${{ always() && steps.town-data-keys.outcome == 'success' }}
+        if: ${{ always() && steps.town-data-write.outcome == 'success' }}
         env:
           TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
         run: |
