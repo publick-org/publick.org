@@ -45,6 +45,14 @@ on:
         description: Find and match recordings, but transcribe none
         type: boolean
         default: false
+      again:
+        description: Recordings to try again as if new (their failed tries cleared), as town-folder:recording-id, comma-separated
+        type: string
+        default: ""
+      redo:
+        description: Recordings to transcribe again (their transcript cleared too), as town-folder:recording-id, comma-separated
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -77,11 +85,19 @@ jobs:
       - id: towns
         env:
           ASKED: ${{ inputs.towns }}
+          AGAIN: ${{ inputs.again }}
+          REDO: ${{ inputs.redo }}
         run: |
           python3 - <<'EOF'
-          import glob, json, os, tomllib
+          import glob, json, os, re, tomllib
           from datetime import datetime, timezone
           asked = {t.strip() for t in os.environ.get("ASKED", "").split(",") if t.strip()}
+          # Recordings sent back by a person: their towns are run, beside any towns asked for.
+          sent_back = [r.strip() for name in ("AGAIN", "REDO") for r in os.environ.get(name, "").split(",") if r.strip()]
+          bad = [r for r in sent_back if not re.fullmatch(r"[a-z0-9-]+:[A-Za-z0-9_.-]+", r)]
+          if bad:
+              raise SystemExit(f"Give each recording as town-folder:recording-id, not: {', '.join(bad)}")
+          asked |= {r.split(":")[0] for r in sent_back}
           platforms = {}
           for path in glob.glob("towns/*/config/*.toml"):
               settings = tomllib.load(open(path, "rb")).get("recordings")
@@ -179,6 +195,8 @@ jobs:
           TOWNS: ${{ matrix.towns }}
           HOURS: ${{ inputs.hours || '4' }}
           FIND_ONLY: ${{ inputs.find_only && '--find-only' || '' }}
+          AGAIN: ${{ inputs.again }}
+          REDO: ${{ inputs.redo }}
           STORAGE_ACCESS_KEY_ID: ${{ secrets.STORAGE_ACCESS_KEY_ID }}
           STORAGE_SECRET_ACCESS_KEY: ${{ secrets.STORAGE_SECRET_ACCESS_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -189,14 +207,23 @@ jobs:
           PRIVATE_BUCKET: ${{ secrets.PRIVATE_BUCKET }}
           PRIVATE_ACCESS_KEY_ID: ${{ secrets.PRIVATE_ACCESS_KEY_ID }}
           PRIVATE_SECRET_ACCESS_KEY: ${{ secrets.PRIVATE_SECRET_ACCESS_KEY }}
+        # Recordings sent back by a person (the again and redo inputs) go to their own town's run, each id
+        # once with the flag it was given; a town that has no such recording fails its run.
         run: |
+          if [ -n "$AGAIN$REDO" ] && ! (cd .publick-engine && python -m pipeline.fetch_recordings --help | grep -q -- --again); then
+            echo "::error::The engine in engine-version can't send recordings back (again, redo)."
+            exit 1
+          fi
           failed=""
           for folder in ${TOWNS//,/ }; do
             left=$(python3 -c "print(max($HOURS - $SECONDS / 3600, 0.05))")
             echo "::group::$folder ($left hours left)"
             export PUBLICK_TOWN_DIR="$GITHUB_WORKSPACE/towns/$folder" PUBLICK_NETWORK_DIR="$GITHUB_WORKSPACE"
             slug=$(basename "$PUBLICK_TOWN_DIR"/config/*.toml .toml)
-            (cd .publick-engine && python -m pipeline.fetch_recordings --town "$slug" --hours "$left" $FIND_ONLY) \
+            sent=()
+            for item in ${AGAIN//,/ }; do [ "${item%%:*}" = "$folder" ] && sent+=(--again "${item#*:}"); done
+            for item in ${REDO//,/ }; do [ "${item%%:*}" = "$folder" ] && sent+=(--redo "${item#*:}"); done
+            (cd .publick-engine && python -m pipeline.fetch_recordings --town "$slug" --hours "$left" $FIND_ONLY "${sent[@]}") \
               || failed="$failed $folder"
             echo "::endgroup::"
           done
@@ -337,6 +364,8 @@ jobs:
           TOWNS: ${{ matrix.towns }}
           HOURS: ${{ inputs.hours || '4' }}
           FIND_ONLY: ${{ inputs.find_only && '--find-only' || '' }}
+          AGAIN: ${{ inputs.again }}
+          REDO: ${{ inputs.redo }}
           STORAGE_ACCESS_KEY_ID: ${{ secrets.STORAGE_ACCESS_KEY_ID }}
           STORAGE_SECRET_ACCESS_KEY: ${{ secrets.STORAGE_SECRET_ACCESS_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -347,14 +376,23 @@ jobs:
           PRIVATE_BUCKET: ${{ secrets.PRIVATE_BUCKET }}
           PRIVATE_ACCESS_KEY_ID: ${{ secrets.PRIVATE_ACCESS_KEY_ID }}
           PRIVATE_SECRET_ACCESS_KEY: ${{ secrets.PRIVATE_SECRET_ACCESS_KEY }}
+        # Recordings sent back by a person (the again and redo inputs) go to their own town's run, each id
+        # once with the flag it was given; a town that has no such recording fails its run.
         run: |
+          if [ -n "$AGAIN$REDO" ] && ! (cd .publick-engine && python -m pipeline.fetch_recordings --help | grep -q -- --again); then
+            echo "::error::The engine in engine-version can't send recordings back (again, redo)."
+            exit 1
+          fi
           failed=""
           for folder in ${TOWNS//,/ }; do
             left=$(python3 -c "print(max($HOURS - $SECONDS / 3600, 0.05))")
             echo "::group::$folder ($left hours left)"
             export PUBLICK_TOWN_DIR="$GITHUB_WORKSPACE/towns/$folder" PUBLICK_NETWORK_DIR="$GITHUB_WORKSPACE"
             slug=$(basename "$PUBLICK_TOWN_DIR"/config/*.toml .toml)
-            (cd .publick-engine && python -m pipeline.fetch_recordings --town "$slug" --hours "$left" $FIND_ONLY) \
+            sent=()
+            for item in ${AGAIN//,/ }; do [ "${item%%:*}" = "$folder" ] && sent+=(--again "${item#*:}"); done
+            for item in ${REDO//,/ }; do [ "${item%%:*}" = "$folder" ] && sent+=(--redo "${item#*:}"); done
+            (cd .publick-engine && python -m pipeline.fetch_recordings --town "$slug" --hours "$left" $FIND_ONLY "${sent[@]}") \
               || failed="$failed $folder"
             echo "::endgroup::"
           done
