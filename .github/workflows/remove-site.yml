@@ -57,7 +57,21 @@ jobs:
         id: sites-mirror-set
         env:
           ROLE: ${{ secrets.SITES_MIRROR_ROLE }}
-        run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          BUCKET: ${{ secrets.SITES_MIRROR_BUCKET }}
+          REGION: ${{ secrets.SITES_MIRROR_REGION }}
+          REF: ${{ github.ref }}
+        # Before anything is deleted: a second bucket that's set but can't be reached would keep serving the site.
+        run: |
+          if [ -z "$ROLE" ]; then echo "set=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -z "$BUCKET" ] || [ -z "$REGION" ]; then
+            echo "::error::SITES_MIRROR_ROLE is set without SITES_MIRROR_BUCKET and SITES_MIRROR_REGION: the site would be left in the second bucket."
+            exit 1
+          fi
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error::Run this from main: the second sites bucket's role trusts main's runs alone."
+            exit 1
+          fi
+          echo "set=true" >> "$GITHUB_OUTPUT"
 
       # Not continue-on-error: a site left in one bucket would still be served from it.
       - name: Second sites bucket credentials

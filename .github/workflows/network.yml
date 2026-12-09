@@ -894,9 +894,11 @@ jobs:
       - name: Whether the second sites bucket is set
         id: sites-mirror-set
         env:
-          PUBLISHES: ${{ needs.plan.outputs.deploy == 'true' && github.event_name != 'pull_request' }}
+          # The role trusts main's runs alone.
+          PUBLISHES: ${{ needs.plan.outputs.deploy == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
           ROLE: ${{ secrets.SITES_MIRROR_ROLE }}
-        run: echo "set=$([ "$PUBLISHES" = true ] && [ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          BUCKET: ${{ secrets.SITES_MIRROR_BUCKET }}
+        run: echo "set=$([ "$PUBLISHES" = true ] && [ -n "$ROLE" ] && [ -n "$BUCKET" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Second sites bucket credentials
         id: sites-mirror
@@ -975,9 +977,12 @@ jobs:
         # A town that fails, or whose commit fails, doesn't stop the next; the step fails at the end if either did.
         run: |
           if [ -n "$PUBLICK_REQUEST_LOG" ]; then mkdir -p "$(dirname "$PUBLICK_REQUEST_LOG")"; fi
-          # An engine without the second bucket would pass its credentials to every step: none, then.
-          if [ -n "$SITES_MIRROR_BUCKET" ] && ! python -c 'from pipeline.network import mirror_steps' 2> /dev/null; then
-            echo "::notice::This engine doesn't publish to a second sites bucket; the towns publish to the first alone."
+          # An engine without the second bucket would pass its credentials to every step, and with no bucket they're
+          # of no use: none, then.
+          if [ -z "$SITES_MIRROR_BUCKET" ] || ! python -c 'from pipeline.network import mirror_steps' 2> /dev/null; then
+            if [ -n "$SITES_MIRROR_BUCKET" ]; then
+              echo "::notice::This engine doesn't publish to a second sites bucket; the towns publish to the first alone."
+            fi
             unset SITES_MIRROR_BUCKET SITES_MIRROR_REGION SITES_MIRROR_ACCESS_KEY_ID SITES_MIRROR_SECRET_ACCESS_KEY \
               SITES_MIRROR_SESSION_TOKEN SITES_MIRROR_BLOBS
           fi
@@ -1494,9 +1499,11 @@ jobs:
       - name: Whether the second sites bucket is set
         id: sites-mirror-set
         env:
-          PUBLISHES: ${{ needs.plan.outputs.deploy == 'true' && needs.plan.outputs.alert_only != 'true' && github.event_name != 'pull_request' }}
+          # The role trusts main's runs alone.
+          PUBLISHES: ${{ needs.plan.outputs.deploy == 'true' && needs.plan.outputs.alert_only != 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
           ROLE: ${{ secrets.SITES_MIRROR_ROLE }}
-        run: echo "set=$([ "$PUBLISHES" = true ] && [ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          BUCKET: ${{ secrets.SITES_MIRROR_BUCKET }}
+        run: echo "set=$([ "$PUBLISHES" = true ] && [ -n "$ROLE" ] && [ -n "$BUCKET" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Second sites bucket credentials
         id: sites-mirror
