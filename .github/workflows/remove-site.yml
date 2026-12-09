@@ -8,6 +8,12 @@
 # files the site used stay in blobs/ until the daily prune (network.yml)
 # deletes those no other site uses.
 #
+# The same goes for the second sites bucket (Amazon S3), when SITES_MIRROR_ROLE
+# is set, with the sites write role: after the first, and the site's own files
+# there too (sites/<domain>/, each site's own: SITES_MIRROR_BLOBS=site). Its
+# bucket keeps versions, so each deletion is a delete marker; the old versions
+# expire by themselves.
+#
 # Run by hand only (Run workflow), with the site's address. It refuses an
 # address that a town folder under towns/ still configures as its [site]
 # domain, so remove the town's folder first: a live town's next daily run
@@ -31,6 +37,10 @@ concurrency:
 jobs:
   remove:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The second sites bucket's write role (below).
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,6 +53,26 @@ jobs:
 
       - run: pip install boto3==1.43.106
 
+      - name: Whether the second sites bucket is set
+        id: sites-mirror-set
+        env:
+          ROLE: ${{ secrets.SITES_MIRROR_ROLE }}
+        run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      # Not continue-on-error: a site left in one bucket would still be served from it.
+      - name: Second sites bucket credentials
+        id: sites-mirror
+        if: ${{ steps.sites-mirror-set.outputs.set == 'true' }}
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.SITES_MIRROR_ROLE }}
+          role-session-name: sites-write-${{ github.run_id }}-remove
+          aws-region: ${{ secrets.SITES_MIRROR_REGION }}
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
       - name: Remove the site
         env:
           DOMAIN: ${{ inputs.domain }}
@@ -50,6 +80,11 @@ jobs:
           SITES_BUCKET: ${{ secrets.SITES_BUCKET }}
           SITES_ACCESS_KEY_ID: ${{ secrets.SITES_ACCESS_KEY_ID }}
           SITES_SECRET_ACCESS_KEY: ${{ secrets.SITES_SECRET_ACCESS_KEY }}
+          SITES_MIRROR_BUCKET: ${{ steps.sites-mirror.outcome == 'success' && secrets.SITES_MIRROR_BUCKET || '' }}
+          SITES_MIRROR_REGION: ${{ secrets.SITES_MIRROR_REGION }}
+          SITES_MIRROR_ACCESS_KEY_ID: ${{ steps.sites-mirror.outputs.aws-access-key-id }}
+          SITES_MIRROR_SECRET_ACCESS_KEY: ${{ steps.sites-mirror.outputs.aws-secret-access-key }}
+          SITES_MIRROR_SESSION_TOKEN: ${{ steps.sites-mirror.outputs.aws-session-token }}
         run: |
           python3 - <<'EOF'
           import glob, json, os, re, sys, tomllib
@@ -63,38 +98,51 @@ jobs:
                   if tomllib.load(f).get("site", {}).get("domain", "").lower() == domain:
                       sys.exit(f"::error::{path} still configures {domain}: remove the town's folder first.")
 
-          client = boto3.client("s3", endpoint_url=os.environ["SITES_ENDPOINT"], region_name="auto",
-                                aws_access_key_id=os.environ["SITES_ACCESS_KEY_ID"],
-                                aws_secret_access_key=os.environ["SITES_SECRET_ACCESS_KEY"])
-          bucket, prefix = os.environ["SITES_BUCKET"], f"sites/{domain}/"
-          keys = [o["Key"] for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
-                  for o in page.get("Contents", [])]
-          if not keys:
-              print(f"Nothing under {prefix}: the site is already gone.")
-              sys.exit(0)
-          # The lists of its saved PDFs' pages that any of its manifests names: read before they're deleted.
-          lists = set()
-          for key in keys:
-              if key.endswith(".json"):
-                  manifest = json.loads(client.get_object(Bucket=bucket, Key=key)["Body"].read())
-                  lists |= {k for k in manifest.get("document_pages", []) if re.fullmatch(r"files/[^/]+/[^/]+\.json", k)}
-          # Only a list this site wrote last: a town moved to a new address with the same folder now writes it.
-          def written_here(key):
-              try:
-                  return json.loads(client.get_object(Bucket=bucket, Key=key)["Body"].read()).get("domain") == domain
-              except client.exceptions.NoSuchKey:
-                  return False
-          lists = {k for k in lists if written_here(k)}
-          # The live manifest first, so the site stops being served even if a later deletion fails.
-          keys.sort(key=lambda k: k != prefix + "current.json")
-          keys += sorted(lists)
-          client.delete_object(Bucket=bucket, Key=keys[0])
-          for i in range(1, len(keys), 1000):
-              response = client.delete_objects(Bucket=bucket, Delete={
-                  "Objects": [{"Key": k} for k in keys[i:i + 1000]], "Quiet": True})
-              if response.get("Errors"):
-                  sys.exit(f"::error::{len(response['Errors'])} deletions failed, "
-                           f"e.g. {response['Errors'][0].get('Key')}")
-          print(f"Deleted {len(keys)} objects:")
-          print("\n".join(keys))
+          prefix = f"sites/{domain}/"
+          # The first bucket, then the second, if it's set: (name, bucket, client).
+          stores = [("the sites bucket", os.environ["SITES_BUCKET"],
+                     boto3.client("s3", endpoint_url=os.environ["SITES_ENDPOINT"], region_name="auto",
+                                  aws_access_key_id=os.environ["SITES_ACCESS_KEY_ID"],
+                                  aws_secret_access_key=os.environ["SITES_SECRET_ACCESS_KEY"]))]
+          if os.environ.get("SITES_MIRROR_BUCKET"):
+              stores.append(("the second sites bucket", os.environ["SITES_MIRROR_BUCKET"],
+                             boto3.client("s3", region_name=os.environ["SITES_MIRROR_REGION"],
+                                          aws_access_key_id=os.environ["SITES_MIRROR_ACCESS_KEY_ID"],
+                                          aws_secret_access_key=os.environ["SITES_MIRROR_SECRET_ACCESS_KEY"],
+                                          aws_session_token=os.environ["SITES_MIRROR_SESSION_TOKEN"])))
+
+          def remove(name, bucket, client):
+              keys = [o["Key"] for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
+                      for o in page.get("Contents", [])]
+              if not keys:
+                  print(f"Nothing under {prefix} in {name}: the site is already gone there.")
+                  return
+              # The lists of its saved PDFs' pages that any of its manifests names: read before they're deleted.
+              lists = set()
+              for key in keys:
+                  if key.endswith(".json"):
+                      manifest = json.loads(client.get_object(Bucket=bucket, Key=key)["Body"].read())
+                      lists |= {k for k in manifest.get("document_pages", []) if re.fullmatch(r"files/[^/]+/[^/]+\.json", k)}
+              # Only a list this site wrote last: a town moved to a new address with the same folder now writes it.
+              def written_here(key):
+                  try:
+                      return json.loads(client.get_object(Bucket=bucket, Key=key)["Body"].read()).get("domain") == domain
+                  except client.exceptions.NoSuchKey:
+                      return False
+              lists = {k for k in lists if written_here(k)}
+              # The live manifest first, so the site stops being served even if a later deletion fails.
+              keys.sort(key=lambda k: k != prefix + "current.json")
+              keys += sorted(lists)
+              client.delete_object(Bucket=bucket, Key=keys[0])
+              for i in range(1, len(keys), 1000):
+                  response = client.delete_objects(Bucket=bucket, Delete={
+                      "Objects": [{"Key": k} for k in keys[i:i + 1000]], "Quiet": True})
+                  if response.get("Errors"):
+                      sys.exit(f"::error::{name}: {len(response['Errors'])} deletions failed, "
+                               f"e.g. {response['Errors'][0].get('Key')}")
+              print(f"Deleted {len(keys)} objects from {name}:")
+              print("\n".join(keys))
+
+          for store in stores:
+              remove(*store)
           EOF
