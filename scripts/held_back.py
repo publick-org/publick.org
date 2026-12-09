@@ -6,8 +6,9 @@ listing each town on a line of its own ("- beverly-ma"). The town keeps the site
 has until a later run publishes it: a newer engine, or a fix to its config.
 
 This reads the open issues (as `gh issue list --json number,body,createdAt` writes
-them) and, for each, the run records (towns/<town>/data/run.json) of the towns it
-lists and no others. An issue is done once every town it lists has published since
+them) and, for each, the run records (towns/<town>/data/run.json, with the publish
+since, data/published.json, if it followed that run) of the towns it lists and no
+others. An issue is done once every town it lists has published since
 it was opened, on the engine it names or a later one: its record says deployed, and
 its publish (published_at, from a run that published without fetching, or else the
 run's finished_at) is after the issue's createdAt, with that publish's engine
@@ -66,10 +67,12 @@ def version(text: str) -> tuple[int, ...] | None:
 def publish(root: Path, town: str, since: datetime, engine: tuple[int, ...]) -> dict | None:
     """The town's publish after `since`, on `engine` or later, from its run record: {"at", "engine"};
     None while it hasn't published so since, or isn't in towns/."""
+    data = root / "towns" / town / "data"
     try:
-        run = json.loads((root / "towns" / town / "data" / "run.json").read_text())
+        run = json.loads((data / "run.json").read_text())
     except (OSError, ValueError):
         return None
+    run = with_published(run, data / "published.json")
     if not (isinstance(run, dict) and run.get("deployed") is True):
         return None
     at = when(run.get("published_at") or run.get("finished_at"))
@@ -79,6 +82,21 @@ def publish(root: Path, town: str, since: datetime, engine: tuple[int, ...]) -> 
     if (version(published) or ()) < engine:
         return None
     return {"at": at, "engine": published}
+
+
+def with_published(run, path: Path):
+    """The run record with the publish a later run recorded beside it (the engine's published.json, written by a
+    run that publishes without fetching), if that publish followed this run: one that followed an earlier run is
+    past."""
+    try:
+        published = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return run
+    if not (isinstance(run, dict) and isinstance(published, dict) and published.get("published_at")
+            and published.get("fetched_at") == run.get("finished_at")):
+        return run
+    return {**run, "deployed": True, "published_at": published["published_at"],
+            "published_engine": published.get("engine")}
 
 
 def comment(published: dict[str, dict]) -> str:

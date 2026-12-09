@@ -254,6 +254,7 @@ jobs:
             /defaults/
             /towns/*/config/
             /towns/*/data/run.json
+            /towns/*/data/published.json
             /scripts/digest_towns.py
             /wrangler.scheduler.toml
 
@@ -951,8 +952,9 @@ jobs:
           TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
         run: .github/scripts/town-data.sh stop daily
 
-      # A run that published without fetching (a push, a rebuild) updates only the run records, so the status
-      # page and the daily alert know the sites are up.
+      # A run that published without fetching (a push, a rebuild) updates only the run records (an engine from
+      # before published.json rewrote run.json; one since writes published.json beside it), so the status page
+      # and the daily alert know the sites are up.
       - name: Commit run records
         if: ${{ !cancelled() && needs.plan.outputs.fetch != 'true' && needs.plan.outputs.deploy == 'true' && github.event_name != 'pull_request' }}
         env:
@@ -962,7 +964,9 @@ jobs:
           read -ra towns <<< "$TOWNS"
           paths=()
           for town in "${towns[@]}"; do
-            [ -f "towns/$town/data/run.json" ] && paths+=("towns/$town/data/run.json")
+            for f in run.json published.json; do
+              [ -f "towns/$town/data/$f" ] && paths+=("towns/$town/data/$f")
+            done
           done
           [ ${#paths[@]} -eq 0 ] || .publick-engine/.github/scripts/commit-data.sh "Record publishing $TOWNS" "${paths[@]}"
 
@@ -1008,6 +1012,7 @@ jobs:
             /scripts/
             /towns/*/config/
             /towns/*/data/run.json
+            /towns/*/data/published.json
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
