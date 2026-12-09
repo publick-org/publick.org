@@ -61,6 +61,7 @@ from pathlib import Path
 # Each town's config as the engine reads it, over the network's shared settings (defaults/network.toml,
 # defaults/states/<st>.toml): the engine is on PYTHONPATH, as for building a town.
 from pipeline.config import read_config
+from pipeline.network import run_record
 
 ROOT = Path(__file__).resolve().parent.parent
 # A state with this many live towns gets its own page.
@@ -82,8 +83,7 @@ def live_towns(root: Path) -> list[dict]:
             continue
         config = read_config(configs[0], root)
         site, town = config["site"], config["town"]
-        record = folder / "data" / "run.json"
-        run = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+        run = run_record(root, folder.name)
         towns.append({"name": site["name"], "domain": site["domain"], "url": f"https://{site['domain']}",
                       "town": town["name"], "state": town["state"], "state_abbr": town["state_abbr"].lower(),
                       "activity": run.get("activity"), "population": population(config, folder),

@@ -36,7 +36,6 @@ runs have stopped altogether.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from datetime import datetime, timezone
 from html import escape
@@ -45,12 +44,12 @@ from pathlib import Path
 # Each town's config as the engine reads it, over the network's shared settings (defaults/network.toml,
 # defaults/states/<st>.toml): the engine is on PYTHONPATH, as for building a town.
 from pipeline.config import read_config
+from pipeline.network import run_record
 # Each town's meetings of the last four weeks with a recording found, from its run record ("recording_share").
 from pipeline import recording_share
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
-RUN_RECORD = Path("data") / "run.json"
 # Each town runs once a day; a record older than this means its run didn't happen or didn't finish.
 LATE_HOURS = 30
 # The page's own times are in the network's time zone; each town's, in its own.
@@ -98,12 +97,11 @@ def load_towns(root: Path) -> list[dict]:
         if len(configs) != 1:
             continue
         config = read_config(configs[0], root)
-        record_path = folder / RUN_RECORD
         towns.append({"folder": folder.name, "name": config["site"]["name"],
                       "url": f"https://{config['site']['domain']}", "domain": config["site"]["domain"],
                       "place": f"{config['town']['name']}, {config['town']['state']}",
                       "tz": ZoneInfo(config["site"].get("timezone", "America/New_York")),
-                      "record": json.loads(record_path.read_text(encoding="utf-8")) if record_path.exists() else None})
+                      "record": run_record(root, folder.name) or None})
     return towns
 
 
