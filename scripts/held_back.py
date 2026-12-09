@@ -7,8 +7,9 @@ has until a later run publishes it: a newer engine, or a fix to its config.
 
 This reads the open issues (as `gh issue list --json number,body,createdAt` writes
 them) and, for each, the run records (towns/<town>/data/run.json, with the publish
-since, data/published.json, if it followed that run) of the towns it lists and no
-others. An issue is done once every town it lists has published since
+since, data/published.json, if it followed that run) of the towns it lists, through
+the engine's run_record() when it's on PYTHONPATH (which reads every town kept in the
+town data bucket alone from the bucket at once), else from their folders. An issue is done once every town it lists has published since
 it was opened, on the engine it names or a later one: its record says deployed, and
 its publish (published_at, from a run that published without fetching, or else the
 run's finished_at) is after the issue's createdAt, with that publish's engine
@@ -34,6 +35,13 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    # A town's run record with the publish since, from its folder or, for a town kept in the town data bucket alone,
+    # from the bucket (the engine, on PYTHONPATH in the network workflow).
+    from pipeline.network import run_record
+except ImportError:  # Without the engine: every town's from its folder (with_published() below).
+    run_record = None
 
 ROOT = Path(__file__).resolve().parent.parent
 # A town's line in the issue's list, as engine.yml writes it: "- <town folder>".
@@ -68,11 +76,17 @@ def publish(root: Path, town: str, since: datetime, engine: tuple[int, ...]) -> 
     """The town's publish after `since`, on `engine` or later, from its run record: {"at", "engine"};
     None while it hasn't published so since, or isn't in towns/."""
     data = root / "towns" / town / "data"
-    try:
-        run = json.loads((data / "run.json").read_text())
-    except (OSError, ValueError):
-        return None
-    run = with_published(run, data / "published.json")
+    if run_record is not None and (root / "towns" / town).is_dir():
+        try:
+            run = run_record(root, town)
+        except (OSError, ValueError):
+            return None
+    else:
+        try:
+            run = json.loads((data / "run.json").read_text())
+        except (OSError, ValueError):
+            return None
+        run = with_published(run, data / "published.json")
     if not (isinstance(run, dict) and run.get("deployed") is True):
         return None
     at = when(run.get("published_at") or run.get("finished_at"))

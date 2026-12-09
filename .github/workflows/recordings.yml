@@ -294,6 +294,11 @@ jobs:
           .github/scripts/town-data.sh start recordings "${towns[@]}"
           failed=""
           for folder in ${TOWNS//,/ }; do
+            # A town kept in the town data bucket alone whose data couldn't be pulled isn't run (the script says why).
+            if .github/scripts/town-data.sh blocked "$folder"; then
+              failed="$failed $folder"
+              continue
+            fi
             left=$(python3 -c "print(max($HOURS - $SECONDS / 3600, 0.05))")
             echo "::group::$folder ($left hours left)"
             export PUBLICK_TOWN_DIR="$GITHUB_WORKSPACE/towns/$folder" PUBLICK_NETWORK_DIR="$GITHUB_WORKSPACE"
@@ -321,14 +326,62 @@ jobs:
           files=()
           for folder in ${TOWNS//,/ }; do
             for f in "towns/$folder/data/meetings/recordings.json" "towns/$folder/data/meetings/recordings_status.json"; do
-              if [ -e "$f" ]; then files+=("$f"); fi
+              # Not a town kept in the bucket alone's: its folder is out of git (.github/scripts/town-data.sh).
+              if [ -e "$f" ] && ! git check-ignore -q "$f"; then files+=("$f"); fi
             done
           done
-          [ ${#files[@]} -gt 0 ] || exit 0
-          .publick-engine/.github/scripts/commit-data.sh "Update recordings for ${TOWNS//,/, }" "${files[@]}"
-          # And to the bucket, once committed, for the towns whose sync started.
+          committed=true
+          if [ ${#files[@]} -gt 0 ] && ! .publick-engine/.github/scripts/commit-data.sh "Update recordings for ${TOWNS//,/, }" "${files[@]}"; then
+            committed=false
+          fi
+          # And to the bucket, once committed, for the towns whose sync started: for a town kept there alone, a
+          # push that fails fails the step. If the commit failed, the towns kept in the bucket alone all the same,
+          # as it's their only copy.
           IFS=, read -ra towns <<< "$TOWNS"
-          .github/scripts/town-data.sh push recordings "${towns[@]}"
+          if [ "$committed" = true ]; then
+            .github/scripts/town-data.sh push recordings "${towns[@]}"
+          else
+            .github/scripts/town-data.sh push recordings --store-only "${towns[@]}" || true
+            exit 1
+          fi
+
+      # The job's towns that transcribed something in this run, as their recordings_status.json says (one written
+      # before the run started is from a run before it), for the update job: an artifact, as a town kept in the
+      # bucket alone has no copy in git.
+      - name: Note the towns with new transcripts
+        if: ${{ !cancelled() }}
+        env:
+          TOWNS: ${{ matrix.towns }}
+          STARTED: ${{ needs.plan.outputs.started }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/transcribed"
+          python3 - <<'EOF'
+          import json, os, subprocess
+          from datetime import datetime
+          started = datetime.fromisoformat(os.environ["STARTED"])
+          for town in os.environ["TOWNS"].split(","):
+              try:
+                  status = json.load(open(f"towns/{town}/data/meetings/recordings_status.json"))
+                  new = status.get("transcribed") and datetime.fromisoformat(status["updated_at"]) >= started
+              except (OSError, ValueError, KeyError, TypeError):
+                  continue
+              path = f"towns/{town}/data/meetings/recordings_status.json"
+              # Committed (a town git keeps), or kept out of git (a town the bucket alone keeps): the run that
+              # follows reads the branch's copy, or the bucket's.
+              ignored = subprocess.run(["git", "check-ignore", "-q", path]).returncode == 0
+              saved = ignored or subprocess.run(["git", "diff", "--quiet", "HEAD", "--", path]).returncode == 0
+              if new and saved:
+                  open(os.path.join(os.environ["RUNNER_TEMP"], "transcribed", town), "w").close()
+          EOF
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: transcribed-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/transcribed/
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 1
 
       # Each town's lock lets go of its town data, whatever happened above (one left runs out at its time).
       - name: Let the town data locks go
@@ -350,43 +403,21 @@ jobs:
       contents: read
       actions: write
     steps:
-      # The branch as the town jobs left it, not the commit the run started from.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Each town job's towns with new transcripts (its "Note the towns with new transcripts" step), a file each.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          ref: ${{ github.ref_name }}
-          persist-credentials: false
-          filter: blob:none
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            towns/*/data/meetings/recordings_status.json
+          pattern: transcribed-*
+          path: transcribed
+          merge-multiple: true
 
       - name: Update the towns with new transcripts
         env:
-          TOWNS: ${{ needs.plan.outputs.towns }}
-          YOUTUBE: ${{ needs.plan.outputs.youtube }}
-          STARTED: ${{ needs.plan.outputs.started }}
           # The AWS towns whose job transcribed something, as their status in the town data bucket says (the aws job).
           ON_AWS: ${{ needs.aws.outputs.transcribed }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          towns=$(python3 - <<'EOF'
-          import json, os
-          from datetime import datetime
-          started = datetime.fromisoformat(os.environ["STARTED"])
-          new = []
-          batches = json.loads(os.environ["TOWNS"]) + json.loads(os.environ["YOUTUBE"])
-          towns = [t for batch in batches for t in batch.split(",")]
-          for town in towns:
-              try:
-                  status = json.load(open(f"towns/{town}/data/meetings/recordings_status.json"))
-              except (OSError, ValueError):
-                  continue
-              if status.get("transcribed") and datetime.fromisoformat(status["updated_at"]) >= started:
-                  new.append(town)
-          new += [t for t in os.environ.get("ON_AWS", "").split(",") if t]
-          print(",".join(new))
-          EOF
-          )
+          towns=$( { find transcribed -maxdepth 1 -type f -printf '%f\n' 2>/dev/null; tr ',' '\n' <<< "$ON_AWS"; } \
+            | grep -E '^[a-z0-9-]+$' | sort -u | paste -sd, -)
           if [ -z "$towns" ]; then
             echo "No new transcripts."
             exit 0
@@ -521,6 +552,11 @@ jobs:
           .github/scripts/town-data.sh start recordings "${towns[@]}"
           failed=""
           for folder in ${TOWNS//,/ }; do
+            # A town kept in the town data bucket alone whose data couldn't be pulled isn't run (the script says why).
+            if .github/scripts/town-data.sh blocked "$folder"; then
+              failed="$failed $folder"
+              continue
+            fi
             left=$(python3 -c "print(max($HOURS - $SECONDS / 3600, 0.05))")
             echo "::group::$folder ($left hours left)"
             export PUBLICK_TOWN_DIR="$GITHUB_WORKSPACE/towns/$folder" PUBLICK_NETWORK_DIR="$GITHUB_WORKSPACE"
@@ -548,14 +584,62 @@ jobs:
           files=()
           for folder in ${TOWNS//,/ }; do
             for f in "towns/$folder/data/meetings/recordings.json" "towns/$folder/data/meetings/recordings_status.json"; do
-              if [ -e "$f" ]; then files+=("$f"); fi
+              # Not a town kept in the bucket alone's: its folder is out of git (.github/scripts/town-data.sh).
+              if [ -e "$f" ] && ! git check-ignore -q "$f"; then files+=("$f"); fi
             done
           done
-          [ ${#files[@]} -gt 0 ] || exit 0
-          .publick-engine/.github/scripts/commit-data.sh "Update recordings for ${TOWNS//,/, }" "${files[@]}"
-          # And to the bucket, once committed, for the towns whose sync started.
+          committed=true
+          if [ ${#files[@]} -gt 0 ] && ! .publick-engine/.github/scripts/commit-data.sh "Update recordings for ${TOWNS//,/, }" "${files[@]}"; then
+            committed=false
+          fi
+          # And to the bucket, once committed, for the towns whose sync started: for a town kept there alone, a
+          # push that fails fails the step. If the commit failed, the towns kept in the bucket alone all the same,
+          # as it's their only copy.
           IFS=, read -ra towns <<< "$TOWNS"
-          .github/scripts/town-data.sh push recordings "${towns[@]}"
+          if [ "$committed" = true ]; then
+            .github/scripts/town-data.sh push recordings "${towns[@]}"
+          else
+            .github/scripts/town-data.sh push recordings --store-only "${towns[@]}" || true
+            exit 1
+          fi
+
+      # The job's towns that transcribed something in this run, as their recordings_status.json says (one written
+      # before the run started is from a run before it), for the update job: an artifact, as a town kept in the
+      # bucket alone has no copy in git.
+      - name: Note the towns with new transcripts
+        if: ${{ !cancelled() }}
+        env:
+          TOWNS: ${{ matrix.towns }}
+          STARTED: ${{ needs.plan.outputs.started }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/transcribed"
+          python3 - <<'EOF'
+          import json, os, subprocess
+          from datetime import datetime
+          started = datetime.fromisoformat(os.environ["STARTED"])
+          for town in os.environ["TOWNS"].split(","):
+              try:
+                  status = json.load(open(f"towns/{town}/data/meetings/recordings_status.json"))
+                  new = status.get("transcribed") and datetime.fromisoformat(status["updated_at"]) >= started
+              except (OSError, ValueError, KeyError, TypeError):
+                  continue
+              path = f"towns/{town}/data/meetings/recordings_status.json"
+              # Committed (a town git keeps), or kept out of git (a town the bucket alone keeps): the run that
+              # follows reads the branch's copy, or the bucket's.
+              ignored = subprocess.run(["git", "check-ignore", "-q", path]).returncode == 0
+              saved = ignored or subprocess.run(["git", "diff", "--quiet", "HEAD", "--", path]).returncode == 0
+              if new and saved:
+                  open(os.path.join(os.environ["RUNNER_TEMP"], "transcribed", town), "w").close()
+          EOF
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: transcribed-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/transcribed/
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 1
 
       # Each town's lock lets go of its town data, whatever happened above (one left runs out at its time).
       - name: Let the town data locks go

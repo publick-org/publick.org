@@ -1,9 +1,9 @@
 {
   "town": "hamden",
   "folder": "hamden-ct",
-  "run": "20261209T121224.051315Z-bb599852",
-  "started_at": "2026-12-09T12:12:24+00:00",
-  "finished_at": "2026-12-09T12:14:32+00:00",
+  "run": "20261209T134646.933805Z-e7214413",
+  "started_at": "2026-12-09T13:46:46+00:00",
+  "finished_at": "2026-12-09T13:49:34+00:00",
   "engine": "v1.126.0",
   "fetched": true,
   "steps": [
@@ -11,37 +11,37 @@
       "name": "Fetch new data",
       "ok": true,
       "error": null,
-      "seconds": 82.7
+      "seconds": 79.0
     },
     {
       "name": "Build site",
       "ok": true,
       "error": null,
-      "seconds": 9.4
+      "seconds": 17.3
     },
     {
       "name": "Check site",
       "ok": true,
       "error": null,
-      "seconds": 32.7
+      "seconds": 62.6
     },
     {
       "name": "Publish site",
       "ok": true,
       "error": null,
-      "seconds": 2.3
+      "seconds": 4.6
     },
     {
       "name": "Check live site",
       "ok": true,
       "error": null,
-      "seconds": 0.5
+      "seconds": 0.9
     }
   ],
   "update": {
     "town": "hamden",
-    "sources": "all",
-    "started_at": "2026-12-09T12:12:24+00:00",
+    "sources": "meetings",
+    "started_at": "2026-12-09T13:46:47+00:00",
     "ok": true,
     "steps": [
       {
@@ -49,7 +49,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 39.5,
+        "seconds": 43.9,
         "cadence": "continuous"
       },
       {
@@ -57,7 +57,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.5,
         "cadence": "continuous"
       },
       {
@@ -85,7 +85,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 3.5,
+        "seconds": 3.9,
         "cadence": "continuous"
       },
       {
@@ -173,7 +173,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 23.7,
+        "seconds": 27.8,
         "cadence": "continuous"
       },
       {
@@ -181,7 +181,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.9,
+        "seconds": 1.7,
         "cadence": "continuous"
       },
       {
@@ -234,7 +234,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.2,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -242,7 +242,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.2,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -260,10 +260,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 4.6,
-        "platforms": {
-          "www.hamden.com": "Finalsite"
-        },
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -271,33 +268,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.2,
-        "cadence": "continuous"
-      },
-      {
-        "name": "Fetch 311 requests",
-        "ok": true,
-        "required": false,
-        "error": null,
-        "seconds": 8.5,
-        "cadence": "continuous"
-      },
-      {
-        "name": "Fetch 311 requests from an open data portal",
-        "ok": true,
-        "required": false,
-        "error": null,
-        "seconds": 0,
-        "cadence": "continuous",
-        "unconfigured": true,
-        "skipped": "no [socrata_311] in the config"
-      },
-      {
-        "name": "Compute 311 scorecard",
-        "ok": true,
-        "required": true,
-        "error": null,
-        "seconds": 1.2,
+        "seconds": 0.3,
         "cadence": "continuous"
       }
     ]
@@ -307,7 +278,7 @@
     {
       "label": "Meetings (CivicClerk)",
       "file": "meetings/status.json",
-      "updated_at": "2026-12-09T07:12:24-05:00",
+      "updated_at": "2026-12-09T08:46:47-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -410,11 +381,11 @@
   "deployed": true,
   "corrections": [],
   "ok": true,
-  "seconds": 128.1,
+  "seconds": 167.3,
   "last_good_at": "2026-12-01T17:22:04+00:00",
   "full_fetch_at": "2026-12-09T12:14:32+00:00",
-  "data_bytes": 6304249,
-  "data_bytes_added": 2574273,
+  "data_bytes": 6303888,
+  "data_bytes_added": 2566249,
   "activity": {
     "boards": 52,
     "meetings_by_date": {
@@ -474,15 +445,15 @@
     "governing_body": "Legislative Council",
     "all": {
       "held": 37,
-      "found": 4
+      "found": 11
     },
     "governing": {
       "held": 3,
-      "found": 0
+      "found": 1
     },
     "main": {
       "held": 7,
-      "found": 2
+      "found": 3
     }
   },
   "governing_body": {
@@ -588,7 +559,7 @@
   "problems_since": {
     "figure:finance/budget.json|figure_due": "2026-12-01T17:22:04+00:00"
   },
-  "published_at": "2026-12-09T12:26:45+00:00",
-  "published_seconds": 262.4,
+  "published_at": "2026-12-09T13:51:55+00:00",
+  "published_seconds": 135.7,
   "published_engine": "v1.126.0"
 }

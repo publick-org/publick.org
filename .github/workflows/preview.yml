@@ -5,17 +5,21 @@
 #
 # The preview's pages say noindex, its robots.txt turns crawlers away, and it
 # counts no page views (the engine's build_site --preview). It's built from
-# the data in git as it is, with no fetch and no keys, and without share
-# cards. What the sites Worker does (headers, redirects, forms) is the
+# the town's data as it is, with no fetch and no keys, and without share
+# cards: from git, or for a town kept in the town data bucket alone
+# ([town_data] mode = "store"), from the bucket, pulled by the data job. What the sites Worker does (headers, redirects, forms) is the
 # deployed Worker's, not the branch's.
 #
 # The preview's forms (the digest's signup, following an address) are
 # answered by the same Worker as the town's: don't sign up through one.
 #
-# Two jobs, so that a branch's code never runs with the bucket's keys: the
-# first builds the site with the engine asked for and has no secrets, and
-# saves no cache another job reads; the second works out the town and the
-# address again for itself, publishes what the first built with the engine at
+# Three jobs, so that a branch's code never runs with any keys: the data job
+# pulls a town kept in the bucket alone with the engine at engine-version and
+# the bucket's read role, and hands its data folder to the build as an
+# artifact (the same files the sites publish; nothing for any other town); the
+# build job builds the site with the engine asked for and has no secrets, and
+# saves no cache another job reads; the publish job works out the town and the
+# address again for itself, publishes what the build made with the engine at
 # engine-version, then loads the preview's homepage until it is the one built.
 #
 # The engine asked for needs build_site --preview. Each preview replaces the
@@ -50,7 +54,117 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A town kept in the town data bucket alone: its data, pulled with the engine at engine-version and the read
+  # role's credentials (.github/scripts/town-data.sh read), for the build. The role trusts the main branch's
+  # runs, so such a town's preview is run from main. Nothing for any other town.
+  data:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # The town data bucket's read role (below).
+      id-token: write
+    outputs:
+      store: ${{ steps.mode.outputs.store }}
+    steps:
+      - name: Check the town
+        env:
+          TOWN: ${{ inputs.town }}
+        run: |
+          if ! [[ "$TOWN" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
+            echo "::error::$TOWN isn't a town's folder name, like gloucester-ma."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /engine-version
+            /.github/scripts/
+            /defaults/
+            /towns/${{ inputs.town }}/
+
+      - id: engine
+        run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ steps.engine.outputs.ref }}
+          path: .publick-engine
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: .publick-engine/requirements*.txt
+
+      - name: Whether the town is kept in the bucket alone
+        id: mode
+        env:
+          TOWN: ${{ inputs.town }}
+        run: |
+          pip install -r .publick-engine/requirements.txt
+          store=$(PUBLICK_TOWN_DIR="towns/$TOWN" PUBLICK_NETWORK_DIR="$GITHUB_WORKSPACE" \
+            TOWN="$(basename towns/"$TOWN"/config/*.toml .toml)" PYTHONPATH=.publick-engine python -c '
+          from pipeline.config import DEFAULT_TOWN, load_config
+          print(str((load_config(DEFAULT_TOWN).get("town_data") or {}).get("mode") == "store").lower())')
+          echo "store=$store" >> "$GITHUB_OUTPUT"
+
+      - name: Whether the town data bucket is set
+        id: town-data
+        if: ${{ steps.mode.outputs.store == 'true' }}
+        env:
+          ROLE: ${{ secrets.TOWN_DATA_READ_ROLE }}
+        run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Town data credentials
+        id: town-data-keys
+        if: ${{ steps.town-data.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.TOWN_DATA_READ_ROLE }}
+          role-session-name: town-data-read-${{ github.run_id }}-${{ github.job }}
+          aws-region: ${{ secrets.TOWN_DATA_REGION }}
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Pull the town's data
+        if: ${{ steps.mode.outputs.store == 'true' }}
+        env:
+          TOWN: ${{ inputs.town }}
+          TOWN_DATA_KEY: ${{ steps.town-data-keys.outputs.aws-access-key-id }}
+          TOWN_DATA_SECRET: ${{ steps.town-data-keys.outputs.aws-secret-access-key }}
+          TOWN_DATA_TOKEN: ${{ steps.town-data-keys.outputs.aws-session-token }}
+          TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
+          TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
+        run: |
+          .github/scripts/town-data.sh keep
+          .github/scripts/town-data.sh read "$TOWN"
+          if .github/scripts/town-data.sh blocked "$TOWN"; then
+            exit 1
+          fi
+
+      # Its files alone: the pull's mark and the folder's README and static files, which git keeps, stay behind.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ steps.mode.outputs.store == 'true' }}
+        with:
+          name: preview-data
+          path: |
+            towns/${{ inputs.town }}/data/
+            !towns/${{ inputs.town }}/data/.town-data/
+          if-no-files-found: error
+          retention-days: 1
+
   build:
+    needs: data
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -80,6 +194,13 @@ jobs:
             /defaults/
             /states/
             /towns/${{ inputs.town }}/
+
+      # A town kept in the bucket alone: its data, from the data job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ needs.data.outputs.store == 'true' }}
+        with:
+          name: preview-data
+          path: towns/${{ inputs.town }}/data
 
       - id: town
         env:
