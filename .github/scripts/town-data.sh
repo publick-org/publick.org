@@ -6,7 +6,7 @@
 #   .github/scripts/town-data.sh start <writer> <town folder>...  lock each such town for the writer, and pull
 #   .github/scripts/town-data.sh push <writer> <town folder>...   save each started town's folder (after its commit)
 #   .github/scripts/town-data.sh stop <writer>                     let each started town's lock go
-# The writer is daily or recordings. keep is given the bucket (TOWN_DATA_BUCKET, TOWN_DATA_REGION) and the
+# The writer is daily, recordings, or publish (a run that publishes without fetching: its record of that). keep is given the bucket (TOWN_DATA_BUCKET, TOWN_DATA_REGION) and the
 # job's short-lived credentials (TOWN_DATA_KEY, TOWN_DATA_SECRET, TOWN_DATA_TOKEN) and keeps them in a file of
 # the job's own, so the step that runs the towns has them for this script alone, not in the environment its
 # towns' steps inherit. The others are given TOWN_DATA_RUN (the job's id: run, attempt, job), and start
