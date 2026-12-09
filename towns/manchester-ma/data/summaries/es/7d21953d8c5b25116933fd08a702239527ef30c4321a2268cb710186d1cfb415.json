@@ -1,20 +1,26 @@
 {
-  "headline": "Audiencia pública sobre las variaciones y el permiso especial de Daniel y Maile Madigan para ampliar su casa en 93R Summer Street.",
-  "summary": "Peter y Abigail Considine desean retirar, con la opción de volver a presentarla, su solicitud para 115 School Street. La agenda también incluye asuntos administrativos, como decisiones, correspondencia y solicitudes para la próxima reunión.",
+  "headline": "Audiencia pública sobre la solicitud de variaciones y de un permiso especial de Daniel y Maile Madigan para una ampliación de vivienda en 93R Summer Street.",
+  "summary": "La ampliación sería para una vivienda que no cumple con las normas de zonificación vigentes. Peter y Abigail Considine desean retirar su solicitud para dividir 115 School Street en dos lotes.",
   "items": [
-    "Audiencia pública sobre variaciones para dividir el lote en 115 School Street (Peter y Abigail Considine)",
-    "Audiencia pública sobre variaciones y un permiso especial para ampliar una casa no conforme con la zonificación en 93R Summer Street (Daniel y Maile Madigan)",
-    "Asuntos administrativos: estado de las decisiones, correspondencia y solicitudes para la próxima reunión"
+    "Audiencia pública sobre variaciones y un permiso especial para una ampliación de vivienda en 93R Summer Street",
+    "Variaciones para dividir el lote de 115 School Street en dos; el solicitante desea retirarla"
   ],
+  "short_headline": "Audiencia pública: ampliación en 93R Summer Street",
   "language": "es",
   "kind": "agenda",
   "source_sha256": "7d21953d8c5b25116933fd08a702239527ef30c4321a2268cb710186d1cfb415",
-  "source_hash": "907200121f7ee6ae167a8ec20d36f6b7717328af3af3e16eef28b4f3d4a3a36d",
-  "check": "summary: a \"not\", denied, or failed in the English isn't in the translation",
-  "review": "not reviewed: the check failed",
-  "attempts": 2,
+  "source_hash": "fb2c92be0948756568fa992a84521de4901dec46ab46a1261eb45125f1b2e3b7",
+  "check": "ok",
+  "review": "items 2: \"retirarla\" has a feminine object pronoun that points to a feminine noun, but the sentence has none; the only noun nearby is \"variaciones\" (plural), so it should be \"retirarlas\" or \"retirar la solicitud\". The reader can't tell what is withdrawn. Also \"el solicitante\" gives a gender for an applicant whose gender the English doesn't state.",
+  "attempts": 1,
   "model": "claude-haiku-5-5",
-  "prompt_version": 7,
+  "prompt_version": 8,
   "glossary": "7f8b3bb0bfba9e5c",
-  "generated_at": "2026-12-07T21:23:17-05:00"
+  "generated_at": "2026-12-08T18:56:24-05:00",
+  "reviewed": [
+    "32594dc244f4a957",
+    "3b2b62e95cb1bae1",
+    "608fe5512c1c1e13",
+    "ec01decc2b5161db"
+  ]
 }

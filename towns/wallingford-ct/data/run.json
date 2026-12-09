@@ -1,46 +1,47 @@
 {
   "town": "wallingford",
   "folder": "wallingford-ct",
-  "started_at": "2026-12-08T02:10:46+00:00",
-  "finished_at": "2026-12-08T02:11:43+00:00",
-  "engine": "v1.122.0",
+  "run": "20261208T233901.192304Z-2cd37aea",
+  "started_at": "2026-12-08T23:39:01+00:00",
+  "finished_at": "2026-12-08T23:40:35+00:00",
+  "engine": "v1.125.0",
   "fetched": true,
   "steps": [
     {
       "name": "Fetch new data",
       "ok": true,
       "error": null,
-      "seconds": 19.1
+      "seconds": 53.5
     },
     {
       "name": "Build site",
       "ok": true,
       "error": null,
-      "seconds": 10.4
+      "seconds": 8.9
     },
     {
       "name": "Check site",
       "ok": true,
       "error": null,
-      "seconds": 39.8
+      "seconds": 36.4
     },
     {
       "name": "Publish site",
       "ok": true,
       "error": null,
-      "seconds": 2.9
+      "seconds": 1.6
     },
     {
       "name": "Check live site",
       "ok": true,
       "error": null,
-      "seconds": 0.7
+      "seconds": 0.6
     }
   ],
   "update": {
     "town": "wallingford",
     "sources": "all",
-    "started_at": "2026-12-08T02:10:46+00:00",
+    "started_at": "2026-12-08T23:39:01+00:00",
     "ok": true,
     "steps": [
       {
@@ -48,7 +49,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 7.6,
+        "seconds": 10.7,
         "cadence": "continuous"
       },
       {
@@ -56,7 +57,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 1.3,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -66,6 +67,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [drive_meetings] in the config"
       },
       {
@@ -73,9 +75,18 @@
         "ok": false,
         "required": false,
         "error": "answered with a browser check: https://www.wallingford.k12.ct.us/board-of-education/board-of-education-meetings; exited with status 1",
-        "seconds": 0.5,
+        "seconds": 0.4,
         "browser_check": [
           "https://www.wallingford.k12.ct.us/board-of-education/board-of-education-meetings"
+        ],
+        "error_kind": "browser_check",
+        "error_status": 403,
+        "fetch_errors": [
+          {
+            "kind": "browser_check",
+            "status": 403,
+            "url": "https://www.wallingford.k12.ct.us/board-of-education/board-of-education-meetings"
+          }
         ],
         "cadence": "continuous"
       },
@@ -86,6 +97,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [page_meetings] in the config"
       },
       {
@@ -95,6 +107,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [diligent_meetings] in the config"
       },
       {
@@ -104,6 +117,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [boardbook_meetings] in the config"
       },
       {
@@ -113,6 +127,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [opengov_meetings] in the config"
       },
       {
@@ -122,6 +137,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [meetingdocs_meetings] in the config"
       },
       {
@@ -131,6 +147,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [proudcity_meetings] in the config"
       },
       {
@@ -140,6 +157,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [wordpress_meetings] in the config"
       },
       {
@@ -149,6 +167,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [laserfiche_meetings] in the config"
       },
       {
@@ -158,6 +177,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [sharpschool_meetings] in the config"
       },
       {
@@ -165,7 +185,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 7.1,
+        "seconds": 39.7,
         "cadence": "continuous"
       },
       {
@@ -173,7 +193,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 1.3,
+        "seconds": 1.5,
         "cadence": "continuous"
       },
       {
@@ -183,7 +203,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "yearly",
-        "skipped": "checked 4 days ago; checked every 30 days"
+        "skipped": "checked 5 days ago; checked every 30 days"
       },
       {
         "name": "Fetch unemployment",
@@ -192,7 +212,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "monthly",
-        "skipped": "checked 3 days ago; checked every 7 days"
+        "skipped": "checked 4 days ago; checked every 7 days"
       },
       {
         "name": "Fetch school figures",
@@ -201,7 +221,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "yearly",
-        "skipped": "checked 6 days ago; checked every 30 days"
+        "skipped": "checked 7 days ago; checked every 30 days"
       },
       {
         "name": "Fetch budget figures",
@@ -210,7 +230,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "yearly",
-        "skipped": "checked 0 days ago; checked every 7 days"
+        "skipped": "checked 1 days ago; checked every 7 days"
       },
       {
         "name": "Fetch housing figures",
@@ -219,14 +239,14 @@
         "error": null,
         "seconds": 0,
         "cadence": "monthly",
-        "skipped": "checked 5 days ago; checked every 7 days"
+        "skipped": "checked 6 days ago; checked every 7 days"
       },
       {
         "name": "Fetch place",
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.2,
         "cadence": "continuous"
       },
       {
@@ -234,7 +254,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.2,
         "cadence": "continuous"
       },
       {
@@ -244,6 +264,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [permits] in the config"
       },
       {
@@ -251,7 +272,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.2,
         "cadence": "continuous"
       },
       {
@@ -259,7 +280,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.2,
         "cadence": "continuous"
       },
       {
@@ -269,6 +290,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [seeclickfix] in the config"
       },
       {
@@ -278,6 +300,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [socrata_311] in the config"
       },
       {
@@ -287,6 +310,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [seeclickfix] or [socrata_311] in the config"
       }
     ]
@@ -296,7 +320,7 @@
     {
       "label": "Meetings (town website)",
       "file": "meetings/status.json",
-      "updated_at": "2026-12-07T21:10:47-05:00",
+      "updated_at": "2026-12-08T18:39:01-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -305,7 +329,24 @@
       "file": "meetings/finalsite_status.json",
       "updated_at": "2026-11-30T21:21:10-05:00",
       "max_days": 2,
-      "stale": true
+      "stale": true,
+      "behind": "the school district's website (www.wallingford.k12.ct.us) has not let automated readers in since December 8, 2026, so new school board documents aren't shown here",
+      "browser_check": {
+        "checked": {
+          "www.wallingford.k12.ct.us": "2026-12-08T23:39:01+00:00"
+        },
+        "checked_at": "2026-12-08T23:39:01+00:00",
+        "hosts": [
+          "www.wallingford.k12.ct.us"
+        ],
+        "runs": {
+          "www.wallingford.k12.ct.us": 2
+        },
+        "since": "2026-12-08T20:53:56+00:00",
+        "urls": [
+          "https://www.wallingford.k12.ct.us/board-of-education/board-of-education-meetings"
+        ]
+      }
     },
     {
       "label": "Tax bill (calculated)",
@@ -392,14 +433,16 @@
   "deployed": true,
   "corrections": [],
   "ok": true,
+  "seconds": 93.9,
   "last_good_at": "2026-12-01T17:31:47+00:00",
-  "full_fetch_at": "2026-12-08T02:11:43+00:00",
-  "data_bytes": 2932227,
-  "data_bytes_added": 1474,
+  "full_fetch_at": "2026-12-08T23:40:35+00:00",
+  "data_bytes": 3261199,
+  "data_bytes_added": 25524,
   "activity": {
     "boards": 26,
     "meetings_by_date": {
       "2026-12-08": 1,
+      "2026-12-09": 1,
       "2026-12-10": 1,
       "2026-12-14": 3,
       "2026-12-15": 1,
@@ -409,19 +452,19 @@
     }
   },
   "fact_checks": {
-    "summaries": 178,
-    "ok": 161,
-    "failed": 15,
-    "weak": 2,
-    "unchecked": 0,
+    "summaries": 201,
+    "ok": 177,
+    "failed": 16,
+    "weak": 3,
+    "unchecked": 5,
     "not_yet": 0,
-    "held_back": 15,
-    "entries_not_shown": 40,
-    "vote_counts_left_out": 149
+    "held_back": 16,
+    "entries_not_shown": 42,
+    "vote_counts_left_out": 148
   },
   "recordings": {
-    "since": "2026-11-30",
-    "until": "2026-12-06",
+    "since": "2026-12-01",
+    "until": "2026-12-07",
     "held": 0,
     "next_day": 0,
     "steps": {
@@ -436,6 +479,31 @@
       "no_recordings": 0
     },
     "misses": []
+  },
+  "recording_share": {
+    "since": "2026-11-10",
+    "until": "2026-12-07",
+    "governing_body": "Town Council",
+    "all": {
+      "held": 21,
+      "found": 8
+    },
+    "governing": {
+      "held": 2,
+      "found": 2
+    },
+    "main": {
+      "held": 5,
+      "found": 4
+    }
+  },
+  "governing_body": {
+    "governing_body": "Town Council",
+    "configured": true,
+    "since": "2026-09-09",
+    "boards": 25,
+    "matched": true,
+    "closest": []
   },
   "documents": {
     "since": "2026-09-09",
@@ -456,8 +524,8 @@
     "backlog": {}
   },
   "agendas": {
-    "since": "2026-10-08",
-    "until": "2026-12-06",
+    "since": "2026-10-09",
+    "until": "2026-12-07",
     "held": 44,
     "with_agenda": 44,
     "share": 1.0,
@@ -471,45 +539,61 @@
     "problems": []
   },
   "gemini": {
-    "at": "2026-12-07T12:24:18-05:00",
+    "at": "2026-12-08T14:37:49-05:00",
     "refused": 0,
     "transcribed": 0,
     "last_transcribed_at": "2026-12-03T12:24:13-05:00"
   },
   "officials": {
-    "checked_at": "2026-12-07T04:10:34-05:00",
+    "checked_at": "2026-12-08T15:55:40-05:00",
     "leads": []
   },
   "filed_by_title": null,
   "agenda_actions": {
-    "agendas": 6,
-    "given": 16,
-    "taken_away": 0,
-    "grouped": 2,
-    "counted": 4,
-    "one_action": 0,
+    "agendas": 26,
+    "given": 100,
+    "taken_away": 4,
+    "grouped": 10,
+    "counted": 20,
+    "one_action": 2,
     "shown": {
-      "vote": 13,
-      "hearing": 0,
-      "continued": 0,
+      "vote": 62,
+      "hearing": 2,
+      "continued": 4,
       "referred": 0,
-      "information": 0,
-      "unstated": 4
+      "information": 7,
+      "unstated": 30
     },
     "mix": {
-      "made_by": "prompt 9 on claude-haiku-5-5, check 11.2",
+      "made_by": "prompt 11 on claude-haiku-5-5, check 11.None",
       "shown": {
-        "vote": 13,
+        "vote": 0,
         "hearing": 0,
         "continued": 0,
         "referred": 0,
         "information": 0,
-        "unstated": 4
+        "unstated": 0
       }
     },
-    "baseline": null
+    "baseline": {
+      "made_by": "prompt 11 on claude-haiku-5-5, check 11.2",
+      "shown": {
+        "vote": 49,
+        "hearing": 2,
+        "continued": 4,
+        "referred": 0,
+        "information": 7,
+        "unstated": 26
+      }
+    }
   },
   "count_errors": null,
-  "published_at": "2026-12-08T12:33:47+00:00",
-  "published_engine": "v1.123.1"
+  "platforms": {},
+  "problems_since": {
+    "platform:finalsite|browser_check": "2026-12-01T17:31:47+00:00",
+    "figure:finance/budget.json|figure_due": "2026-12-01T17:31:47+00:00"
+  },
+  "published_at": "2026-12-09T05:00:33+00:00",
+  "published_seconds": 47.4,
+  "published_engine": "v1.125.0"
 }

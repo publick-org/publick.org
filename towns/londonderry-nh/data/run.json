@@ -1,46 +1,47 @@
 {
   "town": "londonderry",
   "folder": "londonderry-nh",
-  "started_at": "2026-12-08T13:36:39+00:00",
-  "finished_at": "2026-12-08T13:38:52+00:00",
-  "engine": "v1.123.1",
+  "run": "20261208T234218.349846Z-2cd429da",
+  "started_at": "2026-12-08T23:42:18+00:00",
+  "finished_at": "2026-12-08T23:44:28+00:00",
+  "engine": "v1.125.0",
   "fetched": true,
   "steps": [
     {
       "name": "Fetch new data",
       "ok": true,
       "error": null,
-      "seconds": 59.0
+      "seconds": 79.2
     },
     {
       "name": "Build site",
       "ok": true,
       "error": null,
-      "seconds": 8.9
+      "seconds": 8.3
     },
     {
       "name": "Check site",
       "ok": true,
       "error": null,
-      "seconds": 28.6
+      "seconds": 28.7
     },
     {
       "name": "Publish site",
       "ok": true,
       "error": null,
-      "seconds": 34.7
+      "seconds": 2.1
     },
     {
       "name": "Check live site",
       "ok": true,
       "error": null,
-      "seconds": 1.0
+      "seconds": 0.7
     }
   ],
   "update": {
     "town": "londonderry",
-    "sources": "meetings",
-    "started_at": "2026-12-08T13:36:40+00:00",
+    "sources": "all",
+    "started_at": "2026-12-08T23:42:18+00:00",
     "ok": true,
     "steps": [
       {
@@ -48,7 +49,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 40.8,
+        "seconds": 46.5,
         "cadence": "continuous"
       },
       {
@@ -56,7 +57,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.4,
+        "seconds": 0.5,
         "cadence": "continuous"
       },
       {
@@ -66,6 +67,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [drive_meetings] in the config"
       },
       {
@@ -75,6 +77,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [finalsite_meetings] in the config"
       },
       {
@@ -84,6 +87,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [page_meetings] in the config"
       },
       {
@@ -93,6 +97,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [diligent_meetings] in the config"
       },
       {
@@ -102,6 +107,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [boardbook_meetings] in the config"
       },
       {
@@ -111,6 +117,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [opengov_meetings] in the config"
       },
       {
@@ -120,6 +127,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [meetingdocs_meetings] in the config"
       },
       {
@@ -129,6 +137,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [proudcity_meetings] in the config"
       },
       {
@@ -138,6 +147,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [wordpress_meetings] in the config"
       },
       {
@@ -147,6 +157,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [laserfiche_meetings] in the config"
       },
       {
@@ -156,6 +167,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [sharpschool_meetings] in the config"
       },
       {
@@ -163,7 +175,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 14.3,
+        "seconds": 28.5,
         "cadence": "continuous"
       },
       {
@@ -171,7 +183,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 1.4,
+        "seconds": 1.9,
         "cadence": "continuous"
       },
       {
@@ -224,7 +236,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.4,
         "cadence": "continuous"
       },
       {
@@ -242,6 +254,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [permits] in the config"
       },
       {
@@ -249,7 +262,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.4,
         "cadence": "continuous"
       },
       {
@@ -257,17 +270,47 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.4,
         "cadence": "continuous"
+      },
+      {
+        "name": "Fetch 311 requests",
+        "ok": true,
+        "required": false,
+        "error": null,
+        "seconds": 0,
+        "cadence": "continuous",
+        "unconfigured": true,
+        "skipped": "no [seeclickfix] in the config"
+      },
+      {
+        "name": "Fetch 311 requests from an open data portal",
+        "ok": true,
+        "required": false,
+        "error": null,
+        "seconds": 0,
+        "cadence": "continuous",
+        "unconfigured": true,
+        "skipped": "no [socrata_311] in the config"
+      },
+      {
+        "name": "Compute 311 scorecard",
+        "ok": true,
+        "required": true,
+        "error": null,
+        "seconds": 0,
+        "cadence": "continuous",
+        "unconfigured": true,
+        "skipped": "no [seeclickfix] or [socrata_311] in the config"
       }
     ]
   },
-  "stale": true,
+  "stale": false,
   "sources": [
     {
       "label": "Meetings (Agenda Center)",
       "file": "meetings/status.json",
-      "updated_at": "2026-12-08T08:36:40-05:00",
+      "updated_at": "2026-12-08T18:42:19-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -347,21 +390,20 @@
       "file": "summaries",
       "updated_at": null,
       "max_days": 2,
-      "stale": true,
-      "waiting": [
-        "recording for Planning Board, 2026-12-02"
-      ],
-      "waiting_count": 1
+      "stale": false,
+      "waiting": [],
+      "waiting_count": 0
     }
   ],
   "failing": [],
   "deployed": true,
   "corrections": [],
   "ok": true,
-  "last_good_at": "2026-12-08T12:29:33+00:00",
-  "full_fetch_at": "2026-12-08T02:13:37+00:00",
-  "data_bytes": 1862777,
-  "data_bytes_added": 2007,
+  "seconds": 130.3,
+  "last_good_at": "2026-12-09T04:56:33+00:00",
+  "full_fetch_at": "2026-12-08T23:44:28+00:00",
+  "data_bytes": 1893725,
+  "data_bytes_added": 15191,
   "activity": {
     "boards": 33,
     "meetings_by_date": {
@@ -376,14 +418,14 @@
     }
   },
   "fact_checks": {
-    "summaries": 103,
-    "ok": 89,
-    "failed": 11,
+    "summaries": 105,
+    "ok": 90,
+    "failed": 12,
     "weak": 3,
     "unchecked": 0,
     "not_yet": 0,
-    "held_back": 11,
-    "entries_not_shown": 10,
+    "held_back": 12,
+    "entries_not_shown": 11,
     "vote_counts_left_out": 3
   },
   "recordings": {
@@ -392,9 +434,9 @@
     "held": 2,
     "next_day": 1,
     "steps": {
-      "summarized": 1,
+      "summarized": 2,
       "minutes": 0,
-      "transcribed": 1,
+      "transcribed": 0,
       "waiting": 0,
       "failed": 0,
       "unmatched": 0,
@@ -402,14 +444,7 @@
       "no_source": 0,
       "no_recordings": 0
     },
-    "misses": [
-      {
-        "date": "2026-12-02",
-        "board": "Planning Board",
-        "step": "transcribed",
-        "detail": "transcript not summarized yet"
-      }
-    ]
+    "misses": []
   },
   "recording_share": {
     "since": "2026-11-10",
@@ -427,6 +462,14 @@
       "held": 6,
       "found": 4
     }
+  },
+  "governing_body": {
+    "governing_body": "Town Council",
+    "configured": true,
+    "since": "2026-09-09",
+    "boards": 27,
+    "matched": true,
+    "closest": []
   },
   "documents": {
     "since": "2026-09-09",
@@ -462,9 +505,9 @@
     "problems": []
   },
   "gemini": {
-    "at": "2026-12-08T08:25:29-05:00",
+    "at": "2026-12-08T14:47:31-05:00",
     "refused": 0,
-    "transcribed": 1,
+    "transcribed": 0,
     "last_transcribed_at": "2026-12-08T08:25:29-05:00"
   },
   "officials": {
@@ -474,7 +517,7 @@
   "filed_by_title": {
     "Agenda Center": {
       "count": 1,
-      "listed": 270,
+      "listed": 271,
       "baseline": 1,
       "rows": [
         "agendacenter-1337 (2026-11-18): Leach Library Trustees -> Leach Library Trustees Non-Public"
@@ -511,9 +554,8 @@
   },
   "count_errors": null,
   "platforms": {},
-  "problems_since": {
-    "summaries|summaries_waiting": "2026-12-08T13:38:52+00:00"
-  },
-  "published_at": "2026-12-08T13:43:27+00:00",
-  "published_engine": "v1.123.1"
+  "problems_since": {},
+  "published_at": "2026-12-09T04:56:33+00:00",
+  "published_seconds": 39.9,
+  "published_engine": "v1.125.0"
 }

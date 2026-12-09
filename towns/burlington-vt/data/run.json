@@ -1,46 +1,47 @@
 {
   "town": "burlington",
   "folder": "burlington-vt",
-  "started_at": "2026-12-08T13:36:42+00:00",
-  "finished_at": "2026-12-08T13:39:28+00:00",
-  "engine": "v1.123.1",
+  "run": "20261208T233909.945866Z-56bc202e",
+  "started_at": "2026-12-08T23:39:09+00:00",
+  "finished_at": "2026-12-08T23:42:02+00:00",
+  "engine": "v1.125.0",
   "fetched": true,
   "steps": [
     {
       "name": "Fetch new data",
       "ok": true,
       "error": null,
-      "seconds": 76.2
+      "seconds": 104.9
     },
     {
       "name": "Build site",
       "ok": true,
       "error": null,
-      "seconds": 19.1
+      "seconds": 13.9
     },
     {
       "name": "Check site",
       "ok": true,
       "error": null,
-      "seconds": 62.1
+      "seconds": 51.0
     },
     {
       "name": "Publish site",
       "ok": true,
       "error": null,
-      "seconds": 4.8
+      "seconds": 3.6
     },
     {
       "name": "Check live site",
       "ok": true,
       "error": null,
-      "seconds": 1.1
+      "seconds": 0.6
     }
   ],
   "update": {
     "town": "burlington",
-    "sources": "meetings",
-    "started_at": "2026-12-08T13:36:43+00:00",
+    "sources": "all",
+    "started_at": "2026-12-08T23:39:10+00:00",
     "ok": true,
     "steps": [
       {
@@ -48,7 +49,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 37.3,
+        "seconds": 45.9,
         "cadence": "continuous"
       },
       {
@@ -56,7 +57,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.5,
+        "seconds": 4.1,
         "cadence": "continuous"
       },
       {
@@ -66,6 +67,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [drive_meetings] in the config"
       },
       {
@@ -75,6 +77,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [finalsite_meetings] in the config"
       },
       {
@@ -84,6 +87,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [page_meetings] in the config"
       },
       {
@@ -91,7 +95,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 16.7,
+        "seconds": 16.6,
         "cadence": "continuous"
       },
       {
@@ -101,6 +105,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [boardbook_meetings] in the config"
       },
       {
@@ -110,6 +115,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [opengov_meetings] in the config"
       },
       {
@@ -119,6 +125,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [meetingdocs_meetings] in the config"
       },
       {
@@ -128,6 +135,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [proudcity_meetings] in the config"
       },
       {
@@ -137,6 +145,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [wordpress_meetings] in the config"
       },
       {
@@ -146,6 +155,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [laserfiche_meetings] in the config"
       },
       {
@@ -155,6 +165,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [sharpschool_meetings] in the config"
       },
       {
@@ -162,7 +173,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 17.5,
+        "seconds": 25.7,
         "cadence": "continuous"
       },
       {
@@ -170,7 +181,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 1.8,
+        "seconds": 1.5,
         "cadence": "continuous"
       },
       {
@@ -223,7 +234,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.4,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -231,7 +242,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.4,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -241,6 +252,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [permits] in the config"
       },
       {
@@ -248,7 +260,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.4,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -256,7 +268,33 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.4,
+        "seconds": 0.3,
+        "cadence": "continuous"
+      },
+      {
+        "name": "Fetch 311 requests",
+        "ok": true,
+        "required": false,
+        "error": null,
+        "seconds": 8.4,
+        "cadence": "continuous"
+      },
+      {
+        "name": "Fetch 311 requests from an open data portal",
+        "ok": true,
+        "required": false,
+        "error": null,
+        "seconds": 0,
+        "cadence": "continuous",
+        "unconfigured": true,
+        "skipped": "no [socrata_311] in the config"
+      },
+      {
+        "name": "Compute 311 scorecard",
+        "ok": true,
+        "required": true,
+        "error": null,
+        "seconds": 1.3,
         "cadence": "continuous"
       }
     ]
@@ -266,28 +304,28 @@
     {
       "label": "Meetings (CivicClerk)",
       "file": "meetings/status.json",
-      "updated_at": "2026-12-08T08:36:43-05:00",
+      "updated_at": "2026-12-08T18:39:10-05:00",
       "max_days": 2,
       "stale": false
     },
     {
       "label": "School Board meetings (Diligent Community)",
       "file": "meetings/diligent_status.json",
-      "updated_at": "2026-12-08T08:37:21-05:00",
+      "updated_at": "2026-12-08T18:40:00-05:00",
       "max_days": 2,
       "stale": false
     },
     {
       "label": "311 requests",
       "file": "311/status.json",
-      "updated_at": "2026-12-07T21:12:01-05:00",
+      "updated_at": "2026-12-08T18:40:45-05:00",
       "max_days": 2,
       "stale": false
     },
     {
       "label": "311 scorecard",
       "file": "311/scorecard.json",
-      "updated_at": "2026-12-07T21:12:10-05:00",
+      "updated_at": "2026-12-08T18:40:53-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -376,10 +414,11 @@
   "deployed": true,
   "corrections": [],
   "ok": true,
-  "last_good_at": "2026-12-08T13:42:21+00:00",
-  "full_fetch_at": "2026-12-08T02:13:41+00:00",
-  "data_bytes": 7811091,
-  "data_bytes_added": 3233968,
+  "seconds": 172.9,
+  "last_good_at": "2026-12-09T04:54:56+00:00",
+  "full_fetch_at": "2026-12-08T23:42:02+00:00",
+  "data_bytes": 7846803,
+  "data_bytes_added": 3258436,
   "activity": {
     "boards": 62,
     "meetings_by_date": {
@@ -394,8 +433,8 @@
     }
   },
   "fact_checks": {
-    "summaries": 375,
-    "ok": 349,
+    "summaries": 376,
+    "ok": 350,
     "failed": 21,
     "weak": 5,
     "unchecked": 0,
@@ -408,11 +447,11 @@
     "since": "2026-12-01",
     "until": "2026-12-07",
     "held": 2,
-    "next_day": 1,
+    "next_day": 2,
     "steps": {
-      "summarized": 1,
+      "summarized": 2,
       "minutes": 0,
-      "transcribed": 1,
+      "transcribed": 0,
       "waiting": 0,
       "failed": 0,
       "unmatched": 0,
@@ -420,14 +459,7 @@
       "no_source": 0,
       "no_recordings": 0
     },
-    "misses": [
-      {
-        "date": "2026-12-07",
-        "board": "Board of Finance",
-        "step": "transcribed",
-        "detail": "transcript not summarized yet"
-      }
-    ]
+    "misses": []
   },
   "recording_share": {
     "since": "2026-11-10",
@@ -435,7 +467,7 @@
     "governing_body": "City Council",
     "all": {
       "held": 47,
-      "found": 9
+      "found": 12
     },
     "governing": {
       "held": 2,
@@ -445,6 +477,14 @@
       "held": 4,
       "found": 4
     }
+  },
+  "governing_body": {
+    "governing_body": "City Council",
+    "configured": true,
+    "since": "2026-09-09",
+    "boards": 51,
+    "matched": true,
+    "closest": []
   },
   "documents": {
     "since": "2026-09-09",
@@ -495,9 +535,9 @@
     "problems": []
   },
   "gemini": {
-    "at": "2026-12-08T08:24:32-05:00",
+    "at": "2026-12-08T14:39:55-05:00",
     "refused": 0,
-    "transcribed": 1,
+    "transcribed": 0,
     "last_transcribed_at": "2026-12-08T08:24:32-05:00"
   },
   "officials": {
@@ -552,6 +592,7 @@
   "count_errors": null,
   "platforms": {},
   "problems_since": {},
-  "published_at": "2026-12-08T13:42:21+00:00",
-  "published_engine": "v1.123.1"
+  "published_at": "2026-12-09T04:54:56+00:00",
+  "published_seconds": 69.1,
+  "published_engine": "v1.125.0"
 }

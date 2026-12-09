@@ -45,6 +45,14 @@ on:
         description: Find and match recordings, but transcribe none
         type: boolean
         default: false
+      again:
+        description: Recordings to try again as if new (their failed tries cleared), as town-folder:recording-id, comma-separated
+        type: string
+        default: ""
+      redo:
+        description: Recordings to transcribe again (their transcript cleared too), as town-folder:recording-id, comma-separated
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -77,11 +85,19 @@ jobs:
       - id: towns
         env:
           ASKED: ${{ inputs.towns }}
+          AGAIN: ${{ inputs.again }}
+          REDO: ${{ inputs.redo }}
         run: |
           python3 - <<'EOF'
-          import glob, json, os, tomllib
+          import glob, json, os, re, tomllib
           from datetime import datetime, timezone
           asked = {t.strip() for t in os.environ.get("ASKED", "").split(",") if t.strip()}
+          # Recordings sent back by a person: their towns are run, beside any towns asked for.
+          sent_back = [r.strip() for name in ("AGAIN", "REDO") for r in os.environ.get(name, "").split(",") if r.strip()]
+          bad = [r for r in sent_back if not re.fullmatch(r"[a-z0-9-]+:[A-Za-z0-9_.-]+", r)]
+          if bad:
+              raise SystemExit(f"Give each recording as town-folder:recording-id, not: {', '.join(bad)}")
+          asked |= {r.split(":")[0] for r in sent_back}
           platforms = {}
           for path in glob.glob("towns/*/config/*.toml"):
               settings = tomllib.load(open(path, "rb")).get("recordings")
@@ -119,6 +135,8 @@ jobs:
     timeout-minutes: 330
     permissions:
       contents: write
+      # The town data bucket's short-lived credentials (below).
+      id-token: write
     strategy:
       fail-fast: false
       # With the YouTube jobs below, at most 10 at once in a run, so the daily run (network.yml, 10 at a
@@ -172,6 +190,40 @@ jobs:
           sudo apt-get install -y -q ffmpeg
           pip install -r .publick-engine/requirements.txt -r .publick-engine/requirements-recordings.txt
 
+      # The towns whose config keeps their data in the town data bucket as well as in git sync their recordings
+      # files there (.github/scripts/town-data.sh, and network.yml's towns job, which syncs the rest). Without
+      # TOWN_DATA_ROLE, no town syncs; their failure doesn't stop the job, whose files git keeps.
+      - name: Whether the town data bucket is set
+        id: town-data
+        env:
+          ROLE: ${{ secrets.TOWN_DATA_ROLE }}
+        run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Town data credentials
+        id: town-data-keys
+        if: ${{ steps.town-data.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.TOWN_DATA_ROLE }}
+          role-session-name: town-data-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          aws-region: ${{ secrets.TOWN_DATA_REGION }}
+          role-duration-seconds: 21600
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Keep the town data credentials for the sync
+        if: ${{ steps.town-data-keys.outcome == 'success' }}
+        env:
+          TOWN_DATA_KEY: ${{ steps.town-data-keys.outputs.aws-access-key-id }}
+          TOWN_DATA_SECRET: ${{ steps.town-data-keys.outputs.aws-secret-access-key }}
+          TOWN_DATA_TOKEN: ${{ steps.town-data-keys.outputs.aws-session-token }}
+          TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
+          TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
+        run: .github/scripts/town-data.sh keep
+
       # Each town in turn, with what's left of the job's hours; one town's failure doesn't stop the others.
       # The town's folder, and the network's shared settings, as the daily run gives them (the engine's network.py).
       - name: Find and transcribe recordings
@@ -179,18 +231,43 @@ jobs:
           TOWNS: ${{ matrix.towns }}
           HOURS: ${{ inputs.hours || '4' }}
           FIND_ONLY: ${{ inputs.find_only && '--find-only' || '' }}
+          AGAIN: ${{ inputs.again }}
+          REDO: ${{ inputs.redo }}
           STORAGE_ACCESS_KEY_ID: ${{ secrets.STORAGE_ACCESS_KEY_ID }}
           STORAGE_SECRET_ACCESS_KEY: ${{ secrets.STORAGE_SECRET_ACCESS_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          # The private store: each Gemini request's cost-log line, and the day's request count shared by
+          # every town's job (the engine's docs/storage.md, Cost records).
+          PRIVATE_ENDPOINT: ${{ secrets.PRIVATE_ENDPOINT }}
+          PRIVATE_BUCKET: ${{ secrets.PRIVATE_BUCKET }}
+          PRIVATE_ACCESS_KEY_ID: ${{ secrets.PRIVATE_ACCESS_KEY_ID }}
+          PRIVATE_SECRET_ACCESS_KEY: ${{ secrets.PRIVATE_SECRET_ACCESS_KEY }}
+          TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
+          # The job's timeout and a quarter hour: a lock outlasts any run that could hold it.
+          TOWN_DATA_HOURS: "5.75"
+          TOWN_DATA_UPDATE: ${{ github.ref }}
+        # Recordings sent back by a person (the again and redo inputs) go to their own town's run, each id
+        # once with the flag it was given; a town that has no such recording fails its run.
         run: |
+          if [ -n "$AGAIN$REDO" ] && ! (cd .publick-engine && python -m pipeline.fetch_recordings --help | grep -q -- --again); then
+            echo "::error::The engine in engine-version can't send recordings back (again, redo)."
+            exit 1
+          fi
+          # The job's towns' town data locks, then its checkout brought up to date (it's at the commit the run
+          # started from, which a run before it may have saved after), then their pulls.
+          IFS=, read -ra towns <<< "$TOWNS"
+          .github/scripts/town-data.sh start recordings "${towns[@]}"
           failed=""
           for folder in ${TOWNS//,/ }; do
             left=$(python3 -c "print(max($HOURS - $SECONDS / 3600, 0.05))")
             echo "::group::$folder ($left hours left)"
             export PUBLICK_TOWN_DIR="$GITHUB_WORKSPACE/towns/$folder" PUBLICK_NETWORK_DIR="$GITHUB_WORKSPACE"
             slug=$(basename "$PUBLICK_TOWN_DIR"/config/*.toml .toml)
-            (cd .publick-engine && python -m pipeline.fetch_recordings --town "$slug" --hours "$left" $FIND_ONLY) \
+            sent=()
+            for item in ${AGAIN//,/ }; do [ "${item%%:*}" = "$folder" ] && sent+=(--again "${item#*:}"); done
+            for item in ${REDO//,/ }; do [ "${item%%:*}" = "$folder" ] && sent+=(--redo "${item#*:}"); done
+            (cd .publick-engine && python -m pipeline.fetch_recordings --town "$slug" --hours "$left" $FIND_ONLY "${sent[@]}") \
               || failed="$failed $folder"
             echo "::endgroup::"
           done
@@ -205,6 +282,7 @@ jobs:
         env:
           TOWNS: ${{ matrix.towns }}
           COMMIT_ATTEMPTS: 10
+          TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
         run: |
           files=()
           for folder in ${TOWNS//,/ }; do
@@ -214,6 +292,16 @@ jobs:
           done
           [ ${#files[@]} -gt 0 ] || exit 0
           .publick-engine/.github/scripts/commit-data.sh "Update recordings for ${TOWNS//,/, }" "${files[@]}"
+          # And to the bucket, once committed, for the towns whose sync started.
+          IFS=, read -ra towns <<< "$TOWNS"
+          .github/scripts/town-data.sh push recordings "${towns[@]}"
+
+      # Each town's lock lets go of its town data, whatever happened above (one left runs out at its time).
+      - name: Let the town data locks go
+        if: ${{ always() && steps.town-data-keys.outcome == 'success' }}
+        env:
+          TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
+        run: .github/scripts/town-data.sh stop recordings
 
   # The towns whose job (a town's own, or a YouTube batch's) transcribed something in this run, as their recordings_status.json says (one
   # written before the run started is a job's that failed before writing it), get a Network run that
@@ -280,6 +368,8 @@ jobs:
     timeout-minutes: 330
     permissions:
       contents: write
+      # The town data bucket's short-lived credentials (below).
+      id-token: write
     strategy:
       fail-fast: false
       # See the Whisper jobs above: 6 and 4 in a run leave the daily run its 10.
@@ -325,24 +415,83 @@ jobs:
       - name: Install dependencies
         run: pip install -r .publick-engine/requirements.txt
 
+      # The towns whose config keeps their data in the town data bucket as well as in git sync their recordings
+      # files there (.github/scripts/town-data.sh, and network.yml's towns job, which syncs the rest). Without
+      # TOWN_DATA_ROLE, no town syncs; their failure doesn't stop the job, whose files git keeps.
+      - name: Whether the town data bucket is set
+        id: town-data
+        env:
+          ROLE: ${{ secrets.TOWN_DATA_ROLE }}
+        run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Town data credentials
+        id: town-data-keys
+        if: ${{ steps.town-data.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.TOWN_DATA_ROLE }}
+          role-session-name: town-data-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          aws-region: ${{ secrets.TOWN_DATA_REGION }}
+          role-duration-seconds: 21600
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Keep the town data credentials for the sync
+        if: ${{ steps.town-data-keys.outcome == 'success' }}
+        env:
+          TOWN_DATA_KEY: ${{ steps.town-data-keys.outputs.aws-access-key-id }}
+          TOWN_DATA_SECRET: ${{ steps.town-data-keys.outputs.aws-secret-access-key }}
+          TOWN_DATA_TOKEN: ${{ steps.town-data-keys.outputs.aws-session-token }}
+          TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
+          TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
+        run: .github/scripts/town-data.sh keep
+
       # Each town in turn, with what's left of the job's hours; one town's failure doesn't stop the others.
       - name: Find and transcribe recordings
         env:
           TOWNS: ${{ matrix.towns }}
           HOURS: ${{ inputs.hours || '4' }}
           FIND_ONLY: ${{ inputs.find_only && '--find-only' || '' }}
+          AGAIN: ${{ inputs.again }}
+          REDO: ${{ inputs.redo }}
           STORAGE_ACCESS_KEY_ID: ${{ secrets.STORAGE_ACCESS_KEY_ID }}
           STORAGE_SECRET_ACCESS_KEY: ${{ secrets.STORAGE_SECRET_ACCESS_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          # The private store: each Gemini request's cost-log line, and the day's request count shared by
+          # every town's job (the engine's docs/storage.md, Cost records).
+          PRIVATE_ENDPOINT: ${{ secrets.PRIVATE_ENDPOINT }}
+          PRIVATE_BUCKET: ${{ secrets.PRIVATE_BUCKET }}
+          PRIVATE_ACCESS_KEY_ID: ${{ secrets.PRIVATE_ACCESS_KEY_ID }}
+          PRIVATE_SECRET_ACCESS_KEY: ${{ secrets.PRIVATE_SECRET_ACCESS_KEY }}
+          TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
+          # The job's timeout and a quarter hour: a lock outlasts any run that could hold it.
+          TOWN_DATA_HOURS: "5.75"
+          TOWN_DATA_UPDATE: ${{ github.ref }}
+        # Recordings sent back by a person (the again and redo inputs) go to their own town's run, each id
+        # once with the flag it was given; a town that has no such recording fails its run.
         run: |
+          if [ -n "$AGAIN$REDO" ] && ! (cd .publick-engine && python -m pipeline.fetch_recordings --help | grep -q -- --again); then
+            echo "::error::The engine in engine-version can't send recordings back (again, redo)."
+            exit 1
+          fi
+          # The job's towns' town data locks, then its checkout brought up to date (it's at the commit the run
+          # started from, which a run before it may have saved after), then their pulls.
+          IFS=, read -ra towns <<< "$TOWNS"
+          .github/scripts/town-data.sh start recordings "${towns[@]}"
           failed=""
           for folder in ${TOWNS//,/ }; do
             left=$(python3 -c "print(max($HOURS - $SECONDS / 3600, 0.05))")
             echo "::group::$folder ($left hours left)"
             export PUBLICK_TOWN_DIR="$GITHUB_WORKSPACE/towns/$folder" PUBLICK_NETWORK_DIR="$GITHUB_WORKSPACE"
             slug=$(basename "$PUBLICK_TOWN_DIR"/config/*.toml .toml)
-            (cd .publick-engine && python -m pipeline.fetch_recordings --town "$slug" --hours "$left" $FIND_ONLY) \
+            sent=()
+            for item in ${AGAIN//,/ }; do [ "${item%%:*}" = "$folder" ] && sent+=(--again "${item#*:}"); done
+            for item in ${REDO//,/ }; do [ "${item%%:*}" = "$folder" ] && sent+=(--redo "${item#*:}"); done
+            (cd .publick-engine && python -m pipeline.fetch_recordings --town "$slug" --hours "$left" $FIND_ONLY "${sent[@]}") \
               || failed="$failed $folder"
             echo "::endgroup::"
           done
@@ -357,6 +506,7 @@ jobs:
         env:
           TOWNS: ${{ matrix.towns }}
           COMMIT_ATTEMPTS: 10
+          TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
         run: |
           files=()
           for folder in ${TOWNS//,/ }; do
@@ -366,3 +516,13 @@ jobs:
           done
           [ ${#files[@]} -gt 0 ] || exit 0
           .publick-engine/.github/scripts/commit-data.sh "Update recordings for ${TOWNS//,/, }" "${files[@]}"
+          # And to the bucket, once committed, for the towns whose sync started.
+          IFS=, read -ra towns <<< "$TOWNS"
+          .github/scripts/town-data.sh push recordings "${towns[@]}"
+
+      # Each town's lock lets go of its town data, whatever happened above (one left runs out at its time).
+      - name: Let the town data locks go
+        if: ${{ always() && steps.town-data-keys.outcome == 'success' }}
+        env:
+          TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
+        run: .github/scripts/town-data.sh stop recordings

@@ -7,11 +7,11 @@
     },
     "city calendar": {
       "listed": 50,
-      "updated_at": "2026-12-08T08:36:47-05:00"
+      "updated_at": "2026-12-08T18:52:52-05:00"
     }
   },
   "errors": [
-    "Legistar: https://webapi.legistar.com/v1/concordnh/events?$filter=EventDate%20ge%20datetime'2026-10-09'&$orderby=EventDate,EventId&$top=1000: HTTP 403"
+    "Legistar: https://webapi.legistar.com/v1/concordnh/events: refused by a bot manager or network block (HTTP 403)"
   ],
   "event_pages_checked": 40,
   "failed_calendars": [
@@ -23,6 +23,20 @@
   },
   "listed_in_feed": 50,
   "new_meetings": 0,
+  "refused_calendars": {
+    "Legistar": {
+      "boards": [
+        "City Council",
+        "Planning Board",
+        "Finance Committee",
+        "Fiscal Policy Advisory Committee"
+      ],
+      "hosts": [
+        "webapi.legistar.com"
+      ],
+      "kind": "network_block"
+    }
+  },
   "renamed": 0,
   "requests": 47,
   "seen_once_beside_another": [],

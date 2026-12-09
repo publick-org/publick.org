@@ -254,6 +254,7 @@ jobs:
             /defaults/
             /towns/*/config/
             /towns/*/data/run.json
+            /towns/*/data/published.json
             /scripts/digest_towns.py
             /wrangler.scheduler.toml
 
@@ -675,6 +676,8 @@ jobs:
     timeout-minutes: 300
     permissions:
       contents: write
+      # The town data bucket's short-lived credentials (below).
+      id-token: write
     strategy:
       fail-fast: false
       # Stays well under the organization's limit on jobs running at once.
@@ -725,6 +728,43 @@ jobs:
         timeout-minutes: 5
         run: python -m playwright install-deps chromium
 
+      # The towns whose config keeps their data in the town data bucket as well as in git ([town_data] mode =
+      # "both") sync it there on a fetching run (.github/scripts/town-data.sh): the job's credentials, from
+      # GitHub's OIDC for the bucket's role, last as long as a job may run. Without TOWN_DATA_ROLE, none, and no
+      # town syncs; their failure doesn't stop the towns, whose data git keeps.
+      - name: Whether the town data bucket is set
+        id: town-data
+        if: ${{ needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request' }}
+        env:
+          ROLE: ${{ secrets.TOWN_DATA_ROLE }}
+        run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Town data credentials
+        id: town-data-keys
+        if: ${{ steps.town-data.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.TOWN_DATA_ROLE }}
+          role-session-name: town-data-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          aws-region: ${{ secrets.TOWN_DATA_REGION }}
+          role-duration-seconds: 21600
+          mask-aws-account-id: true
+          # Given to the sync alone, not to the towns' other steps.
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Keep the town data credentials for the sync
+        if: ${{ steps.town-data-keys.outcome == 'success' }}
+        env:
+          TOWN_DATA_KEY: ${{ steps.town-data-keys.outputs.aws-access-key-id }}
+          TOWN_DATA_SECRET: ${{ steps.town-data-keys.outputs.aws-secret-access-key }}
+          TOWN_DATA_TOKEN: ${{ steps.town-data-keys.outputs.aws-session-token }}
+          TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
+          TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
+        run: .github/scripts/town-data.sh keep
+
       # One town at a time, each one's data committed when it's done (on a fetching run outside a pull request).
       - name: Update, build, check, and publish
         env:
@@ -768,6 +808,10 @@ jobs:
           SITES_BUCKET: ${{ github.event_name != 'pull_request' && secrets.SITES_BUCKET || '' }}
           SITES_ACCESS_KEY_ID: ${{ github.event_name != 'pull_request' && secrets.SITES_ACCESS_KEY_ID || '' }}
           SITES_SECRET_ACCESS_KEY: ${{ github.event_name != 'pull_request' && secrets.SITES_SECRET_ACCESS_KEY || '' }}
+          TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
+          # The job's timeout and a quarter hour: a lock outlasts any run that could hold it.
+          TOWN_DATA_HOURS: "5.25"
+          TOWN_DATA_COMPARE: reports/town-data
         # $FETCH, $DEPLOY, $sample, $SOURCES and $force are unquoted on purpose: each is a flag (and its value) or nothing.
         # A town that fails, or whose commit fails, doesn't stop the next; the step fails at the end if either did.
         run: |
@@ -802,16 +846,25 @@ jobs:
           for town in "${towns[@]}"; do
             sample=$SAMPLE
             if [ -n "$FULL_TOWNS" ] && [[ " $FULL_TOWNS " != *" $town "* ]]; then sample=--sample-checks; fi
+            if [ "$COMMIT" = true ]; then .github/scripts/town-data.sh start daily "$town"; fi
             python -m pipeline.network run --towns "$town" $FETCH $SOURCES $force $DEPLOY $sample --reports reports || status=1
             if [ "$COMMIT" = true ]; then
-              .publick-engine/.github/scripts/commit-data.sh "Update data for $town" "towns/$town/data" || status=1
+              if .publick-engine/.github/scripts/commit-data.sh "Update data for $town" "towns/$town/data"; then
+                .github/scripts/town-data.sh push daily "$town"
+              else
+                status=1
+              fi
             fi
             if [ -n "$ready" ]; then
               for earlier in "${done_towns[@]}"; do
                 [ -f "towns/$earlier/data/summary-batch.json" ] || continue
                 python -m pipeline.network run --towns "$earlier" --collect --ready $DEPLOY --sample-checks || status=1
                 if [ "$COMMIT" = true ]; then
-                  .publick-engine/.github/scripts/commit-data.sh "Add summaries for $earlier" "towns/$earlier/data" || status=1
+                  if .publick-engine/.github/scripts/commit-data.sh "Add summaries for $earlier" "towns/$earlier/data"; then
+                    .github/scripts/town-data.sh push daily "$earlier"
+                  else
+                    status=1
+                  fi
                 fi
               done
             fi
@@ -825,7 +878,11 @@ jobs:
               [ -f "towns/$town/data/summary-batch.json" ] || continue
               python -m pipeline.network run --towns "$town" --collect $DEPLOY --sample-checks || status=1
               if [ "$COMMIT" = true ]; then
-                .publick-engine/.github/scripts/commit-data.sh "Add summaries for $town" "towns/$town/data" || status=1
+                if .publick-engine/.github/scripts/commit-data.sh "Add summaries for $town" "towns/$town/data"; then
+                  .github/scripts/town-data.sh push daily "$town"
+                else
+                  status=1
+                fi
               fi
             done
           fi
@@ -879,14 +936,25 @@ jobs:
         env:
           TOWNS: ${{ matrix.towns }}
           COMMIT_ATTEMPTS: 10
+          TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
         run: |
           read -ra towns <<< "$TOWNS"
           paths=()
           for town in "${towns[@]}"; do paths+=("towns/$town/data"); done
           .publick-engine/.github/scripts/commit-data.sh "Update data for $TOWNS" "${paths[@]}"
+          # And to the bucket, once committed, for the towns whose sync started.
+          .github/scripts/town-data.sh push daily "${towns[@]}"
 
-      # A run that published without fetching (a push, a rebuild) updates only the run records, so the status
-      # page and the daily alert know the sites are up.
+      # Each town's lock lets go of its town data, whatever happened above (one left runs out at its time).
+      - name: Let the town data locks go
+        if: ${{ always() && steps.town-data-keys.outcome == 'success' }}
+        env:
+          TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
+        run: .github/scripts/town-data.sh stop daily
+
+      # A run that published without fetching (a push, a rebuild) updates only the run records (an engine from
+      # before published.json rewrote run.json; one since writes published.json beside it), so the status page
+      # and the daily alert know the sites are up.
       - name: Commit run records
         if: ${{ !cancelled() && needs.plan.outputs.fetch != 'true' && needs.plan.outputs.deploy == 'true' && github.event_name != 'pull_request' }}
         env:
@@ -896,7 +964,9 @@ jobs:
           read -ra towns <<< "$TOWNS"
           paths=()
           for town in "${towns[@]}"; do
-            [ -f "towns/$town/data/run.json" ] && paths+=("towns/$town/data/run.json")
+            for f in run.json published.json; do
+              [ -f "towns/$town/data/$f" ] && paths+=("towns/$town/data/$f")
+            done
           done
           [ ${#paths[@]} -eq 0 ] || .publick-engine/.github/scripts/commit-data.sh "Record publishing $TOWNS" "${paths[@]}"
 
@@ -942,6 +1012,9 @@ jobs:
             /scripts/
             /towns/*/config/
             /towns/*/data/run.json
+            /towns/*/data/published.json
+            # The ward or precinct files the homepage counts each town's population from.
+            /towns/*/data/static/
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

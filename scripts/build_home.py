@@ -39,12 +39,17 @@ town, and a new town is in it from its first build. robots.txt names it. The
 status page, which build_status.py adds, is kept out of search results, so out
 of the sitemap.
 
+And publick.org/llms.txt (llmstxt.org), the network in a few lines for a language
+model or an agent: the open data page, the sitemap, and each town's site, or, from
+INDEX_AT towns on, each state's page, as the homepage lists them.
+
     PYTHONPATH=../publick-engine python scripts/build_home.py --out _home    # the pages to publish
 """
 
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import re
 import shutil
@@ -56,6 +61,13 @@ from pathlib import Path
 # Each town's config as the engine reads it, over the network's shared settings (defaults/network.toml,
 # defaults/states/<st>.toml): the engine is on PYTHONPATH, as for building a town.
 from pipeline.config import read_config
+try:
+    # A town's run record with the publish since (published.json), from its folder or the town data bucket.
+    from pipeline.network import run_record
+except ImportError:  # An engine from before run_record(): its run.json alone, which it rewrote on a publish.
+    def run_record(root: Path, name: str) -> dict:
+        path = root / "towns" / name / "data" / "run.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 ROOT = Path(__file__).resolve().parent.parent
 # A state with this many live towns gets its own page.
@@ -77,8 +89,7 @@ def live_towns(root: Path) -> list[dict]:
             continue
         config = read_config(configs[0], root)
         site, town = config["site"], config["town"]
-        record = folder / "data" / "run.json"
-        run = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+        run = run_record(root, folder.name)
         towns.append({"name": site["name"], "domain": site["domain"], "url": f"https://{site['domain']}",
                       "town": town["name"], "state": town["state"], "state_abbr": town["state_abbr"].lower(),
                       "activity": run.get("activity"), "population": population(config, folder),
@@ -264,6 +275,34 @@ def sitemap(states: list[str], today: date, towns: list[dict] = ()) -> str:
             + "\n".join(entries) + "\n</urlset>\n")
 
 
+def llms_txt(towns: list[dict], summary: str) -> str:
+    """publick.org/llms.txt (llmstxt.org): the network in a few lines, for a language model or an agent reading
+    it. Below INDEX_AT towns, each town's site; from INDEX_AT on, as the homepage does, each state's page, which
+    lists its towns. Nothing in it is dated."""
+    text = ["# Publick", "", f"> {summary}", "",
+            ("Each town's site publishes its public meetings, with the agendas and minutes as they were posted. "
+             "Where a site has summaries, they're written by a language model, labeled as such, and link what they "
+             "summarize, which is the record."), "",
+            "## Network", "",
+            f"- [Open data]({SITE}/data/): every town's Data page and its meetings.json",
+            f"- [Sitemap]({SITE}/sitemap.xml): every town's sitemap", ""]
+    if len(towns) >= INDEX_AT:
+        text += ["## States", "", *(f"- [{state}]({SITE}/{abbr}/): {plural(len(ts), 'town', 'towns')}"
+                                    for state, abbr, ts in by_state(towns)), ""]
+    elif towns:
+        text += ["## Towns", "", *(f"- [{t['town']}, {t['state_abbr'].upper()}]({t['url']}/): {t['name']}, with its "
+                                   "meetings as JSON at /data/meetings.json" for t in towns), ""]
+    text += ["## Optional", "", f"- [How Publick reads town websites]({SITE}/bot/)", ""]
+    return "\n".join(text)
+
+
+def description(page: str) -> str:
+    """The homepage's meta description, as text: llms.txt's summary line."""
+    found = re.search(r'<meta\s+name="description"\s+content="([^"]*)"', page)
+    if not found or not found.group(1).strip():
+        raise SystemExit('home/index.html has no <meta name="description" content="...">: llms.txt\'s summary is it.')
+    return " ".join(html.unescape(found.group(1)).split())
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True, help="folder to write the pages to")
@@ -289,6 +328,8 @@ def main() -> int:
     (out / "sitemap-home.xml").write_text(sitemap(list(states), today, live), encoding="utf-8")
     (out / "sitemap.xml").write_text(sitemap_index(live, today), encoding="utf-8")
     (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n", encoding="utf-8")
+    (out / "llms.txt").write_text(llms_txt(live, description((source / "index.html").read_text(encoding="utf-8"))),
+                                  encoding="utf-8")
     print(f"Wrote {out / 'index.html'}")
     return 0
 

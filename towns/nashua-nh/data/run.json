@@ -1,46 +1,47 @@
 {
   "town": "nashua",
   "folder": "nashua-nh",
-  "started_at": "2026-12-08T02:17:50+00:00",
-  "finished_at": "2026-12-08T02:20:52+00:00",
-  "engine": "v1.122.0",
+  "run": "20261208T234334.400503Z-040cc665",
+  "started_at": "2026-12-08T23:43:34+00:00",
+  "finished_at": "2026-12-08T23:47:07+00:00",
+  "engine": "v1.125.0",
   "fetched": true,
   "steps": [
     {
       "name": "Fetch new data",
       "ok": true,
       "error": null,
-      "seconds": 96.4
+      "seconds": 112.5
     },
     {
       "name": "Build site",
       "ok": true,
       "error": null,
-      "seconds": 29.8
+      "seconds": 16.1
     },
     {
       "name": "Check site",
       "ok": true,
       "error": null,
-      "seconds": 75.3
+      "seconds": 39.3
     },
     {
       "name": "Publish site",
       "ok": true,
       "error": null,
-      "seconds": 2.7
+      "seconds": 3.0
     },
     {
       "name": "Check live site",
       "ok": true,
       "error": null,
-      "seconds": 0.7
+      "seconds": 0.6
     }
   ],
   "update": {
     "town": "nashua",
     "sources": "all",
-    "started_at": "2026-12-08T02:17:51+00:00",
+    "started_at": "2026-12-08T23:43:34+00:00",
     "ok": true,
     "steps": [
       {
@@ -48,7 +49,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 58.3,
+        "seconds": 61.0,
         "cadence": "continuous"
       },
       {
@@ -56,7 +57,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 13.1,
+        "seconds": 13.0,
         "cadence": "continuous"
       },
       {
@@ -66,6 +67,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [drive_meetings] in the config"
       },
       {
@@ -75,6 +77,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [finalsite_meetings] in the config"
       },
       {
@@ -82,9 +85,18 @@
         "ok": false,
         "required": false,
         "error": "answered with a browser check: https://www.nashua.edu/our-district/board-of-education/boe-meeting-agendas-and-minutes; exited with status 1",
-        "seconds": 0.6,
+        "seconds": 0.5,
         "browser_check": [
           "https://www.nashua.edu/our-district/board-of-education/boe-meeting-agendas-and-minutes"
+        ],
+        "error_kind": "browser_check",
+        "error_status": 403,
+        "fetch_errors": [
+          {
+            "kind": "browser_check",
+            "status": 403,
+            "url": "https://www.nashua.edu/our-district/board-of-education/boe-meeting-agendas-and-minutes"
+          }
         ],
         "cadence": "continuous"
       },
@@ -95,6 +107,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [diligent_meetings] in the config"
       },
       {
@@ -104,6 +117,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [boardbook_meetings] in the config"
       },
       {
@@ -113,6 +127,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [opengov_meetings] in the config"
       },
       {
@@ -122,6 +137,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [meetingdocs_meetings] in the config"
       },
       {
@@ -131,6 +147,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [proudcity_meetings] in the config"
       },
       {
@@ -140,6 +157,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [wordpress_meetings] in the config"
       },
       {
@@ -149,6 +167,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [laserfiche_meetings] in the config"
       },
       {
@@ -158,6 +177,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [sharpschool_meetings] in the config"
       },
       {
@@ -165,7 +185,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 20.4,
+        "seconds": 30.3,
         "cadence": "continuous"
       },
       {
@@ -173,7 +193,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 1.5,
+        "seconds": 1.9,
         "cadence": "continuous"
       },
       {
@@ -183,7 +203,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "yearly",
-        "skipped": "checked 25 days ago; checked every 30 days"
+        "skipped": "checked 26 days ago; checked every 30 days"
       },
       {
         "name": "Fetch unemployment",
@@ -192,23 +212,25 @@
         "error": null,
         "seconds": 0,
         "cadence": "monthly",
-        "skipped": "checked 5 days ago; checked every 7 days"
+        "skipped": "checked 6 days ago; checked every 7 days"
       },
       {
         "name": "Fetch school figures",
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.4,
-        "cadence": "yearly"
+        "seconds": 0,
+        "cadence": "yearly",
+        "skipped": "checked 0 days ago; checked every 7 days"
       },
       {
         "name": "Fetch budget figures",
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.4,
-        "cadence": "yearly"
+        "seconds": 0,
+        "cadence": "yearly",
+        "skipped": "checked 0 days ago; checked every 7 days"
       },
       {
         "name": "Fetch housing figures",
@@ -217,14 +239,14 @@
         "error": null,
         "seconds": 0,
         "cadence": "monthly",
-        "skipped": "checked 2 days ago; checked every 7 days"
+        "skipped": "checked 3 days ago; checked every 7 days"
       },
       {
         "name": "Fetch place",
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.4,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -242,14 +264,30 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [permits] in the config"
       },
       {
         "name": "Check officials",
-        "ok": true,
+        "ok": false,
         "required": false,
-        "error": null,
-        "seconds": 0.4,
+        "error": "answered with a browser check: https://www.nashua.edu/our-district/board-of-education",
+        "seconds": 4.4,
+        "browser_check": [
+          "https://www.nashua.edu/our-district/board-of-education"
+        ],
+        "answered": [
+          "www.nashuanh.gov"
+        ],
+        "error_kind": "browser_check",
+        "error_status": 403,
+        "fetch_errors": [
+          {
+            "kind": "browser_check",
+            "status": 403,
+            "url": "https://www.nashua.edu/our-district/board-of-education"
+          }
+        ],
         "cadence": "continuous"
       },
       {
@@ -267,6 +305,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [seeclickfix] in the config"
       },
       {
@@ -276,6 +315,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [socrata_311] in the config"
       },
       {
@@ -285,6 +325,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "continuous",
+        "unconfigured": true,
         "skipped": "no [seeclickfix] or [socrata_311] in the config"
       }
     ]
@@ -294,7 +335,7 @@
     {
       "label": "Meetings (CivicClerk)",
       "file": "meetings/status.json",
-      "updated_at": "2026-12-07T21:17:51-05:00",
+      "updated_at": "2026-12-08T18:43:35-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -390,58 +431,78 @@
   "deployed": true,
   "corrections": [],
   "ok": true,
+  "seconds": 213.0,
   "last_good_at": "2026-12-02T09:57:39+00:00",
-  "full_fetch_at": "2026-12-08T02:20:52+00:00",
-  "data_bytes": 8974415,
-  "data_bytes_added": 15329,
+  "full_fetch_at": "2026-12-08T23:47:07+00:00",
+  "data_bytes": 9044625,
+  "data_bytes_added": 26317,
   "activity": {
     "boards": 73,
     "meetings_by_date": {
       "2026-12-08": 5,
       "2026-12-09": 4,
       "2026-12-10": 2,
-      "2026-12-11": 1,
+      "2026-12-11": 2,
       "2026-12-15": 2,
-      "2026-12-16": 1,
+      "2026-12-16": 2,
       "2026-12-17": 3,
       "2026-12-18": 2,
       "2026-12-21": 1
     }
   },
   "fact_checks": {
-    "summaries": 339,
-    "ok": 305,
-    "failed": 21,
-    "weak": 13,
+    "summaries": 345,
+    "ok": 308,
+    "failed": 22,
+    "weak": 15,
     "unchecked": 0,
     "not_yet": 0,
-    "held_back": 21,
-    "entries_not_shown": 28,
+    "held_back": 22,
+    "entries_not_shown": 29,
     "vote_counts_left_out": 122
   },
   "recordings": {
-    "since": "2026-11-30",
-    "until": "2026-12-06",
+    "since": "2026-12-01",
+    "until": "2026-12-07",
     "held": 1,
     "next_day": 0,
     "steps": {
       "summarized": 0,
-      "minutes": 0,
+      "minutes": 1,
       "transcribed": 0,
       "waiting": 0,
       "failed": 0,
       "unmatched": 0,
-      "not_found": 1,
+      "not_found": 0,
       "no_source": 0,
       "no_recordings": 0
     },
-    "misses": [
-      {
-        "date": "2026-12-03",
-        "board": "Planning Board",
-        "step": "not_found"
-      }
-    ]
+    "misses": []
+  },
+  "recording_share": {
+    "since": "2026-11-10",
+    "until": "2026-12-07",
+    "governing_body": "Board of Aldermen",
+    "all": {
+      "held": 49,
+      "found": 13
+    },
+    "governing": {
+      "held": 4,
+      "found": 3
+    },
+    "main": {
+      "held": 8,
+      "found": 4
+    }
+  },
+  "governing_body": {
+    "governing_body": "Board of Aldermen",
+    "configured": true,
+    "since": "2026-09-09",
+    "boards": 57,
+    "matched": true,
+    "closest": []
   },
   "documents": {
     "since": "2026-09-09",
@@ -473,11 +534,11 @@
     "backlog": {}
   },
   "agendas": {
-    "since": "2026-10-08",
-    "until": "2026-12-06",
-    "held": 101,
-    "with_agenda": 92,
-    "share": 0.911,
+    "since": "2026-10-09",
+    "until": "2026-12-07",
+    "held": 106,
+    "with_agenda": 95,
+    "share": 0.896,
     "boards_without_agendas": [
       {
         "board": "Business and Industrial Development Authority",
@@ -493,22 +554,22 @@
     "problems": []
   },
   "gemini": {
-    "at": "2026-12-07T12:24:09-05:00",
+    "at": "2026-12-08T14:37:39-05:00",
     "refused": 0,
     "transcribed": 0,
     "last_transcribed_at": "2026-11-19T04:24:09-05:00"
   },
   "officials": {
-    "checked_at": "2026-12-07T04:18:06-05:00",
+    "checked_at": "2026-12-08T18:45:22-05:00",
     "leads": []
   },
   "filed_by_title": null,
   "agenda_actions": {
-    "agendas": 20,
+    "agendas": 21,
     "given": 41,
     "taken_away": 10,
     "grouped": 4,
-    "counted": 15,
+    "counted": 16,
     "one_action": 0,
     "shown": {
       "vote": 12,
@@ -532,6 +593,11 @@
     "baseline": null
   },
   "count_errors": null,
-  "published_at": "2026-12-08T12:31:47+00:00",
-  "published_engine": "v1.123.1"
+  "platforms": {},
+  "problems_since": {
+    "reader:page_meetings|browser_check": "2026-12-02T09:57:39+00:00"
+  },
+  "published_at": "2026-12-09T04:58:21+00:00",
+  "published_seconds": 59.0,
+  "published_engine": "v1.125.0"
 }
