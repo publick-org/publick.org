@@ -4,7 +4,7 @@ First checks that the image repository's `current` image is the engine engine-ve
 ENGINE_VERSION): if it isn't (the image workflow hasn't built it yet), nothing is submitted, and the towns wait for the
 next run. Then submits a job a town to the queue (RECORDINGS_QUEUE, with RECORDINGS_JOB_DEFINITION), each running
 workers/recordings-town.sh at the commit the workflow's run started from, tagged with its town, and stopped by Batch
-an hour after its --hours, as its town data lock runs out. A town whose job from an earlier run is still waiting or
+an hour after its --hours (the worker stops its run half an hour before that, and its lock lasts half an hour after). A town whose job from an earlier run is still waiting or
 running is left to it, as recordings.yml's GitHub jobs wait for one another. Waits for the jobs to end, then reads
 each town's recordings_status.json from the town data bucket, as its job pushed it, and writes the towns whose job
 transcribed something, comma-separated, to the step's `transcribed` output. A job that failed, or that didn't end in
@@ -141,9 +141,13 @@ def bucket_status(network: Path):
     from pipeline import town_data
     from pipeline.config import read_config
 
+    client = None
+
     def read(town: str) -> dict | None:
+        nonlocal client
         config = read_config(next((network / "towns" / town / "config").glob("*.toml")), network)
-        store = town_data.Store(config)
+        store = town_data.Store(config, client=client)
+        client = store.client
         body = store.get(store.key("data", *town_data.RECORDINGS_FILES[1].split("/")))
         return json.loads(body) if body else None
     return read

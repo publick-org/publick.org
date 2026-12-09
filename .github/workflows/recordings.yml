@@ -117,8 +117,11 @@ jobs:
               config = tomllib.load(open(path, "rb"))
               town = path.split("/")[1]
               # Run on AWS Batch, by the aws job below, as the town's own config says.
-              where = (config.get("runs") or {}).get("recordings", "github")
-              if where not in ("github", "aws"):
+              runs = config.get("runs") or {}
+              where = runs.get("recordings", "github") if isinstance(runs, dict) else runs
+              if not isinstance(runs, dict):
+                  wrong.append(f'{town}: runs is a table, [runs] with recordings = "github" or "aws", not {runs!r}')
+              elif where not in ("github", "aws"):
                   wrong.append(f'{town}: [runs] recordings is "github" or "aws", not {where!r}')
               elif where == "aws" and (config.get("town_data") or {}).get("mode") != "store":
                   wrong.append(f'{town}: [runs] recordings = "aws" needs [town_data] mode = "store"')
@@ -676,6 +679,7 @@ jobs:
           for item in ${AGAIN//,/ }; do sent+=(--again "$item"); done
           for item in ${REDO//,/ }; do sent+=(--redo "$item"); done
           # The jobs' hours, and an hour for an instance to start, the image's pull, and a second try of a job whose instance was taken back.
-          wait=$(python3 -c "print(min($HOURS + 1, 5.5))")
+          # At most 5.25, so the towns' statuses are read and written out inside the job's timeout.
+          wait=$(python3 -c "print(min($HOURS + 1, 5.25))")
           python "$GITHUB_WORKSPACE/workers/recordings_aws.py" --towns "$towns" --commit "$COMMIT" --hours "$HOURS" \
             --wait-hours "$wait" $FIND_ONLY "${sent[@]}"

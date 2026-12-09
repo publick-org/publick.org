@@ -22,8 +22,10 @@ on:
 permissions:
   contents: read
 
+# One run at a time per release asked for, and the runs for engine-version (on a push, or by hand with no version)
+# share one group, so a build of another release can't take the place of a run waiting to move `current`.
 concurrency:
-  group: engine-image
+  group: engine-image-${{ inputs.version || 'pinned' }}
   cancel-in-progress: false
 
 jobs:
@@ -85,10 +87,14 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
           name="${REPOSITORY#*/}"
-          if aws ecr describe-images --repository-name "$name" --image-ids imageTag="$VERSION" > /dev/null 2>&1; then
+          if out=$(aws ecr describe-images --repository-name "$name" --image-ids imageTag="$VERSION" 2>&1); then
             echo "built=true" >> "$GITHUB_OUTPUT"
-          else
+          elif grep -q ImageNotFoundException <<< "$out"; then
             echo "built=false" >> "$GITHUB_OUTPUT"
+          else
+            # Any other answer (throttled, refused) isn't "not built": building again would fail at the push.
+            echo "$out"
+            exit 1
           fi
 
       - if: steps.gate.outputs.ready == 'true' && steps.found.outputs.built == 'false'

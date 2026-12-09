@@ -9,8 +9,10 @@
 # isn't the engine engine-version pins, or the town isn't set as above; then, as the recordings writer of the
 # town's data (the engine's pipeline/town_data.py): takes the town's lock, pulls its data from the bucket, runs
 # pipeline.fetch_recordings, pushes recordings.json and recordings_status.json, and lets the lock go. What a run
-# finished is pushed even when it failed partway, or was stopped (SIGTERM: Batch's timeout, or its instance taken
-# back), as recordings.yml commits it: pipeline.fetch_recordings saves recordings.json after each recording.
+# finished is pushed even when it failed partway, or was stopped, as recordings.yml commits it:
+# pipeline.fetch_recordings saves recordings.json after each recording. The script stops the run itself at HOURS
+# and a half, half an hour before Batch's timeout, so its push is inside the lock; a SIGTERM (Batch's timeout, or
+# a Spot instance's two-minute notice, with the ECS agent's draining on) stops it the same way.
 #
 # A town keeps its data in the bucket before it's set to "aws" (its daily run made the recordings writer's manifest
 # while the town was in "both"): a pull with no manifest fails rather than start the town's recordings from empty.
@@ -68,8 +70,18 @@ data="$PUBLICK_TOWN_DIR/data"
 town_data() {
   python -m pipeline.town_data "$1" --data "$data" --writer recordings --run "$AWS_BATCH_JOB_ID" "${@:2}"
 }
-# As long as the job may run, and a quarter hour: a lock left by a job that was killed runs out by itself.
-town_data lock --hours "$(python3 -c "print($HOURS + 1.25)")"
+# As long as the job may run (Batch's timeout is HOURS and one), and half an hour: a lock left by a job that was
+# killed runs out by itself, and a push after Batch's SIGTERM still holds it for the 15 minutes a push needs.
+if ! out=$(town_data lock --hours "$(python3 -c "print($HOURS + 1.5)")" 2>&1); then
+  echo "$out"
+  # Another run of this town's recordings (one started by hand beside the schedule) has it: that run does the work.
+  if grep -q "lock is held by run" <<<"$out"; then
+    echo "Another run holds $TOWN's recordings; not run."
+    exit 0
+  fi
+  exit 1
+fi
+echo "$out"
 trap 'town_data unlock || echo "The town data lock was not let go; it runs out at its time."' EXIT
 town_data pull
 
@@ -80,20 +92,25 @@ for id in ${REDO//,/ }; do sent+=(--redo "$id"); done
 find_only=()
 [ "${FIND_ONLY:-}" = true ] && find_only=(--find-only)
 
-# In the background, so a SIGTERM reaches this script at once (bash runs a trap only between commands): it stops
+# In the background, so a signal reaches this script at once (bash runs a trap only between commands): it stops
 # the run, which keeps what it finished, and pushes that, within the time Batch gives before it kills the job.
 python -m pipeline.fetch_recordings --town "$TOWN_SLUG" --hours "$HOURS" "${find_only[@]}" "${sent[@]}" &
 run=$!
 stopped() {
-  echo "Stopped: saving what the run finished."
+  echo "$1: saving what the run finished."
   kill -TERM "$run" 2>/dev/null || true
   wait "$run" || true
   town_data push || true
-  exit 143
+  exit "$2"
 }
-trap stopped TERM
+trap 'stopped Stopped 143' TERM
+trap 'stopped "Out of time" 124' USR1
+# The run's own deadline: fetch_recordings plans its work to fit HOURS; this stops one that runs over.
+(sleep "$(python3 -c "print(int(($HOURS + 0.5) * 3600))")" && kill -USR1 $$) &
+timer=$!
 status=0
 wait "$run" || status=$?
-trap - TERM
+trap - TERM USR1
+kill "$timer" 2>/dev/null || true
 town_data push
 exit "$status"
