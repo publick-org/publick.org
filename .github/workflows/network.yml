@@ -1607,10 +1607,12 @@ jobs:
 
       # Every site's live build in the second sites bucket against the first (the engine's deploy compare: the
       # start of each site's current.json in each), with the sites write role, on main with SITES_MIRROR_ROLE and
-      # SITES_MIRROR_BUCKET set. A site that differs, is missing from either, or can't be read is a warning, named
+      # SITES_MIRROR_BUCKET set, even when the prune failed. A site that differs, is missing from either, or can't be read is a warning, named
       # in the job's summary; the run doesn't fail for it.
+      # Even when the prune failed.
       - name: Whether the second sites bucket is set
         id: sites-mirror-set
+        if: ${{ !cancelled() }}
         env:
           MAIN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
           ROLE: ${{ secrets.SITES_MIRROR_ROLE }}
@@ -1619,7 +1621,7 @@ jobs:
 
       - name: Second sites bucket credentials
         id: sites-mirror
-        if: ${{ steps.sites-mirror-set.outputs.set == 'true' }}
+        if: ${{ !cancelled() && steps.sites-mirror-set.outputs.set == 'true' }}
         continue-on-error: true
         timeout-minutes: 5
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -1632,7 +1634,7 @@ jobs:
           output-env-credentials: false
 
       - name: Compare the second sites bucket with the first
-        if: ${{ steps.sites-mirror.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.sites-mirror.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 20
         env:
@@ -1646,21 +1648,27 @@ jobs:
           SITES_MIRROR_SECRET_ACCESS_KEY: ${{ steps.sites-mirror.outputs.aws-secret-access-key }}
           SITES_MIRROR_SESSION_TOKEN: ${{ steps.sites-mirror.outputs.aws-session-token }}
         run: |
-          if ! python -m pipeline.deploy --help | grep -q compare; then
+          if ! python -m pipeline.deploy --help | grep -q -- --ignore; then
             echo "::notice::This engine can't compare the two sites buckets."
             exit 0
           fi
           status=0
-          # Its warnings, after its result, stay in the log as well.
-          python -m pipeline.deploy compare | tee "$RUNNER_TEMP/compare.out" || status=$?
+          # Previews are published to the first bucket alone (preview.yml). Its warnings, after its result, stay in
+          # the log as well; its own status, not tee's, is the step's.
+          python -m pipeline.deploy compare --ignore 'preview-*' | tee "$RUNNER_TEMP/compare.out" || true
+          status=${PIPESTATUS[0]}
           python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
           import json, os
-          r = json.JSONDecoder().raw_decode(open(os.path.join(os.environ["RUNNER_TEMP"], "compare.out")).read())[0]
+          try:
+              r = json.JSONDecoder().raw_decode(open(os.path.join(os.environ["RUNNER_TEMP"], "compare.out")).read())[0]
+          except ValueError:
+              print("### Second sites bucket: not compared (see the step's log)")
+              raise SystemExit(0)
           print(f"### Second sites bucket: {r['same']} of {r['sites']} sites the same")
           for name, what in (("differ", "Another build"), ("missing", "Missing"), ("extra", "Only in the second")):
               if r[name]:
-                  print(f"- {what}: {', '.join(r[name])}")
-          for domain, error in r["failed"].items():
+                  print(f"- {what} ({len(r[name])}): {', '.join(r[name][:50])}{' and more' if len(r[name]) > 50 else ''}")
+          for domain, error in list(r["failed"].items())[:50]:
               print(f"- Couldn't compare {domain}: {error}")
           EOF
-          exit $status
+          exit "$status"
