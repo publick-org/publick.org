@@ -191,6 +191,7 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       towns: ${{ steps.plan.outputs.towns }}
+      aws: ${{ steps.plan.outputs.aws }}
       fetch: ${{ steps.plan.outputs.fetch }}
       sources: ${{ steps.plan.outputs.sources }}
       deploy: ${{ steps.plan.outputs.deploy }}
@@ -258,6 +259,7 @@ jobs:
           sparse-checkout: |
             /engine-version
             /defaults/
+            /workers/
             /towns/*/config/
             /towns/*/data/run.json
             /towns/*/data/published.json
@@ -423,8 +425,19 @@ jobs:
                 | .name = $kept[0] + (if ($kept | length) > 1 then " +\(($kept | length) - 1)" else "" end))' <<< "$matrix")
             fi
           fi
+          # The towns whose own config says `[runs] daily = "aws"` (with their data in the town data bucket alone)
+          # aren't the towns job's: the aws job puts them on AWS Batch's daily queue (workers/daily_aws.py). A pull
+          # request's run checks them here as every town, and a town's first fetches are the towns job's.
+          aws="[]"
+          if [ "$EVENT" != pull_request ] && [ "$FIRST_FETCHES" != true ]; then
+            split=$(python3 workers/daily_aws.py split <<< "$matrix")
+            matrix=$(jq -c .matrix <<< "$split")
+            aws=$(jq -c .aws <<< "$split")
+            [ "$aws" = "[]" ] || echo "On AWS: $(jq -r 'join(", ")' <<< "$aws")"
+          fi
           echo "$matrix"
-          any=$([ "$(jq '.include | length' <<< "$matrix")" = 0 ] && echo false || echo true)
+          on_github=$([ "$(jq '.include | length' <<< "$matrix")" = 0 ] && echo false || echo true)
+          any=$([ "$on_github" = true ] || [ "$aws" != "[]" ] && echo true || echo false)
           # A run that fetches records each town's result (data/run.json), and one that publishes without fetching
           # records that it did; the homepage's status page shows them.
           [ "$fetch" = true ] && [ "$any" = true ] && home=true
@@ -441,7 +454,8 @@ jobs:
           [ "$daily" = true ] && [ "$any" = true ] && prune=true
           {
             echo "matrix=$matrix"
-            echo "towns=$any"
+            echo "towns=$on_github"
+            echo "aws=$aws"
             echo "fetch=$fetch"
             echo "sources=$sources"
             echo "deploy=$deploy"
@@ -581,7 +595,7 @@ jobs:
   # short number such as the budget could be part of a share's digits.
   budget:
     needs: plan
-    if: needs.plan.outputs.fetch == 'true' && needs.plan.outputs.towns == 'true'
+    if: needs.plan.outputs.fetch == 'true' && (needs.plan.outputs.towns == 'true' || needs.plan.outputs.aws != '[]')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -617,6 +631,7 @@ jobs:
       - id: budget
         env:
           MATRIX: ${{ needs.plan.outputs.matrix }}
+          AWS: ${{ needs.plan.outputs.aws }}
           FIRST_FETCHING: ${{ needs.plan.outputs.first_fetching }}
           # A manual run's catch-up for older documents (a new town's first months), as a percent of the month's
           # budget, never above its share of what's left of the month.
@@ -637,7 +652,7 @@ jobs:
           # At the engine's version (its requirements.txt), since it runs with the private store's keys.
           pip install --quiet boto3==1.43.106
           # With the towns of other runs' first fetches, which summarize from what's left at the same time.
-          towns=$(( $(jq '[.include[].towns | split(" ")[]] | length' <<< "$MATRIX") + ${FIRST_FETCHING:-0} ))
+          towns=$(( $(jq '[.include[].towns | split(" ")[]] | length' <<< "$MATRIX") + $(jq 'length' <<< "${AWS:-[]}") + ${FIRST_FETCHING:-0} ))
           # The shares on stdout; the budget's use, as a fraction, on stderr, for this log.
           budget=$(python -m pipeline.network budget --towns-in-run "$towns")
           allowance=$(jq -r .allowance_share <<< "$budget")
@@ -658,7 +673,7 @@ jobs:
   # run with what was saved.
   states:
     needs: plan
-    if: needs.plan.outputs.towns == 'true' && needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request'
+    if: (needs.plan.outputs.towns == 'true' || needs.plan.outputs.aws != '[]') && needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1142,8 +1157,85 @@ jobs:
   # page shows this run's results; a town's failure doesn't stop it. After a
   # run that fetches, it also opens, updates, or closes the issue listing the
   # towns that need attention.
+  # The towns set to `[runs] daily = "aws"`: an item a town on AWS Batch's daily queue, whose feeder submits a job
+  # for each (workers/daily_aws.py dispatch; publick-internal's infra/production/daily.tf). Each job runs
+  # workers/daily-town.sh at this job's commit, with the plan's options, as the towns job runs a town. Waits for the
+  # jobs, so the home job reads their run records, as it reads the towns job's. Without DAILY_ROLE it does nothing,
+  # and fails: a town set to "aws" isn't run.
+  aws:
+    needs: [plan, states, budget]
+    if: ${{ !cancelled() && needs.plan.outputs.aws != '[]' && needs.plan.outputs.aws != '' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.ref }}
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /engine-version
+            /workers/
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - run: pip install boto3==1.43.106
+
+      - name: Whether the daily queue is set
+        env:
+          ROLE: ${{ secrets.DAILY_ROLE }}
+        run: |
+          if [ -z "$ROLE" ]; then
+            echo "::error::Towns are set to [runs] daily = \"aws\", but the DAILY_ROLE secret isn't: they weren't run."
+            exit 1
+          fi
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.DAILY_ROLE }}
+          role-session-name: daily-${{ github.run_id }}
+          aws-region: ${{ secrets.RECORDINGS_REGION }}
+          role-duration-seconds: 21600
+          mask-aws-account-id: true
+
+      - name: Send the towns to the daily queue, and wait for their runs
+        env:
+          TOWNS: ${{ needs.plan.outputs.aws }}
+          RUN: ${{ format('{0}-{1}', github.run_id, github.run_attempt) }}
+          FETCH: ${{ needs.plan.outputs.fetch }}
+          DEPLOY: ${{ needs.plan.outputs.deploy }}
+          SAMPLE: ${{ needs.plan.outputs.sample }}
+          SOURCES: ${{ needs.plan.outputs.sources }}
+          FULL_TOWNS: ${{ needs.plan.outputs.full_towns }}
+          FORCE: ${{ needs.plan.outputs.fetch == 'true' && github.event_name == 'workflow_dispatch' && inputs.force && 'true' || '' }}
+          ALLOWANCE_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.allowance_share || 'a') || '' }}
+          BACKLOG_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.backlog_share || 'a') || '' }}
+          DAILY_QUEUE_URL: ${{ secrets.DAILY_QUEUE_URL }}
+          DAILY_JOB_QUEUE: daily
+          ENGINE_IMAGE_REPOSITORY: ${{ secrets.ENGINE_IMAGE_REPOSITORY }}
+        run: |
+          ENGINE_VERSION=$(tr -d '[:space:]' < engine-version)
+          export ENGINE_VERSION
+          towns=$(jq -r 'join(",")' <<< "$TOWNS")
+          args=(--towns "$towns" --commit "$(git rev-parse HEAD)" --run "$RUN" --full-towns "$FULL_TOWNS")
+          [ "$FETCH" = true ] && args+=(--fetch --batch)
+          [ "$DEPLOY" = true ] && args+=(--deploy)
+          [ "$SAMPLE" = true ] && args+=(--sample)
+          [ -n "$FORCE" ] && args+=(--force)
+          [ "$FETCH" = true ] && [ "$SOURCES" != all ] && args+=(--sources "$SOURCES")
+          if [ -n "$ALLOWANCE_SHARE" ]; then
+            args+=(--allowance-share "$(tr 'a-j' '0-9' <<< "$ALLOWANCE_SHARE")" --backlog-share "$(tr 'a-j' '0-9' <<< "$BACKLOG_SHARE")")
+          fi
+          python workers/daily_aws.py dispatch "${args[@]}" --wait-hours 5.5
+
   home:
-    needs: [plan, towns]
+    needs: [plan, towns, aws]
     if: ${{ !cancelled() && needs.plan.outputs.home == 'true' }}
     runs-on: ubuntu-latest
     permissions:
@@ -1385,7 +1477,7 @@ jobs:
 
   # Once a day: delete builds beyond the newest ten for each site, and files no kept build uses.
   prune:
-    needs: [plan, towns]
+    needs: [plan, towns, aws]
     if: ${{ !cancelled() && needs.plan.outputs.prune == 'true' }}
     runs-on: ubuntu-latest
     steps:

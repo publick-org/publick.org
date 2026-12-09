@@ -1,9 +1,10 @@
-# The engine's container image (its Dockerfile), for the towns whose recordings run on AWS Batch
-# (recordings.yml's aws job): built from the release engine-version pins whenever it moves, pushed to the image
-# repository (ENGINE_IMAGE_REPOSITORY) under the release's tag, and tagged `current`, which the jobs run. A job refuses
-# an image of another release than engine-version's (workers/recordings-town.sh), so a town waits for its next run
-# rather than run the wrong engine while this builds. A release's image is built once: when its tag is already
-# there, only `current` moves. Run it by hand (Actions -> Engine image -> Run workflow) to build a release again for
+# The engine's container images (its Dockerfile), in its two flavors, for the towns whose recordings or daily runs are
+# on AWS Batch: `recordings` (recordings.yml's aws job) and `daily` (network.yml's aws job). Built from the release
+# engine-version pins whenever it moves, pushed to the image repository (ENGINE_IMAGE_REPOSITORY) under the release's
+# tag (v1.2.3, and v1.2.3-daily), and tagged `current` (`current-daily`), which the jobs run. A job refuses an image
+# of another release than engine-version's (workers/recordings-town.sh, workers/daily-town.sh), so a town waits for
+# its next run rather than run the wrong engine while this builds. A release's image is built once: when its tag is
+# already there, only `current` moves. A release whose Dockerfile has no daily flavor gets none. Run it by hand (Actions -> Engine image -> Run workflow) to build a release again for
 # `current`, or another release without moving `current`. Without ENGINE_IMAGE_ROLE it does nothing.
 name: Engine image
 
@@ -35,6 +36,15 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: recordings
+            suffix: ""
+          - flavor: daily
+            suffix: -daily
+    name: ${{ matrix.flavor }}
     steps:
       - name: Whether the image repository is set
         id: gate
@@ -61,6 +71,7 @@ jobs:
         id: release
         env:
           ASKED: ${{ inputs.version }}
+          SUFFIX: ${{ matrix.suffix }}
         run: |
           pinned=$(tr -d '[:space:]' < engine-version)
           version="${ASKED:-$pinned}"
@@ -69,6 +80,7 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$version$SUFFIX" >> "$GITHUB_OUTPUT"
           echo "current=$([ "$version" = "$pinned" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - if: steps.gate.outputs.ready == 'true'
@@ -84,10 +96,10 @@ jobs:
         id: found
         env:
           REPOSITORY: ${{ secrets.ENGINE_IMAGE_REPOSITORY }}
-          VERSION: ${{ steps.release.outputs.version }}
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
           name="${REPOSITORY#*/}"
-          if out=$(aws ecr describe-images --repository-name "$name" --image-ids imageTag="$VERSION" 2>&1); then
+          if out=$(aws ecr describe-images --repository-name "$name" --image-ids imageTag="$TAG" 2>&1); then
             echo "built=true" >> "$GITHUB_OUTPUT"
           elif grep -q ImageNotFoundException <<< "$out"; then
             echo "built=false" >> "$GITHUB_OUTPUT"
@@ -105,33 +117,55 @@ jobs:
           ref: ${{ steps.release.outputs.version }}
           path: .publick-engine
 
-      - name: Build and push
+      - name: Whether the release has the flavor
         if: steps.gate.outputs.ready == 'true' && steps.found.outputs.built == 'false'
+        id: flavor
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          if [ "$FLAVOR" = recordings ] || grep -q "AS ${FLAVOR}-dependencies" .publick-engine/Dockerfile; then
+            echo "has=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::This release's Dockerfile has no $FLAVOR flavor: no $FLAVOR image is built."
+            echo "has=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and push
+        if: steps.gate.outputs.ready == 'true' && steps.found.outputs.built == 'false' && steps.flavor.outputs.has == 'true'
         env:
           REPOSITORY: ${{ secrets.ENGINE_IMAGE_REPOSITORY }}
           VERSION: ${{ steps.release.outputs.version }}
+          TAG: ${{ steps.release.outputs.tag }}
+          FLAVOR: ${{ matrix.flavor }}
         run: |
           aws ecr get-login-password | docker login --username AWS --password-stdin "${REPOSITORY%%/*}"
-          docker build --build-arg ENGINE_VERSION="$VERSION" -t "$REPOSITORY:$VERSION" .publick-engine
-          # What the image is: the engine's version, and Whisper running offline.
-          docker run --rm --network none "$REPOSITORY:$VERSION" bash -c \
-            'test "$PUBLICK_ENGINE_VERSION" = "'"$VERSION"'" && python -c "from pipeline import transcribe; transcribe.load_model()"'
-          docker push "$REPOSITORY:$VERSION"
+          docker build --build-arg ENGINE_VERSION="$VERSION" --build-arg FLAVOR="$FLAVOR" -t "$REPOSITORY:$TAG" .publick-engine
+          # What the image is: the engine's version and flavor; for recordings, Whisper running offline; for the
+          # daily runs, the browser that draws share cards and checks pages.
+          if [ "$FLAVOR" = recordings ]; then
+            check='python -c "from pipeline import transcribe; transcribe.load_model()"'
+          else
+            check='python -c "from playwright.sync_api import sync_playwright as p; b = p().start().chromium.launch(); b.close()"'
+          fi
+          docker run --rm --network none -e VERSION="$VERSION" -e FLAVOR="$FLAVOR" "$REPOSITORY:$TAG" bash -c \
+            'test "$PUBLICK_ENGINE_VERSION" = "$VERSION" && test "${PUBLICK_IMAGE_FLAVOR:-recordings}" = "$FLAVOR" && '"$check"
+          docker push "$REPOSITORY:$TAG"
 
       - name: Tag it current
-        if: steps.gate.outputs.ready == 'true' && steps.release.outputs.current == 'true'
+        if: steps.gate.outputs.ready == 'true' && steps.release.outputs.current == 'true' && (steps.found.outputs.built == 'true' || steps.flavor.outputs.has == 'true')
         env:
           REPOSITORY: ${{ secrets.ENGINE_IMAGE_REPOSITORY }}
-          VERSION: ${{ steps.release.outputs.version }}
+          TAG: ${{ steps.release.outputs.tag }}
+          CURRENT: current${{ matrix.suffix }}
         run: |
           name="${REPOSITORY#*/}"
-          manifest=$(aws ecr batch-get-image --repository-name "$name" --image-ids imageTag="$VERSION" \
+          manifest=$(aws ecr batch-get-image --repository-name "$name" --image-ids imageTag="$TAG" \
             --query 'images[0].imageManifest' --output text)
-          media=$(aws ecr batch-get-image --repository-name "$name" --image-ids imageTag="$VERSION" \
+          media=$(aws ecr batch-get-image --repository-name "$name" --image-ids imageTag="$TAG" \
             --query 'images[0].imageManifestMediaType' --output text)
-          # Putting the same manifest under `current` again is refused as already there: that's success.
-          if ! out=$(aws ecr put-image --repository-name "$name" --image-tag current --image-manifest "$manifest" \
+          # Putting the same manifest under the tag again is refused as already there: that's success.
+          if ! out=$(aws ecr put-image --repository-name "$name" --image-tag "$CURRENT" --image-manifest "$manifest" \
               --image-manifest-media-type "$media" 2>&1); then
             grep -q ImageAlreadyExistsException <<< "$out" || { echo "$out"; exit 1; }
           fi
-          echo "current is $VERSION"
+          echo "$CURRENT is $TAG"
