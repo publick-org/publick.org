@@ -29,6 +29,15 @@
 # Worker starts each run on time (wrangler.scheduler.toml, whose
 # RECORDINGS_CRON must be this schedule, as written); this workflow's own
 # schedule, which GitHub starts late or not at all, is the backup.
+#
+# A town whose own config says `[runs] recordings = "aws"` isn't run here: the
+# aws job submits a job for it to the recordings queue on AWS Batch, where a
+# worker runs workers/recordings-town.sh in the engine's image, as the town's
+# recordings writer of its data in the town data bucket (the town must keep it
+# there alone, [town_data] mode = "store"). The job waits for those jobs, and the
+# towns whose job transcribed something are updated as the others are. Without
+# RECORDINGS_ROLE (and RECORDINGS_REGION, RECORDINGS_QUEUE,
+# RECORDINGS_JOB_DEFINITION and TOWN_DATA_BUCKET), such a town fails the run.
 name: Recordings
 
 on:
@@ -72,6 +81,7 @@ jobs:
     outputs:
       towns: ${{ steps.towns.outputs.towns }}
       youtube: ${{ steps.towns.outputs.youtube }}
+      aws: ${{ steps.towns.outputs.aws }}
       engine: ${{ steps.towns.outputs.engine }}
       started: ${{ steps.towns.outputs.started }}
     steps:
@@ -101,16 +111,22 @@ jobs:
           if bad:
               raise SystemExit(f"Give each recording as town-folder:recording-id, not: {', '.join(bad)}")
           asked |= {r.split(":")[0] for r in sent_back}
-          platforms = {}
+          platforms, on_aws = {}, set()
           for path in glob.glob("towns/*/config/*.toml"):
-              settings = tomllib.load(open(path, "rb")).get("recordings")
+              config = tomllib.load(open(path, "rb"))
+              settings = config.get("recordings")
               if settings:
                   platforms[path.split("/")[1]] = {s.get("platform") for s in settings.get("sources", [])}
+                  # Run on AWS Batch, by the aws job below, as the town's own config says.
+                  if (config.get("runs") or {}).get("recordings") == "aws":
+                      on_aws.add(path.split("/")[1])
           if asked:
               unknown = asked - set(platforms)
               if unknown:
                   raise SystemExit(f"No [recordings] for: {', '.join(sorted(unknown))}")
               platforms = {t: platforms[t] for t in asked}
+          aws = sorted(t for t in platforms if t in on_aws)
+          platforms = {t: p for t, p in platforms.items() if t not in on_aws}
           # A town whose only source is YouTube needs no Whisper: those share jobs.
           whisper = sorted(t for t, p in platforms.items() if p != {"youtube"})
           youtube = sorted(t for t, p in platforms.items() if p == {"youtube"})
@@ -123,10 +139,12 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"towns={json.dumps(whisper_batches)}\n")
               out.write(f"youtube={json.dumps(batches)}\n")
+              out.write(f"aws={json.dumps(aws)}\n")
               out.write(f"engine={open('engine-version').read().strip()}\n")
               out.write(f"started={datetime.now(timezone.utc).isoformat(timespec='seconds')}\n")
           print("Whisper:", " | ".join(whisper_batches) or "none")
           print("YouTube:", " | ".join(batches) or "none")
+          print("AWS:", ", ".join(aws) or "none")
           EOF
 
   town:
@@ -312,7 +330,7 @@ jobs:
   # them: in network.yml's queue, a waiting run is replaced by a newer one. If a daily start replaces
   # it there, the towns' transcripts wait for their next daily run, as they would without this.
   update:
-    needs: [plan, town, youtube]
+    needs: [plan, town, youtube, aws]
     if: ${{ !cancelled() && needs.plan.result == 'success' && !inputs.find_only }}
     runs-on: ubuntu-latest
     permissions:
@@ -334,6 +352,8 @@ jobs:
           TOWNS: ${{ needs.plan.outputs.towns }}
           YOUTUBE: ${{ needs.plan.outputs.youtube }}
           STARTED: ${{ needs.plan.outputs.started }}
+          # The AWS towns whose job transcribed something, as their status in the town data bucket says (the aws job).
+          ON_AWS: ${{ needs.aws.outputs.transcribed }}
           GH_TOKEN: ${{ github.token }}
         run: |
           towns=$(python3 - <<'EOF'
@@ -350,6 +370,7 @@ jobs:
                   continue
               if status.get("transcribed") and datetime.fromisoformat(status["updated_at"]) >= started:
                   new.append(town)
+          new += [t for t in os.environ.get("ON_AWS", "").split(",") if t]
           print(",".join(new))
           EOF
           )
@@ -529,3 +550,94 @@ jobs:
         env:
           TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
         run: .github/scripts/town-data.sh stop recordings
+
+  # The towns set to `[runs] recordings = "aws"`: a job a town on AWS Batch (workers/recordings_aws.py submits them,
+  # waits for them, and reads each town's recordings_status.json from the town data bucket), at the commit this run
+  # started from, with the engine's image for engine-version. The job's credentials come from RECORDINGS_ROLE, through
+  # GitHub's OIDC token: it may submit jobs to the recordings queue and read the town data bucket.
+  aws:
+    needs: plan
+    if: needs.plan.outputs.aws != '[]'
+    runs-on: ubuntu-latest
+    # The towns' jobs may run their hours and a little more (their HOURS, and Batch's own timeout); this waits for them.
+    timeout-minutes: 345
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      transcribed: ${{ steps.run.outputs.transcribed }}
+    steps:
+      - name: Whether the workers are set
+        env:
+          ROLE: ${{ secrets.RECORDINGS_ROLE }}
+          TOWNS: ${{ needs.plan.outputs.aws }}
+        run: |
+          if [ -z "$ROLE" ]; then
+            echo "::error::These towns' recordings are set to run on AWS, and RECORDINGS_ROLE isn't set: $TOWNS"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /towns/*/config/
+            /defaults/
+            /workers/
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ needs.plan.outputs.engine }}
+          path: .publick-engine
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: .publick-engine/requirements.txt
+
+      - name: Install dependencies
+        run: pip install --require-hashes -r .publick-engine/requirements.txt
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.RECORDINGS_ROLE }}
+          role-session-name: recordings-${{ github.run_id }}-${{ github.run_attempt }}
+          aws-region: ${{ secrets.RECORDINGS_REGION }}
+          role-duration-seconds: 21600
+          mask-aws-account-id: true
+
+      - name: Run the towns on AWS
+        id: run
+        env:
+          TOWNS: ${{ needs.plan.outputs.aws }}
+          HOURS: ${{ inputs.hours || '4' }}
+          FIND_ONLY: ${{ inputs.find_only && '--find-only' || '' }}
+          AGAIN: ${{ inputs.again }}
+          REDO: ${{ inputs.redo }}
+          RECORDINGS_QUEUE: ${{ secrets.RECORDINGS_QUEUE }}
+          RECORDINGS_JOB_DEFINITION: ${{ secrets.RECORDINGS_JOB_DEFINITION }}
+          TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
+          TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
+          PUBLICK_NETWORK_DIR: ${{ github.workspace }}
+          PYTHONPATH: ${{ github.workspace }}/.publick-engine
+          # The commit this run started from: every town's job checks out the same one.
+          COMMIT: ${{ github.sha }}
+        working-directory: .publick-engine
+        run: |
+          if ! [[ "$HOURS" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::hours is a number of hours, not: $HOURS"
+            exit 1
+          fi
+          towns=$(python3 -c 'import json, os; print(",".join(json.loads(os.environ["TOWNS"])))')
+          sent=()
+          for item in ${AGAIN//,/ }; do sent+=(--again "$item"); done
+          for item in ${REDO//,/ }; do sent+=(--redo "$item"); done
+          # The jobs' hours and an hour for their start, the image's pull and a reclaimed Spot instance's retry.
+          wait=$(python3 -c "print(min($HOURS + 1, 5.5))")
+          python "$GITHUB_WORKSPACE/workers/recordings_aws.py" --towns "$towns" --commit "$COMMIT" --hours "$HOURS" \
+            --wait-hours "$wait" $FIND_ONLY "${sent[@]}"
