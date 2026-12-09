@@ -16,10 +16,13 @@
 #
 # While git keeps the data too, git's copy is the one runs use: a failure here is a warning, and the town's
 # run and commit go on. A town kept in the bucket alone ("store") isn't run from git, so these jobs leave it out
-# of the sync and say so. A town's runs of one writer are one at a time (network.yml's and recordings.yml's
-# concurrency), so a job's checkout is older than what the bucket has only if it was checked out before the
-# last run finished: with TOWN_DATA_UPDATE (a ref), start brings it up to date with that ref after the locks
-# are taken and before the pulls. A job that checks out the commit its run started from sets it.
+# of the sync and say so. A town's daily and recordings runs are one at a time (network.yml's and
+# recordings.yml's concurrency), so a job's checkout is older than what the bucket has only if it was checked
+# out before the last run finished: with TOWN_DATA_UPDATE (a ref), start brings it up to date with that ref
+# after the locks are taken and before the pulls. A job that checks out the commit its run started from sets
+# it. A push and a rebuild can run at once, so the publish writer's lock may be taken by the other (that run
+# doesn't sync the town), and its push is only for towns the run published: their record is the run's own.
+# Its pull compares nothing: the daily run's comparison is the one read.
 set -uo pipefail
 command="$1"
 writer="${2:-}"
@@ -113,7 +116,7 @@ case "$command" in
     fi
     for folder in "${locked[@]}"; do
       compare=()
-      if [ -n "${TOWN_DATA_COMPARE:-}" ]; then
+      if [ -n "${TOWN_DATA_COMPARE:-}" ] && [ "$writer" != publish ]; then
         mkdir -p "$TOWN_DATA_COMPARE"
         compare=(--compare "$TOWN_DATA_COMPARE/$folder.json")
       fi

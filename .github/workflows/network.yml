@@ -969,8 +969,14 @@ jobs:
             done
           done
           [ ${#paths[@]} -eq 0 ] || .publick-engine/.github/scripts/commit-data.sh "Record publishing $TOWNS" "${paths[@]}"
-          # And to the bucket, once committed, for the towns whose sync started.
-          .github/scripts/town-data.sh push publish "${towns[@]}"
+          # And to the bucket, once committed, for the towns this run published (its report says so) whose sync
+          # started: a town it didn't publish has only the publish record its checkout had, which may be older than
+          # the bucket's (a push and a rebuild can run at once).
+          published=()
+          for town in "${towns[@]}"; do
+            if [ "$(jq -r .deployed "reports/$town.json" 2>/dev/null)" = true ]; then published+=("$town"); fi
+          done
+          [ ${#published[@]} -eq 0 ] || .github/scripts/town-data.sh push publish "${published[@]}"
 
       # Each town's lock lets go of its town data, whatever happened above (one left runs out at its time).
       - name: Let the town data locks go
