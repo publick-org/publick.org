@@ -9,12 +9,16 @@
 # isn't the engine engine-version pins, or the town isn't set as above; then, as the recordings writer of the
 # town's data (the engine's pipeline/town_data.py): takes the town's lock, pulls its data from the bucket, runs
 # pipeline.fetch_recordings, pushes recordings.json and recordings_status.json, and lets the lock go. What a run
-# finished is pushed even when it failed partway, as recordings.yml commits it.
+# finished is pushed even when it failed partway, or was stopped (SIGTERM: Batch's timeout, or its instance taken
+# back), as recordings.yml commits it: pipeline.fetch_recordings saves recordings.json after each recording.
+#
+# A town keeps its data in the bucket before it's set to "aws" (its daily run made the recordings writer's manifest
+# while the town was in "both"): a pull with no manifest fails rather than start the town's recordings from empty.
 #
 # Given by the job: TOWN (the town's folder), NETWORK_COMMIT, HOURS (the time it may spend; a recording that
 # wouldn't fit waits), and, from a person through recordings.yml, FIND_ONLY ("true"), AGAIN and REDO
 # (recording ids, comma-separated). AWS_BATCH_JOB_ID names the run, the same on each attempt, so an attempt
-# after a Spot reclaim takes back its own lock. TOWN_DATA_BUCKET and TOWN_DATA_REGION name the bucket, reached
+# retried after its instance was stopped takes back its own lock. TOWN_DATA_BUCKET and TOWN_DATA_REGION name the bucket, reached
 # with the job's role; the documents bucket's and the private store's keys, and Gemini's and YouTube's, come
 # from the job's secrets, as recordings.yml gives them.
 set -euo pipefail
@@ -30,7 +34,7 @@ if ! [[ "$HOURS" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
   exit 2
 fi
 
-root=$(git rev-parse --show-toplevel)
+root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 [ "$(git -C "$root" rev-parse HEAD)" = "$NETWORK_COMMIT" ] || { echo "The checkout isn't at $NETWORK_COMMIT." >&2; exit 1; }
 # Files people write once, at setup, stay in git (the engine's town_data.IN_GIT); the rest comes from the bucket.
 git -C "$root" sparse-checkout set --no-cone /workers/ /defaults/ /engine-version "/towns/$TOWN/config/" \
@@ -76,7 +80,20 @@ for id in ${REDO//,/ }; do sent+=(--redo "$id"); done
 find_only=()
 [ "${FIND_ONLY:-}" = true ] && find_only=(--find-only)
 
+# In the background, so a SIGTERM reaches this script at once (bash runs a trap only between commands): it stops
+# the run, which keeps what it finished, and pushes that, within the time Batch gives before it kills the job.
+python -m pipeline.fetch_recordings --town "$TOWN_SLUG" --hours "$HOURS" "${find_only[@]}" "${sent[@]}" &
+run=$!
+stopped() {
+  echo "Stopped: saving what the run finished."
+  kill -TERM "$run" 2>/dev/null || true
+  wait "$run" || true
+  town_data push || true
+  exit 143
+}
+trap stopped TERM
 status=0
-python -m pipeline.fetch_recordings --town "$TOWN_SLUG" --hours "$HOURS" "${find_only[@]}" "${sent[@]}" || status=$?
+wait "$run" || status=$?
+trap - TERM
 town_data push
 exit "$status"

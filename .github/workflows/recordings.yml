@@ -36,8 +36,8 @@
 # recordings writer of its data in the town data bucket (the town must keep it
 # there alone, [town_data] mode = "store"). The job waits for those jobs, and the
 # towns whose job transcribed something are updated as the others are. Without
-# RECORDINGS_ROLE (and RECORDINGS_REGION, RECORDINGS_QUEUE,
-# RECORDINGS_JOB_DEFINITION and TOWN_DATA_BUCKET), such a town fails the run.
+# RECORDINGS_ROLE, RECORDINGS_REGION, RECORDINGS_QUEUE, RECORDINGS_JOB_DEFINITION,
+# ENGINE_IMAGE_REPOSITORY and TOWN_DATA_BUCKET, such a town fails the run.
 name: Recordings
 
 on:
@@ -82,6 +82,7 @@ jobs:
       towns: ${{ steps.towns.outputs.towns }}
       youtube: ${{ steps.towns.outputs.youtube }}
       aws: ${{ steps.towns.outputs.aws }}
+      wrong: ${{ steps.towns.outputs.wrong }}
       engine: ${{ steps.towns.outputs.engine }}
       started: ${{ steps.towns.outputs.started }}
     steps:
@@ -111,15 +112,22 @@ jobs:
           if bad:
               raise SystemExit(f"Give each recording as town-folder:recording-id, not: {', '.join(bad)}")
           asked |= {r.split(":")[0] for r in sent_back}
-          platforms, on_aws = {}, set()
+          platforms, on_aws, wrong = {}, set(), []
           for path in glob.glob("towns/*/config/*.toml"):
               config = tomllib.load(open(path, "rb"))
+              town = path.split("/")[1]
+              # Run on AWS Batch, by the aws job below, as the town's own config says.
+              where = (config.get("runs") or {}).get("recordings", "github")
+              if where not in ("github", "aws"):
+                  wrong.append(f'{town}: [runs] recordings is "github" or "aws", not {where!r}')
+              elif where == "aws" and (config.get("town_data") or {}).get("mode") != "store":
+                  wrong.append(f'{town}: [runs] recordings = "aws" needs [town_data] mode = "store"')
               settings = config.get("recordings")
-              if settings:
-                  platforms[path.split("/")[1]] = {s.get("platform") for s in settings.get("sources", [])}
-                  # Run on AWS Batch, by the aws job below, as the town's own config says.
-                  if (config.get("runs") or {}).get("recordings") == "aws":
-                      on_aws.add(path.split("/")[1])
+              # A town whose config is wrong isn't run anywhere; the config job fails the run for it.
+              if settings and not (wrong and wrong[-1].startswith(f"{town}:")):
+                  platforms[town] = {s.get("platform") for s in settings.get("sources", [])}
+                  if where == "aws":
+                      on_aws.add(town)
           if asked:
               unknown = asked - set(platforms)
               if unknown:
@@ -140,11 +148,13 @@ jobs:
               out.write(f"towns={json.dumps(whisper_batches)}\n")
               out.write(f"youtube={json.dumps(batches)}\n")
               out.write(f"aws={json.dumps(aws)}\n")
+              out.write(f"wrong={json.dumps(wrong)}\n")
               out.write(f"engine={open('engine-version').read().strip()}\n")
               out.write(f"started={datetime.now(timezone.utc).isoformat(timespec='seconds')}\n")
           print("Whisper:", " | ".join(whisper_batches) or "none")
           print("YouTube:", " | ".join(batches) or "none")
           print("AWS:", ", ".join(aws) or "none")
+          print("Not run, their config is wrong:", "; ".join(wrong) or "none")
           EOF
 
   town:
@@ -551,10 +561,25 @@ jobs:
           TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
         run: .github/scripts/town-data.sh stop recordings
 
+  # A town whose [runs] can't be followed fails the run here, and only that town is left out.
+  config:
+    needs: plan
+    if: needs.plan.outputs.wrong != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Towns not run
+        env:
+          WRONG: ${{ needs.plan.outputs.wrong }}
+        run: |
+          python3 -c 'import json, os; [print(f"::error::{w}") for w in json.loads(os.environ["WRONG"])]'
+          exit 1
+
   # The towns set to `[runs] recordings = "aws"`: a job a town on AWS Batch (workers/recordings_aws.py submits them,
   # waits for them, and reads each town's recordings_status.json from the town data bucket), at the commit this run
   # started from, with the engine's image for engine-version. The job's credentials come from RECORDINGS_ROLE, through
-  # GitHub's OIDC token: it may submit jobs to the recordings queue and read the town data bucket.
+  # GitHub's OIDC token: the job submits jobs to the recordings queue, follows them, and reads each town's status.
   aws:
     needs: plan
     if: needs.plan.outputs.aws != '[]'
@@ -569,11 +594,21 @@ jobs:
     steps:
       - name: Whether the workers are set
         env:
-          ROLE: ${{ secrets.RECORDINGS_ROLE }}
+          RECORDINGS_ROLE: ${{ secrets.RECORDINGS_ROLE }}
+          RECORDINGS_REGION: ${{ secrets.RECORDINGS_REGION }}
+          RECORDINGS_QUEUE: ${{ secrets.RECORDINGS_QUEUE }}
+          RECORDINGS_JOB_DEFINITION: ${{ secrets.RECORDINGS_JOB_DEFINITION }}
+          ENGINE_IMAGE_REPOSITORY: ${{ secrets.ENGINE_IMAGE_REPOSITORY }}
+          TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
           TOWNS: ${{ needs.plan.outputs.aws }}
         run: |
-          if [ -z "$ROLE" ]; then
-            echo "::error::These towns' recordings are set to run on AWS, and RECORDINGS_ROLE isn't set: $TOWNS"
+          missing=()
+          for name in RECORDINGS_ROLE RECORDINGS_REGION RECORDINGS_QUEUE RECORDINGS_JOB_DEFINITION \
+                      ENGINE_IMAGE_REPOSITORY TOWN_DATA_BUCKET; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::These towns' recordings are set to run on AWS, and ${missing[*]} isn't set: $TOWNS"
             exit 1
           fi
 
@@ -621,6 +656,9 @@ jobs:
           REDO: ${{ inputs.redo }}
           RECORDINGS_QUEUE: ${{ secrets.RECORDINGS_QUEUE }}
           RECORDINGS_JOB_DEFINITION: ${{ secrets.RECORDINGS_JOB_DEFINITION }}
+          # The jobs run the image for engine-version; the run stops if it isn't in the repository yet.
+          ENGINE_VERSION: ${{ needs.plan.outputs.engine }}
+          ENGINE_IMAGE_REPOSITORY: ${{ secrets.ENGINE_IMAGE_REPOSITORY }}
           TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
           TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
           PUBLICK_NETWORK_DIR: ${{ github.workspace }}
@@ -637,7 +675,7 @@ jobs:
           sent=()
           for item in ${AGAIN//,/ }; do sent+=(--again "$item"); done
           for item in ${REDO//,/ }; do sent+=(--redo "$item"); done
-          # The jobs' hours and an hour for their start, the image's pull and a reclaimed Spot instance's retry.
+          # The jobs' hours, and an hour for an instance to start, the image's pull, and a second try of a job whose instance was taken back.
           wait=$(python3 -c "print(min($HOURS + 1, 5.5))")
           python "$GITHUB_WORKSPACE/workers/recordings_aws.py" --towns "$towns" --commit "$COMMIT" --hours "$HOURS" \
             --wait-hours "$wait" $FIND_ONLY "${sent[@]}"
