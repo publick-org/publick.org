@@ -347,6 +347,11 @@ jobs:
             schedule | workflow_dispatch)
               if [ "$daily" = true ]; then
                 args+=(--due-hours "$DUE_HOURS")
+                # The towns kept in the town data bucket alone whose run records it couldn't give: the plan can't
+                # tell whether they're due and leaves them out, so the home job's alert lists them.
+                case "$(python -m pipeline.network plan --help 2>/dev/null)" in
+                  *--unread*) args+=(--unread "$RUNNER_TEMP/unread.txt") ;;
+                esac
                 batch="$BATCH_SIZE"
                 fetch=true
                 sample=true
@@ -423,6 +428,10 @@ jobs:
           # records that it did; the homepage's status page shows them.
           [ "$fetch" = true ] && [ "$any" = true ] && home=true
           [ "$deploy" = true ] && [ "$any" = true ] && home=true
+          if [ -s "$RUNNER_TEMP/unread.txt" ]; then
+            echo "::error::$(wc -l < "$RUNNER_TEMP/unread.txt") towns kept in the town data bucket alone weren't planned: their run records couldn't be read. The daily alert lists them."
+            home=true
+          fi
           # A daily run that did something: delete old builds and unused files.
           [ "$daily" = true ] && [ "$any" = true ] && prune=true
           {
