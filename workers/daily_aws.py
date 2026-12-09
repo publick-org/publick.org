@@ -1,34 +1,38 @@
-"""Daily runs of the towns set to `[runs] daily = "aws"`, run by workers on AWS Batch: network.yml's aws job, and the
-commands its workers use.
+"""Daily runs of the towns set to `[runs] daily = "aws"`, run by workers on AWS Batch: network.yml's plan and aws job,
+and the commands its workers use.
 
     split     (network.yml's plan) Reads the plan's matrix on stdin and writes {"matrix": the matrix less the towns
-              set to `[runs] daily = "aws"`, "aws": those towns}. A town set to "aws" whose data isn't kept in the
-              bucket alone ([town_data] mode = "store") stays in the matrix, with a warning.
+              set to `[runs] daily = "aws"`, "aws": those towns}. A town set to "aws" that can't run there stays in the
+              matrix, with a warning: its data isn't kept in the bucket alone ([town_data] mode = "store"), or it
+              sends address alerts ([alerts] follow), which the towns job sends after its last publish.
     dispatch  (network.yml's aws job) Checks that the image repository's `current-daily` image is the engine
               engine-version pins: if it isn't (the image workflow hasn't built it yet), nothing is sent, and the towns
-              wait for the next run. Then puts an item a town on the daily queue (DAILY_QUEUE_URL), in the town's
-              message group (<town>:daily, or <town>:publish for a run that only publishes), so one town's runs never
-              overlap; the queue's feeder submits a Batch job for each (publick-internal's infra/production/daily.tf).
-              Waits for each town's job to end, as the towns job waits for its towns, so the home job after it reads
-              their run records. A town whose job failed, or didn't end in time, fails the command, after the others.
+              wait for the next run. Then marks each town queued in the daily table (DAILY_TABLE), unless its run from
+              an earlier send is still queued or running, and puts an item a town on the daily queue
+              (DAILY_QUEUE_URL), in the town's message group (<town>:daily, or <town>:publish for a run that only
+              publishes), so one town's runs never overlap. The queue's feeder submits a Batch job for each
+              (publick-internal's infra/production/daily.tf). It doesn't wait for them: each town's run record, which
+              its job pushes, is what the home job reads, then or at its next run. It says how many items wait, and
+              how many went to the dead-letter queue.
     keep      (a worker) Keeps its item hidden while the run goes on, every 10 minutes, until stopped.
-    finish    (a worker) Deletes its item: the run is over and pushed, whatever its result.
+    finish    (a worker) Deletes its item and the town's queued mark: the run is over, whatever its result.
     follow    (a worker) Puts the item that follows on the queue: a collect of the town's summaries batch, due
               BATCH_WAIT later, in the town's group, behind this one.
     gate      (the engine's PUBLICK_VENDOR_GATE) `gate acquire <vendor> <holder>` and `gate release <vendor> <holder>`:
-              a turn at a vendor that limits how many towns read it at once (workers/vendor-limits.json), held in
-              the vendor slots table (VENDOR_SLOTS_TABLE) until released or its lease runs out. A vendor with no
+              a turn at a vendor that limits how many towns read it at once (workers/vendor-limits.json, a vendor's
+              name to its limit), held in the daily table until released or its lease runs out. A vendor with no
               limit of its own is limited only by how many towns run at once: nothing is asked.
 
-The item, a JSON object: kind (daily, collect, publish), town (its folder), commit (this repository's, whose workers/
-the job runs), run (the workflow run that sent it), and the run's options: fetch, deploy, sources, sample, force,
-batch (summaries sent as a batch), allowance_share and backlog_share (the budget job's), attempt (a collect's).
+The item, a JSON object: kind (daily, collect, publish), town (its folder), commit (this repository's, on main, whose
+workers/ the job runs), run (the workflow run that sent it), and the run's options: fetch, deploy, sources, sample,
+force, batch (summaries sent as a batch), allowance_share and backlog_share (the budget job's), attempt (a collect's).
 
-Run dispatch with AWS credentials that may send to the queue, list and describe the jobs, and describe the images:
+Run dispatch with AWS credentials that may send to the queue, read its attributes, write the daily table, and
+describe the images:
 
     python workers/daily_aws.py dispatch --towns lowell-ma,salem-ma --commit SHA --run RUN [--fetch] [--deploy]
         [--sources meetings] [--sample] [--full-towns "a b"] [--force] [--batch] [--allowance-share N]
-        [--backlog-share N] [--wait-hours 5.5]
+        [--backlog-share N]
 """
 
 from __future__ import annotations
@@ -41,9 +45,6 @@ import sys
 import time
 from pathlib import Path
 
-DONE = ("SUCCEEDED", "FAILED")
-ACTIVE = ("SUBMITTED", "PENDING", "RUNNABLE", "STARTING", "RUNNING")
-DESCRIBE_AT_ONCE = 100
 SEND_AT_ONCE = 10
 # The image tag the daily jobs run (infra's module.daily image_tag).
 IMAGE_TAG = "current-daily"
@@ -51,9 +52,14 @@ IMAGE_TAG = "current-daily"
 # gives it back soon after.
 KEEP_SECONDS = 1800
 KEEP_EVERY = 600
-# A summaries batch is asked for again this long after it was sent, and given up after COLLECT_ATTEMPTS.
+# A summaries batch is asked for again this long after it was sent; the last try waits for it, or gives it up, as
+# the towns job's last collect does.
 BATCH_WAIT = 1800
-COLLECT_ATTEMPTS = 48
+COLLECT_ATTEMPTS = 8
+# A town's queued mark lets no other send of its group through until its job finishes, or this long after it was
+# sent (an item that went to the dead-letter queue): past the queue's four days would be too long, a day too short
+# for a backlog.
+QUEUED_HOURS = 30
 # A turn at a vendor: given back by the process at its end, or let go when its lease runs out (a process killed
 # before it gave it back), past the longest step's timeout. A wait for one gives up before the engine's 20 minutes.
 LEASE_SECONDS = 3 * 3600
@@ -72,11 +78,16 @@ def on_aws(root: Path, town: str) -> bool:
             print(f'::warning::{town}: [runs] daily is "github" or "aws", not {where!r}; run on GitHub.',
                   file=sys.stderr)
             return False
-        if where == "aws" and (config.get("town_data") or {}).get("mode") != "store":
-            print(f'::warning::{town}: [runs] daily = "aws" needs [town_data] mode = "store"; run on GitHub.',
-                  file=sys.stderr)
+        if where != "aws":
             return False
-        return where == "aws"
+        if (config.get("town_data") or {}).get("mode") != "store":
+            why = 'needs [town_data] mode = "store"'
+        elif (config.get("alerts") or {}).get("follow"):
+            why = "sends address alerts, which only the towns job sends"
+        else:
+            return True
+        print(f'::warning::{town}: [runs] daily = "aws" {why}; run on GitHub.', file=sys.stderr)
+        return False
     return False
 
 
@@ -117,8 +128,7 @@ def send(sqs, queue: str, items: list[dict]) -> dict[str, str]:
     for i in range(0, len(items), SEND_AT_ONCE):
         chunk = items[i:i + SEND_AT_ONCE]
         entries = [{"Id": str(n), "MessageBody": json.dumps(item, sort_keys=True),
-                    "MessageGroupId": group(item["kind"], item["town"]),
-                    "MessageDeduplicationId": dedup(item)}
+                    "MessageGroupId": group(item["kind"], item["town"]), "MessageDeduplicationId": dedup(item)}
                    for n, item in enumerate(chunk)]
         try:
             answer = sqs.send_message_batch(QueueUrl=queue, Entries=entries)
@@ -128,6 +138,29 @@ def send(sqs, queue: str, items: list[dict]) -> dict[str, str]:
         for f in answer.get("Failed", []):
             failed[chunk[int(f["Id"])]["town"]] = f"not sent: {f.get('Code')}: {f.get('Message')}"
     return failed
+
+
+def conditional_failed(e: Exception) -> bool:
+    return getattr(e, "response", {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException"
+
+
+def mark_queued(table, item: dict, now: float) -> bool:
+    """The town's group marked queued, unless an earlier send's mark still stands; True if marked."""
+    try:
+        table.put_item(Item={"key": f"queued:{group(item['kind'], item['town'])}",
+                             "until": int(now + QUEUED_HOURS * 3600), "run": item["run"]},
+                       ConditionExpression="attribute_not_exists(#k) OR #u < :now",
+                       ExpressionAttributeNames={"#k": "key", "#u": "until"},
+                       ExpressionAttributeValues={":now": int(now)})
+        return True
+    except Exception as e:
+        if conditional_failed(e):
+            return False
+        raise
+
+
+def unmark(table, item: dict) -> None:
+    table.delete_item(Key={"key": f"queued:{group(item['kind'], item['town'])}"})
 
 
 def image_ready(ecr, repository: str, engine: str) -> str | None:
@@ -142,39 +175,23 @@ def image_ready(ecr, repository: str, engine: str) -> str | None:
     return None
 
 
-def jobs_since(batch, queue: str, kinds: tuple[str, ...], towns: set[str], since: float) -> dict[str, dict]:
-    """Each town's latest job of these kinds created since `since` (epoch seconds), as ListJobs gives it."""
-    latest: dict[str, dict] = {}
-    for status in (*ACTIVE, *DONE):
-        token = None
-        while True:
-            answer = batch.list_jobs(jobQueue=queue, jobStatus=status, **({"nextToken": token} if token else {}))
-            for job in answer.get("jobSummaryList", []):
-                kind, _, town = job["jobName"].partition("-")
-                if kind in kinds and town in towns and job.get("createdAt", 0) / 1000 >= since:
-                    if job["createdAt"] >= latest.get(town, {}).get("createdAt", 0):
-                        latest[town] = job
-            token = answer.get("nextToken")
-            if not token:
-                break
-    return latest
+def queue_state(sqs, queue: str) -> None:
+    """How many items wait and run, and how many are in the dead-letter queue: an error for those."""
+    dead = queue.replace(".fifo", "-dead.fifo")
+    names = ["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"]
+    try:
+        here = sqs.get_queue_attributes(QueueUrl=queue, AttributeNames=names)["Attributes"]
+        lost = int(sqs.get_queue_attributes(QueueUrl=dead, AttributeNames=names[:1])["Attributes"][names[0]])
+    except Exception as e:  # botocore's errors
+        print(f"::warning::The daily queue's state couldn't be read ({type(e).__name__}).")
+        return
+    print(f"The daily queue: {here[names[0]]} items waiting, {here[names[1]]} taken by jobs or deferred.")
+    if lost:
+        print(f"::error::{lost} items are in the daily dead-letter queue: their towns failed ten times "
+              f"(RUNBOOK.md, Daily runs on AWS Batch).")
 
 
-def wait(batch, queue: str, kinds: tuple[str, ...], towns: list[str], since: float, deadline: float,
-         every: float = 60, clock=time.monotonic, sleep=time.sleep) -> dict[str, dict]:
-    """Each town's job, once every town's has ended or the deadline passes. A town with no job yet is waited for."""
-    while True:
-        try:
-            jobs = jobs_since(batch, queue, kinds, set(towns), since)
-        except Exception as e:  # throttled, or the network: asked again at the next poll
-            print(f"::warning::Batch didn't answer ({type(e).__name__}); asking again at the next poll.")
-            jobs = {}
-        if (jobs and all(jobs.get(t, {}).get("status") in DONE for t in towns)) or clock() >= deadline:
-            return jobs
-        sleep(every)
-
-
-def dispatch(args, sqs, batch, ecr, env=os.environ, clock=time.monotonic, sleep=time.sleep) -> int:
+def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
     towns = [t for t in args.towns.split(",") if t]
     engine = env["ENGINE_VERSION"]
     if why := image_ready(ecr, env["ENGINE_IMAGE_REPOSITORY"].split("/", 1)[-1], engine):
@@ -182,21 +199,23 @@ def dispatch(args, sqs, batch, ecr, env=os.environ, clock=time.monotonic, sleep=
               f"these towns wait for the next run: {', '.join(towns)}")
         return 1
     kind = "daily" if args.fetch or not args.deploy else "publish"
-    started = time.time() - 60
-    failed = send(sqs, env["DAILY_QUEUE_URL"], [item_for(t, args, kind) for t in towns])
-    sent = [t for t in towns if t not in failed]
+    now = now or time.time()
+    items, still = [], []
+    for town in towns:
+        new = item_for(town, args, kind)
+        (items if mark_queued(table, new, now) else still).append(new)
+    if still:
+        print(f"::notice::Still queued or running from an earlier run, so not sent again: "
+              f"{', '.join(i['town'] for i in still)}")
+    failed = send(sqs, env["DAILY_QUEUE_URL"], items)
+    for item in items:
+        if item["town"] in failed:
+            unmark(table, item)
+    sent = [i["town"] for i in items if i["town"] not in failed]
     print(f"Sent {len(sent)} towns to the daily queue: {', '.join(sent) or 'none'}")
-    jobs = wait(batch, env["DAILY_JOB_QUEUE"], (kind,), sent, started, clock() + args.wait_hours * 3600,
-                clock=clock, sleep=sleep)
-    for town in sent:
-        job = jobs.get(town)
-        if not job:
-            failed[town] = "no job started in time (the queue's feeder, or Spot capacity)"
-        elif job.get("status") != "SUCCEEDED":
-            reason = f": {job['statusReason']}" if job.get("statusReason") else ""
-            failed[town] = f"job {job['jobId']} {job.get('status')}{reason}"
     for town, why in failed.items():
         print(f"::error::{town}: its daily run on AWS: {why}")
+    queue_state(sqs, env["DAILY_QUEUE_URL"])
     return 1 if failed else 0
 
 
@@ -216,18 +235,23 @@ def keep(sqs, env=os.environ, sleep=time.sleep, rounds: int | None = None) -> No
         sleep(KEEP_EVERY)
 
 
-def finish(sqs, env=os.environ) -> None:
+def finish(sqs, table, current: dict, env=os.environ) -> None:
     try:
         sqs.delete_message(QueueUrl=env["QUEUE_URL"], ReceiptHandle=env["RECEIPT_HANDLE"])
     except Exception as e:  # a handle no longer current (the item came back): it runs again, and its lock holds it
         print(f"::warning::the item couldn't be deleted ({type(e).__name__}); it may run once more")
+    if current["kind"] != "collect":
+        try:
+            unmark(table, current)
+        except Exception as e:  # the mark runs out by itself
+            print(f"::warning::the town's queued mark couldn't be taken away ({type(e).__name__})")
 
 
 def follow(sqs, current: dict, now: float, env=os.environ) -> str | None:
     """The town's next collect on the queue, unless the batch has been asked for too often; why not, else None."""
     attempt = int(current.get("attempt", 0)) + 1
     if attempt > COLLECT_ATTEMPTS:
-        return f"the summaries batch wasn't ready after {COLLECT_ATTEMPTS} tries"
+        return f"the summaries batch wasn't collected after {COLLECT_ATTEMPTS} tries"
     nxt = {**current, "kind": "collect", "attempt": attempt, "not_before": int(now + BATCH_WAIT)}
     failed = send(sqs, env["DAILY_QUEUE_URL"], [nxt])
     return failed.get(current["town"])
@@ -241,13 +265,14 @@ def acquire(table, vendor: str, holder: str, limit: int, clock=time.time, sleep=
     """A turn at the vendor, waiting up to GATE_WAIT for one; True once taken. The vendor's item holds each holder's
     lease's end and a version, so two workers that read it at once can't both take its last turn."""
     deadline = clock() + GATE_WAIT
+    key = f"vendor:{vendor}"
     while True:
         now = clock()
-        found = table.get_item(Key={"vendor": vendor}, ConsistentRead=True).get("Item") or {}
+        found = table.get_item(Key={"key": key}, ConsistentRead=True).get("Item") or {}
         holders = {h: int(e) for h, e in (found.get("holders") or {}).items() if int(e) > now}
         if holder in holders or len(holders) < limit:
             holders[holder] = int(now + LEASE_SECONDS)
-            if write(table, vendor, holders, found.get("version")):
+            if write(table, key, holders, found.get("version")):
                 return True
             continue  # another worker wrote first: read again
         if now >= deadline:
@@ -256,36 +281,39 @@ def acquire(table, vendor: str, holder: str, limit: int, clock=time.time, sleep=
 
 
 def release(table, vendor: str, holder: str, clock=time.time, tries: int = 5) -> None:
+    key = f"vendor:{vendor}"
     for _ in range(tries):
-        found = table.get_item(Key={"vendor": vendor}, ConsistentRead=True).get("Item") or {}
+        found = table.get_item(Key={"key": key}, ConsistentRead=True).get("Item") or {}
         holders = {h: int(e) for h, e in (found.get("holders") or {}).items() if h != holder and int(e) > clock()}
-        if write(table, vendor, holders, found.get("version")):
+        if write(table, key, holders, found.get("version")):
             return
 
 
-def write(table, vendor: str, holders: dict[str, int], version) -> bool:
+def write(table, key: str, holders: dict[str, int], version) -> bool:
     """The vendor's holders, if no one wrote since `version` was read; False if someone did."""
-    from botocore.exceptions import ClientError
     try:
         table.put_item(
-            Item={"vendor": vendor, "holders": holders, "version": int(version or 0) + 1},
-            ConditionExpression="attribute_not_exists(vendor) OR version = :v" if version is not None
-            else "attribute_not_exists(vendor)",
+            Item={"key": key, "holders": holders, "version": int(version or 0) + 1},
+            ConditionExpression="attribute_not_exists(#k)" + (" OR version = :v" if version is not None else ""),
+            ExpressionAttributeNames={"#k": "key"},
             **({"ExpressionAttributeValues": {":v": version}} if version is not None else {}))
         return True
-    except ClientError as e:
-        if e.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+    except Exception as e:
+        if conditional_failed(e):
             return False
         raise
+
+
+def daily_table():
+    import boto3
+    return boto3.resource("dynamodb").Table(os.environ["DAILY_TABLE"])
 
 
 def gate(action: str, vendor: str, holder: str, table=None) -> int:
     limit = limits().get(vendor)
     if limit is None:
         return 0  # No limit of its own: as many as run at once.
-    if table is None:
-        import boto3
-        table = boto3.resource("dynamodb").Table(os.environ["VENDOR_SLOTS_TABLE"])
+    table = table or daily_table()
     if action == "acquire":
         return 0 if acquire(table, vendor, holder, int(limit)) else 75
     release(table, vendor, holder)
@@ -305,13 +333,10 @@ def main() -> int:
     d.add_argument("--full-towns", default="")
     d.add_argument("--allowance-share", default="")
     d.add_argument("--backlog-share", default="")
-    d.add_argument("--wait-hours", type=float, default=5.5)
-    for name in ("keep", "finish"):
+    for name in ("keep", "finish", "follow"):
         sub.add_parser(name)
     s = sub.add_parser("split")
     s.add_argument("--root", type=Path, default=Path.cwd())
-    f = sub.add_parser("follow")
-    f.add_argument("--why-file", help="where to write why no collect was sent")
     g = sub.add_parser("gate")
     g.add_argument("action", choices=("acquire", "release"))
     g.add_argument("vendor")
@@ -328,11 +353,11 @@ def main() -> int:
     config = Config(retries={"mode": "adaptive", "max_attempts": 8})
     sqs = boto3.client("sqs", config=config)
     if args.command == "dispatch":
-        return dispatch(args, sqs, boto3.client("batch", config=config), boto3.client("ecr", config=config))
+        return dispatch(args, sqs, daily_table(), boto3.client("ecr", config=config))
     if args.command == "keep":
         keep(sqs)
     elif args.command == "finish":
-        finish(sqs)
+        finish(sqs, daily_table(), item())
     elif args.command == "follow":
         if why := follow(sqs, item(), time.time()):
             print(f"::warning::{item()['town']}: no collect sent: {why}")

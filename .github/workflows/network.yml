@@ -1153,20 +1153,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The homepage and its status page. It waits for the towns, so the status
-  # page shows this run's results; a town's failure doesn't stop it. After a
-  # run that fetches, it also opens, updates, or closes the issue listing the
-  # towns that need attention.
   # The towns set to `[runs] daily = "aws"`: an item a town on AWS Batch's daily queue, whose feeder submits a job
   # for each (workers/daily_aws.py dispatch; publick-internal's infra/production/daily.tf). Each job runs
-  # workers/daily-town.sh at this job's commit, with the plan's options, as the towns job runs a town. Waits for the
-  # jobs, so the home job reads their run records, as it reads the towns job's. Without DAILY_ROLE it does nothing,
-  # and fails: a town set to "aws" isn't run.
+  # workers/daily-town.sh at this job's commit, with the plan's options, as the towns job runs a town, and pushes the
+  # town's run record, which the home job reads: this run's, for a job done before it, else the next run's. It
+  # doesn't wait for the jobs; a town still queued or running from an earlier run isn't sent again. Without
+  # DAILY_ROLE it fails: a town set to "aws" isn't run.
   aws:
     needs: [plan, states, budget]
-    if: ${{ !cancelled() && needs.plan.outputs.aws != '[]' && needs.plan.outputs.aws != '' && github.event_name != 'pull_request' }}
+    # From main only: a job refuses a commit that isn't on main.
+    if: ${{ !cancelled() && needs.plan.outputs.aws != '[]' && needs.plan.outputs.aws != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 20
     permissions:
       contents: read
       id-token: write
@@ -1201,10 +1199,9 @@ jobs:
           role-to-assume: ${{ secrets.DAILY_ROLE }}
           role-session-name: daily-${{ github.run_id }}
           aws-region: ${{ secrets.RECORDINGS_REGION }}
-          role-duration-seconds: 21600
           mask-aws-account-id: true
 
-      - name: Send the towns to the daily queue, and wait for their runs
+      - name: Send the towns to the daily queue
         env:
           TOWNS: ${{ needs.plan.outputs.aws }}
           RUN: ${{ format('{0}-{1}', github.run_id, github.run_attempt) }}
@@ -1217,7 +1214,7 @@ jobs:
           ALLOWANCE_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.allowance_share || 'a') || '' }}
           BACKLOG_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.backlog_share || 'a') || '' }}
           DAILY_QUEUE_URL: ${{ secrets.DAILY_QUEUE_URL }}
-          DAILY_JOB_QUEUE: daily
+          DAILY_TABLE: daily-runs
           ENGINE_IMAGE_REPOSITORY: ${{ secrets.ENGINE_IMAGE_REPOSITORY }}
         run: |
           ENGINE_VERSION=$(tr -d '[:space:]' < engine-version)
@@ -1232,8 +1229,12 @@ jobs:
           if [ -n "$ALLOWANCE_SHARE" ]; then
             args+=(--allowance-share "$(tr 'a-j' '0-9' <<< "$ALLOWANCE_SHARE")" --backlog-share "$(tr 'a-j' '0-9' <<< "$BACKLOG_SHARE")")
           fi
-          python workers/daily_aws.py dispatch "${args[@]}" --wait-hours 5.5
+          python workers/daily_aws.py dispatch "${args[@]}"
 
+  # The homepage and its status page. It waits for the towns, so the status
+  # page shows this run's results; a town's failure doesn't stop it. After a
+  # run that fetches, it also opens, updates, or closes the issue listing the
+  # towns that need attention.
   home:
     needs: [plan, towns, aws]
     if: ${{ !cancelled() && needs.plan.outputs.home == 'true' }}
