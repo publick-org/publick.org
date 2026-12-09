@@ -183,6 +183,11 @@ jobs:
     permissions:
       contents: read
       actions: read
+      # The town data bucket's read role (below).
+      id-token: write
+    env:
+      TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
+      TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       towns: ${{ steps.plan.outputs.towns }}
@@ -271,6 +276,31 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+
+      # The run records of the towns kept in the town data bucket alone are read with boto3, at the engine's version
+      # (its requirements.txt).
+      - run: pip install boto3==1.43.106
+
+      # The town data bucket's read role, for the towns kept there alone ([town_data] mode = "store"), whose
+      # run records the plan reads are read from it (the engine's network.run_record() and network get), every such town at once. Its
+      # credentials are in this job's environment: they can only read. Without TOWN_DATA_READ_ROLE, or when they
+      # can't be had, those towns' files are read from their folders, which have none, with a warning, and the plan leaves them out (whether they're due isn't known).
+      - name: Whether the town data bucket is set
+        id: town-data
+        env:
+          ROLE: ${{ secrets.TOWN_DATA_READ_ROLE }}
+        run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Town data credentials
+        if: ${{ steps.town-data.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.TOWN_DATA_READ_ROLE }}
+          role-session-name: town-data-read-${{ github.run_id }}-${{ github.job }}
+          aws-region: ${{ secrets.TOWN_DATA_REGION }}
+          mask-aws-account-id: true
 
       # A town with a [digest] table, its signup form shown, is a town the scheduler sends the digest to, and
       # one without isn't: worker.yml makes the scheduler's list from the same configs, and this fails a pull
@@ -617,6 +647,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # The town data bucket's read role (below).
+      id-token: write
+    env:
+      TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
+      TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
     steps:
       # With its token saved in git's config: the commit step pushes with it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -645,6 +680,37 @@ jobs:
           cache-dependency-path: .publick-engine/requirements*.txt
 
       - run: pip install -r .publick-engine/requirements.txt
+
+      # The town data bucket's read role, for the towns kept there alone ([town_data] mode = "store"), whose
+      # word lists the join reads are read from it (the engine's network.run_record() and network get), every such town at once. Its
+      # credentials are in this job's environment: they can only read. Without TOWN_DATA_READ_ROLE, or when they
+      # can't be had, those towns' files are read from their folders, which have none, with a warning.
+      - name: Whether the town data bucket is set
+        id: town-data
+        env:
+          ROLE: ${{ secrets.TOWN_DATA_READ_ROLE }}
+        run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Town data credentials
+        if: ${{ steps.town-data.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.TOWN_DATA_READ_ROLE }}
+          role-session-name: town-data-read-${{ github.run_id }}-${{ github.job }}
+          aws-region: ${{ secrets.TOWN_DATA_REGION }}
+          mask-aws-account-id: true
+
+      # The words of the towns kept in the bucket alone, into their folders, beside the others' from git. A town
+      # whose words couldn't be read is named, and the join goes on without them. An engine without network get
+      # has no such towns.
+      - name: Get the words of the towns kept in the bucket alone
+        continue-on-error: true
+        run: |
+          if python -m pipeline.network get --help > /dev/null 2>&1; then
+            python -m pipeline.network get --file words.txt
+          fi
 
       # Every town's ordinary words (towns/*/data/words.txt, which each town's summary step writes), joined into
       # states/words.txt, which every town's translation and fact checks read beside its own summaries: the same
@@ -728,17 +794,18 @@ jobs:
         timeout-minutes: 5
         run: python -m playwright install-deps chromium
 
-      # The towns whose config keeps their data in the town data bucket as well as in git ([town_data] mode =
-      # "both") sync it there (.github/scripts/town-data.sh): a fetching run as the daily writer, a run that
-      # publishes without fetching (a push, a rebuild) as the publish writer, which saves only its record of the
-      # publish (data/published.json; the engine's pipeline/town_data.py). The job's credentials, from
-      # GitHub's OIDC for the bucket's role, last as long as a job may run. Without TOWN_DATA_ROLE, none, and no
-      # town syncs; their failure doesn't stop the towns, whose data git keeps.
+      # The towns whose config keeps their data in the town data bucket ([town_data] mode = "both", beside git's
+      # copy, or "store", the bucket alone) sync it there (.github/scripts/town-data.sh): a fetching run as the
+      # daily writer, a run that publishes without fetching (a push, a rebuild) as the publish writer, which saves
+      # only its record of the publish (data/published.json; the engine's pipeline/town_data.py), and any other run
+      # (a pull request's) reads the "store" towns' data and saves nothing, with the read role. The job's
+      # credentials, from GitHub's OIDC for the bucket's role, last as long as a job may run. Without the role's
+      # secret (TOWN_DATA_ROLE, TOWN_DATA_READ_ROLE), none: a "both" town runs from git's copy, and a "store" town
+      # isn't run.
       - name: Whether the town data bucket is set
         id: town-data
-        if: ${{ (needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && github.event_name != 'pull_request' }}
         env:
-          ROLE: ${{ secrets.TOWN_DATA_ROLE }}
+          ROLE: ${{ ((needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && github.event_name != 'pull_request') && secrets.TOWN_DATA_ROLE || secrets.TOWN_DATA_READ_ROLE }}
         run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Town data credentials
@@ -748,7 +815,7 @@ jobs:
         timeout-minutes: 5
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
-          role-to-assume: ${{ secrets.TOWN_DATA_ROLE }}
+          role-to-assume: ${{ ((needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && github.event_name != 'pull_request') && secrets.TOWN_DATA_ROLE || secrets.TOWN_DATA_READ_ROLE }}
           role-session-name: town-data-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
           aws-region: ${{ secrets.TOWN_DATA_REGION }}
           role-duration-seconds: 21600
@@ -852,11 +919,18 @@ jobs:
               .github/scripts/town-data.sh start daily "$town"
             elif [ -n "$DEPLOY" ]; then
               .github/scripts/town-data.sh start publish "$town"
+            else
+              .github/scripts/town-data.sh read "$town"
+            fi
+            # A town kept in the bucket alone whose data couldn't be pulled isn't run (the script says why).
+            if .github/scripts/town-data.sh blocked "$town"; then
+              status=1
+              continue
             fi
             python -m pipeline.network run --towns "$town" $FETCH $SOURCES $force $DEPLOY $sample --reports reports || status=1
             if [ "$COMMIT" = true ]; then
               if .publick-engine/.github/scripts/commit-data.sh "Update data for $town" "towns/$town/data"; then
-                .github/scripts/town-data.sh push daily "$town"
+                .github/scripts/town-data.sh push daily "$town" || status=1
               else
                 status=1
               fi
@@ -867,7 +941,7 @@ jobs:
                 python -m pipeline.network run --towns "$earlier" --collect --ready $DEPLOY --sample-checks || status=1
                 if [ "$COMMIT" = true ]; then
                   if .publick-engine/.github/scripts/commit-data.sh "Add summaries for $earlier" "towns/$earlier/data"; then
-                    .github/scripts/town-data.sh push daily "$earlier"
+                    .github/scripts/town-data.sh push daily "$earlier" || status=1
                   else
                     status=1
                   fi
@@ -885,7 +959,7 @@ jobs:
               python -m pipeline.network run --towns "$town" --collect $DEPLOY --sample-checks || status=1
               if [ "$COMMIT" = true ]; then
                 if .publick-engine/.github/scripts/commit-data.sh "Add summaries for $town" "towns/$town/data"; then
-                  .github/scripts/town-data.sh push daily "$town"
+                  .github/scripts/town-data.sh push daily "$town" || status=1
                 else
                   status=1
                 fi
@@ -965,7 +1039,8 @@ jobs:
           paths=()
           for town in "${towns[@]}"; do
             for f in run.json published.json; do
-              [ -f "towns/$town/data/$f" ] && paths+=("towns/$town/data/$f")
+              # Not a town kept in the bucket alone's: its folder is out of git (.github/scripts/town-data.sh).
+              [ -f "towns/$town/data/$f" ] && ! git check-ignore -q "towns/$town/data/$f" && paths+=("towns/$town/data/$f")
             done
           done
           [ ${#paths[@]} -eq 0 ] || .publick-engine/.github/scripts/commit-data.sh "Record publishing $TOWNS" "${paths[@]}"
@@ -1015,6 +1090,11 @@ jobs:
     permissions:
       contents: read
       issues: write
+      # The town data bucket's read role (below).
+      id-token: write
+    env:
+      TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
+      TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
     steps:
       # Outside a pull request, the branch as it is now: with the data (and run records) this run's towns committed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1046,6 +1126,27 @@ jobs:
 
       # At the engine's version (its requirements.txt), since it runs with the storage keys.
       - run: pip install boto3==1.43.106
+
+      # The town data bucket's read role, for the towns kept there alone ([town_data] mode = "store"), whose
+      # run records the homepage, the status page, and the issues below read are read from it (the engine's network.run_record() and network get), every such town at once. Its
+      # credentials are in this job's environment: they can only read. Without TOWN_DATA_READ_ROLE, or when they
+      # can't be had, those towns' files are read from their folders, which have none, with a warning.
+      - name: Whether the town data bucket is set
+        id: town-data
+        env:
+          ROLE: ${{ secrets.TOWN_DATA_READ_ROLE }}
+        run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Town data credentials
+        if: ${{ steps.town-data.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.TOWN_DATA_READ_ROLE }}
+          role-session-name: town-data-read-${{ github.run_id }}-${{ github.job }}
+          aws-region: ${{ secrets.TOWN_DATA_REGION }}
+          mask-aws-account-id: true
 
       # The town lists, from towns/.
       - name: Build the homepage

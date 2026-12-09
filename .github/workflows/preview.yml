@@ -54,6 +54,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      # The town data bucket's read role (below).
+      id-token: write
     steps:
       # Before either is used: a town's folder name, and a git ref in one line.
       - name: Check the inputs
@@ -77,6 +81,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /engine-version
+            /.github/scripts/
             /defaults/
             /states/
             /towns/${{ inputs.town }}/
@@ -108,6 +113,39 @@ jobs:
         with:
           python-version: "3.12"
 
+      # A town kept in the town data bucket alone ([town_data] mode = "store") has its data there: the read role's
+      # credentials, for the pull below alone (.github/scripts/town-data.sh). The role trusts the main branch's runs,
+      # so such a town's preview is run from main. Without them, it isn't built.
+      - name: Whether the town data bucket is set
+        id: town-data
+        env:
+          ROLE: ${{ secrets.TOWN_DATA_READ_ROLE }}
+        run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Town data credentials
+        id: town-data-keys
+        if: ${{ steps.town-data.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.TOWN_DATA_READ_ROLE }}
+          role-session-name: town-data-read-${{ github.run_id }}-${{ github.job }}
+          aws-region: ${{ secrets.TOWN_DATA_REGION }}
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Keep the town data credentials for the pull
+        if: ${{ steps.town-data-keys.outcome == 'success' }}
+        env:
+          TOWN_DATA_KEY: ${{ steps.town-data-keys.outputs.aws-access-key-id }}
+          TOWN_DATA_SECRET: ${{ steps.town-data-keys.outputs.aws-secret-access-key }}
+          TOWN_DATA_TOKEN: ${{ steps.town-data-keys.outputs.aws-session-token }}
+          TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
+          TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
+        run: .github/scripts/town-data.sh keep
+
       - name: Build the preview
         env:
           TOWN: ${{ inputs.town }}
@@ -118,6 +156,11 @@ jobs:
           pip install -r .publick-engine/requirements.txt
           if ! grep -q -- '"--preview"' .publick-engine/pipeline/build_site.py; then
             echo "::error::The engine at $ENGINE has no build_site --preview: preview a branch that has it, or wait for a release that does."
+            exit 1
+          fi
+          # A town kept in the bucket alone: its data, as it is now (nothing for any other town).
+          .github/scripts/town-data.sh read "$TOWN"
+          if .github/scripts/town-data.sh blocked "$TOWN"; then
             exit 1
           fi
           cd "towns/$TOWN"

@@ -35,6 +35,13 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    # A town's run record with the publish since, from its folder or, for a town kept in the town data bucket alone,
+    # from the bucket (the engine, on PYTHONPATH in the network workflow).
+    from pipeline.network import run_record
+except ImportError:  # Without the engine: every town's from its folder (with_published() below).
+    run_record = None
+
 ROOT = Path(__file__).resolve().parent.parent
 # A town's line in the issue's list, as engine.yml writes it: "- <town folder>".
 TOWN_LINE = re.compile(r"^- ([a-z0-9][a-z0-9-]*)\s*$", re.MULTILINE)
@@ -68,11 +75,17 @@ def publish(root: Path, town: str, since: datetime, engine: tuple[int, ...]) -> 
     """The town's publish after `since`, on `engine` or later, from its run record: {"at", "engine"};
     None while it hasn't published so since, or isn't in towns/."""
     data = root / "towns" / town / "data"
-    try:
-        run = json.loads((data / "run.json").read_text())
-    except (OSError, ValueError):
-        return None
-    run = with_published(run, data / "published.json")
+    if run_record is not None and (root / "towns" / town).is_dir():
+        try:
+            run = run_record(root, town)
+        except (OSError, ValueError):
+            return None
+    else:
+        try:
+            run = json.loads((data / "run.json").read_text())
+        except (OSError, ValueError):
+            return None
+        run = with_published(run, data / "published.json")
     if not (isinstance(run, dict) and run.get("deployed") is True):
         return None
     at = when(run.get("published_at") or run.get("finished_at"))
