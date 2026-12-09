@@ -44,7 +44,8 @@ name: Worker
 on:
   push:
     branches: [main]
-    paths: [engine-version, wrangler.scheduler.toml, "towns/*/config/*.toml", "defaults/**", scripts/digest_towns.py]
+    paths: [engine-version, wrangler.scheduler.toml, .github/workflows/recordings.yml, "towns/*/config/*.toml", "defaults/**",
+            scripts/digest_towns.py]
   workflow_dispatch:
 
 permissions:
@@ -61,8 +62,9 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      # The files at the top (the Workers' configs, engine-version), and what the digest's towns are made
-      # from: the towns' configs, the settings they share (defaults/), and the script.
+      # The files at the top (the Workers' configs, engine-version), the recordings workflow (whose schedule
+      # the scheduler's RECORDINGS_CRON is checked against), and what the digest's towns are made from: the
+      # towns' configs, the settings they share (defaults/), and the script.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -71,6 +73,7 @@ jobs:
           sparse-checkout: |
             /*
             !/*/
+            /.github/workflows/recordings.yml
             /defaults/
             /towns/*/config/
             /scripts/digest_towns.py
@@ -101,8 +104,10 @@ jobs:
           # Each Worker's files in the engine's worker/ (digest.js is in both).
           scheduler_files=(worker/scheduler-index.js worker/scheduler.js worker/digest.js worker/search.js worker/package.json)
           sites_files=(worker/index.js worker/sites.js worker/digest.js worker/package.json)
-          # The scheduler's config here, and what the digest's towns are made from.
-          scheduler_config=(wrangler.scheduler.toml 'towns/*/config/*.toml' defaults scripts/digest_towns.py)
+          # The scheduler's config here, the recordings workflow whose schedule it repeats, and what the digest's
+          # towns are made from.
+          scheduler_config=(wrangler.scheduler.toml .github/workflows/recordings.yml 'towns/*/config/*.toml' defaults
+                            scripts/digest_towns.py)
           scheduler=true; sites=true; sites_changed=false; old=""
           if [ "$EVENT" = push ]; then
             sites=false
