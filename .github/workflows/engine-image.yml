@@ -4,7 +4,9 @@
 # an image of another release than engine-version's (workers/recordings-town.sh), so a town waits for its next run
 # rather than run the wrong engine while this builds. A release's image is built once: when its tag is already
 # there, only `current` moves. Run it by hand (Actions -> Engine image -> Run workflow) to build a release again for
-# `current`, or another release without moving `current`. Without ENGINE_IMAGE_ROLE it does nothing.
+# `current`, or another release without moving `current`, or an engine commit (tagged commit-<sha>) to check an image
+# before its release. `current` moves to a build that isn't engine-version's only when asked; the jobs refuse it, and
+# engine-version's next move puts `current` back. Without ENGINE_IMAGE_ROLE it does nothing.
 name: Engine image
 
 on:
@@ -15,17 +17,22 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: An engine release tag to build (empty for the one engine-version pins, which also moves `current`)
+        description: An engine release tag, or a full engine commit id, to build (empty for the one engine-version pins, which also moves `current`)
         type: string
         default: ""
+      current:
+        description: Also tag this build `current` (for a check on staging before a release)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# One run at a time per release asked for, and the runs for engine-version (on a push, or by hand with no version)
-# share one group, so a build of another release can't take the place of a run waiting to move `current`.
+# One run at a time per build asked for; every run that may move `current` (engine-version's, on a push or by hand
+# with no version, and any run asked to) shares one group, so two can't race for `current`, and a build of another
+# release can't take the place of a run waiting to move it.
 concurrency:
-  group: engine-image-${{ inputs.version || 'pinned' }}
+  group: engine-image-${{ (inputs.current || !inputs.version) && 'current' || inputs.version }}
   cancel-in-progress: false
 
 jobs:
@@ -61,15 +68,21 @@ jobs:
         id: release
         env:
           ASKED: ${{ inputs.version }}
+          MOVE: ${{ inputs.current }}
         run: |
           pinned=$(tr -d '[:space:]' < engine-version)
           version="${ASKED:-$pinned}"
-          if ! [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::An engine release is a tag like v1.126.0, not: $version"
+          if [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            ref="$version" tag="$version"
+          elif [[ "$version" =~ ^[0-9a-f]{40}$ ]]; then
+            ref="$version" tag="commit-$version"
+          else
+            echo "::error::Give an engine release tag like v1.126.0, or a full 40-character commit id, not: $version"
             exit 1
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "current=$([ "$version" = "$pinned" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+          echo "current=$([ "$version" = "$pinned" ] || [ "$MOVE" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - if: steps.gate.outputs.ready == 'true'
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -102,7 +115,7 @@ jobs:
         with:
           persist-credentials: false
           repository: publick-org/publick-engine
-          ref: ${{ steps.release.outputs.version }}
+          ref: ${{ steps.release.outputs.ref }}
           path: .publick-engine
 
       - name: Build and push
