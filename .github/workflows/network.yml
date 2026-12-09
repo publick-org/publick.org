@@ -1572,11 +1572,16 @@ jobs:
           mkdir -p reports
           python -m pipeline.network report reports
 
-  # Once a day: delete builds beyond the newest ten for each site, and files no kept build uses.
+  # Once a day: delete builds beyond the newest ten for each site, and files no kept build uses; then check that the
+  # second sites bucket serves every site as the first does.
   prune:
     needs: [plan, towns, aws]
     if: ${{ !cancelled() && needs.plan.outputs.prune == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The second sites bucket's write role (below).
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1599,3 +1604,63 @@ jobs:
           SITES_ACCESS_KEY_ID: ${{ secrets.SITES_ACCESS_KEY_ID }}
           SITES_SECRET_ACCESS_KEY: ${{ secrets.SITES_SECRET_ACCESS_KEY }}
         run: python -m pipeline.deploy prune --keep 10
+
+      # Every site's live build in the second sites bucket against the first (the engine's deploy compare: the
+      # start of each site's current.json in each), with the sites write role, on main with SITES_MIRROR_ROLE and
+      # SITES_MIRROR_BUCKET set. A site that differs, is missing from either, or can't be read is a warning, named
+      # in the job's summary; the run doesn't fail for it.
+      - name: Whether the second sites bucket is set
+        id: sites-mirror-set
+        env:
+          MAIN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+          ROLE: ${{ secrets.SITES_MIRROR_ROLE }}
+          BUCKET: ${{ secrets.SITES_MIRROR_BUCKET }}
+        run: echo "set=$([ "$MAIN" = true ] && [ -n "$ROLE" ] && [ -n "$BUCKET" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Second sites bucket credentials
+        id: sites-mirror
+        if: ${{ steps.sites-mirror-set.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.SITES_MIRROR_ROLE }}
+          role-session-name: sites-write-${{ github.run_id }}-${{ github.job }}
+          aws-region: ${{ secrets.SITES_MIRROR_REGION }}
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Compare the second sites bucket with the first
+        if: ${{ steps.sites-mirror.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          SITES_ENDPOINT: ${{ secrets.SITES_ENDPOINT }}
+          SITES_BUCKET: ${{ secrets.SITES_BUCKET }}
+          SITES_ACCESS_KEY_ID: ${{ secrets.SITES_ACCESS_KEY_ID }}
+          SITES_SECRET_ACCESS_KEY: ${{ secrets.SITES_SECRET_ACCESS_KEY }}
+          SITES_MIRROR_BUCKET: ${{ secrets.SITES_MIRROR_BUCKET }}
+          SITES_MIRROR_REGION: ${{ secrets.SITES_MIRROR_REGION }}
+          SITES_MIRROR_ACCESS_KEY_ID: ${{ steps.sites-mirror.outputs.aws-access-key-id }}
+          SITES_MIRROR_SECRET_ACCESS_KEY: ${{ steps.sites-mirror.outputs.aws-secret-access-key }}
+          SITES_MIRROR_SESSION_TOKEN: ${{ steps.sites-mirror.outputs.aws-session-token }}
+        run: |
+          if ! python -m pipeline.deploy --help | grep -q compare; then
+            echo "::notice::This engine can't compare the two sites buckets."
+            exit 0
+          fi
+          status=0
+          # Its warnings, after its result, stay in the log as well.
+          python -m pipeline.deploy compare | tee "$RUNNER_TEMP/compare.out" || status=$?
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+          r = json.JSONDecoder().raw_decode(open(os.path.join(os.environ["RUNNER_TEMP"], "compare.out")).read())[0]
+          print(f"### Second sites bucket: {r['same']} of {r['sites']} sites the same")
+          for name, what in (("differ", "Another build"), ("missing", "Missing"), ("extra", "Only in the second")):
+              if r[name]:
+                  print(f"- {what}: {', '.join(r[name])}")
+          for domain, error in r["failed"].items():
+              print(f"- Couldn't compare {domain}: {error}")
+          EOF
+          exit $status
