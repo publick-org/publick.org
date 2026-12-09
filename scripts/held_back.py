@@ -86,14 +86,17 @@ def publish(root: Path, town: str, since: datetime, engine: tuple[int, ...]) -> 
 
 def with_published(run, path: Path):
     """The run record with the publish a later run recorded beside it (the engine's published.json, written by a
-    run that publishes without fetching), if that publish followed this run: one that followed an earlier run is
-    past."""
+    run that publishes without fetching), if that publish followed this run and the run's own last publish: one
+    that followed an earlier run is past."""
     try:
         published = json.loads(path.read_text())
     except (OSError, ValueError):
         return run
     if not (isinstance(run, dict) and isinstance(published, dict) and published.get("published_at")
             and published.get("fetched_at") == run.get("finished_at")):
+        return run
+    # One the run record's own later publish (a summaries collect's, in the daily job) has replaced.
+    if run.get("published_at") and str(run["published_at"]) >= str(published["published_at"]):
         return run
     return {**run, "deployed": True, "published_at": published["published_at"],
             "published_engine": published.get("engine")}
