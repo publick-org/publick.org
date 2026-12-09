@@ -61,7 +61,8 @@ def image_ready(ecr, repository: str, engine: str) -> str | None:
     except Exception as e:  # botocore's ImageNotFoundException, or the registry unreachable
         return f"no image of engine {engine} ({type(e).__name__})"
     if "current" not in (images[0].get("imageTags") or []):
-        return f"the current image isn't engine {engine} yet"
+        return (f"the current image isn't engine {engine} (not built yet, or moved to another build by hand: run "
+                f"Engine image with no version to put it back)")
     return None
 
 
