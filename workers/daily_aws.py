@@ -10,14 +10,20 @@ and the commands its workers use.
               wait for the next run. Then marks each town queued in the daily table (DAILY_TABLE), unless its run from
               an earlier send is still queued or running, and puts an item a town on the daily queue
               (DAILY_QUEUE_URL), in the town's message group (<town>:daily, or <town>:publish for a run that only
-              publishes), so one town's runs never overlap. The queue's feeder submits a Batch job for each
-              (publick-internal's infra/production/daily.tf). It doesn't wait for them: each town's run record, which
+              publishes), so one town's runs never overlap. The queue's feeder submits a Batch job for each. It
+              doesn't wait for them: each town's run record, which
               its job pushes, is what the home job reads, then or at its next run. It says how many items wait, and
               how many went to the dead-letter queue.
     keep      (a worker) Keeps its item hidden while the run goes on, every 10 minutes, until stopped.
-    finish    (a worker) Deletes its item and the town's queued mark: the run is over, whatever its result.
+    hold      (a worker stopped by a signal) Hides its item for HOLD_SECONDS, so Batch's next attempt of the job,
+              not a new job, runs the town again.
+    ran       (a worker, first) Exits 4 if the item has already been finished: a job given it again with a handle
+              that had gone stale doesn't run the town a second time.
+    finish    (a worker) Records the item done, deletes it, and takes away the town's queued mark: the run is over,
+              whatever its result.
     follow    (a worker) Puts the item that follows on the queue: a collect of the town's summaries batch, due
-              BATCH_WAIT later, in the town's group, behind this one.
+              BATCH_WAIT later, in the town's group, behind this one. Its attempts count from 1 again for a new
+              batch (one the last collect sent, such as its translations).
     gate      (the engine's PUBLICK_VENDOR_GATE) `gate acquire <vendor> <holder>` and `gate release <vendor> <holder>`:
               a turn at a vendor that limits how many towns read it at once (workers/vendor-limits.json, a vendor's
               name to its limit), held in the daily table until released or its lease runs out. A vendor with no
@@ -25,7 +31,8 @@ and the commands its workers use.
 
 The item, a JSON object: kind (daily, collect, publish), town (its folder), commit (this repository's, on main, whose
 workers/ the job runs), run (the workflow run that sent it), and the run's options: fetch, deploy, sources, sample,
-force, batch (summaries sent as a batch), allowance_share and backlog_share (the budget job's), attempt (a collect's).
+force, batch (summaries sent as a batch), allowance_share and backlog_share (the budget job's), attempt and
+batch_id (a collect's).
 
 Run dispatch with AWS credentials that may send to the queue, read its attributes, write the daily table, and
 describe the images:
@@ -38,6 +45,7 @@ describe the images:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import random
@@ -46,12 +54,16 @@ import time
 from pathlib import Path
 
 SEND_AT_ONCE = 10
-# The image tag the daily jobs run (infra's module.daily image_tag).
+# The image tag the daily jobs run.
 IMAGE_TAG = "current-daily"
 # How long an item stays hidden after each keep: past the next keep, so a worker that stops keeping it (killed)
 # gives it back soon after.
 KEEP_SECONDS = 1800
 KEEP_EVERY = 600
+# How long a stopped worker's item stays hidden for Batch's next attempt: a Spot instance's replacement can wait.
+HOLD_SECONDS = 3 * 3600
+# How long a finished item's record is kept: longer than the queue keeps an item (4 days).
+DONE_DAYS = 5
 # A summaries batch is asked for again this long after it was sent; the last try waits for it, or gives it up, as
 # the towns job's last collect does.
 BATCH_WAIT = 1800
@@ -118,7 +130,9 @@ def item_for(town: str, args, kind: str) -> dict:
 
 
 def dedup(item: dict) -> str:
-    return f"{item['run']}-{item['kind']}-{item.get('attempt', 0)}-{item['town']}"[:128]
+    """The item's own id: its run, kind and town, and for a collect, its batch and attempt."""
+    batch = hashlib.sha256(item["batch_id"].encode()).hexdigest()[:10] + "-" if item.get("batch_id") else ""
+    return f"{item['run']}-{item['kind']}-{batch}{item.get('attempt', 0)}-{item['town']}"[:128]
 
 
 def send(sqs, queue: str, items: list[dict]) -> dict[str, str]:
@@ -148,7 +162,8 @@ def mark_queued(table, item: dict, now: float) -> bool:
     """The town's group marked queued, unless an earlier send's mark still stands; True if marked."""
     try:
         table.put_item(Item={"key": f"queued:{group(item['kind'], item['town'])}",
-                             "until": int(now + QUEUED_HOURS * 3600), "run": item["run"]},
+                             "until": int(now + QUEUED_HOURS * 3600), "run": item["run"],
+                             "expires": int(now + QUEUED_HOURS * 3600 + 86400)},
                        ConditionExpression="attribute_not_exists(#k) OR #u < :now",
                        ExpressionAttributeNames={"#k": "key", "#u": "until"},
                        ExpressionAttributeValues={":now": int(now)})
@@ -160,7 +175,14 @@ def mark_queued(table, item: dict, now: float) -> bool:
 
 
 def unmark(table, item: dict) -> None:
-    table.delete_item(Key={"key": f"queued:{group(item['kind'], item['town'])}"})
+    """The town's queued mark taken away, if it's this item's run's: not a later send's."""
+    try:
+        table.delete_item(Key={"key": f"queued:{group(item['kind'], item['town'])}"},
+                          ConditionExpression="#r = :run", ExpressionAttributeNames={"#r": "run"},
+                          ExpressionAttributeValues={":run": item["run"]})
+    except Exception as e:
+        if not conditional_failed(e):
+            raise
 
 
 def image_ready(ecr, repository: str, engine: str) -> str | None:
@@ -187,8 +209,8 @@ def queue_state(sqs, queue: str) -> None:
         return
     print(f"The daily queue: {here[names[0]]} items waiting, {here[names[1]]} taken by jobs or deferred.")
     if lost:
-        print(f"::error::{lost} items are in the daily dead-letter queue: their towns failed ten times "
-              f"(RUNBOOK.md, Daily runs on AWS Batch).")
+        print(f"::error::{lost} items are in the daily dead-letter queue: "
+              f"each was received ten times without being finished.")
 
 
 def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
@@ -200,22 +222,34 @@ def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
         return 1
     kind = "daily" if args.fetch or not args.deploy else "publish"
     now = now or time.time()
-    items, still = [], []
-    for town in towns:
-        new = item_for(town, args, kind)
-        (items if mark_queued(table, new, now) else still).append(new)
+    queue = env["DAILY_QUEUE_URL"]
+    items, still, failed = [], [], {}
+    # A chunk at a time, marked then sent, so a job stopped between the two leaves at most a chunk marked unsent.
+    for i in range(0, len(towns), SEND_AT_ONCE):
+        marked = []
+        for town in towns[i:i + SEND_AT_ONCE]:
+            new = item_for(town, args, kind)
+            try:
+                (marked if mark_queued(table, new, now) else still).append(new)
+            except Exception as e:  # botocore's errors: this town waits for the next run
+                failed[town] = f"not marked queued: {type(e).__name__}: {e}"
+        not_sent = send(sqs, queue, marked)
+        for new in marked:
+            if new["town"] in not_sent:
+                try:
+                    unmark(table, new)
+                except Exception:  # the mark runs out by itself
+                    pass
+        failed.update(not_sent)
+        items += marked
     if still:
         print(f"::notice::Still queued or running from an earlier run, so not sent again: "
               f"{', '.join(i['town'] for i in still)}")
-    failed = send(sqs, env["DAILY_QUEUE_URL"], items)
-    for item in items:
-        if item["town"] in failed:
-            unmark(table, item)
     sent = [i["town"] for i in items if i["town"] not in failed]
     print(f"Sent {len(sent)} towns to the daily queue: {', '.join(sent) or 'none'}")
     for town, why in failed.items():
         print(f"::error::{town}: its daily run on AWS: {why}")
-    queue_state(sqs, env["DAILY_QUEUE_URL"])
+    queue_state(sqs, queue)
     return 1 if failed else 0
 
 
@@ -235,11 +269,29 @@ def keep(sqs, env=os.environ, sleep=time.sleep, rounds: int | None = None) -> No
         sleep(KEEP_EVERY)
 
 
-def finish(sqs, table, current: dict, env=os.environ) -> None:
+def hold(sqs, env=os.environ) -> None:
+    sqs.change_message_visibility(QueueUrl=env["QUEUE_URL"], ReceiptHandle=env["RECEIPT_HANDLE"],
+                                  VisibilityTimeout=HOLD_SECONDS)
+
+
+def done_key(current: dict) -> str:
+    return f"done:{dedup(current)}"
+
+
+def done(table, current: dict) -> bool:
+    return bool(table.get_item(Key={"key": done_key(current)}, ConsistentRead=True).get("Item"))
+
+
+def finish(sqs, table, current: dict, env=os.environ, now=None) -> None:
+    now = now or time.time()
+    try:  # first, so that if the delete fails and the item comes back, its next job sees it's done
+        table.put_item(Item={"key": done_key(current), "expires": int(now + DONE_DAYS * 86400)})
+    except Exception as e:  # botocore's errors
+        print(f"::warning::the item couldn't be recorded done ({type(e).__name__})")
     try:
         sqs.delete_message(QueueUrl=env["QUEUE_URL"], ReceiptHandle=env["RECEIPT_HANDLE"])
-    except Exception as e:  # a handle no longer current (the item came back): it runs again, and its lock holds it
-        print(f"::warning::the item couldn't be deleted ({type(e).__name__}); it may run once more")
+    except Exception as e:  # a handle no longer current (the item came back): its next job finds it done
+        print(f"::warning::the item couldn't be deleted ({type(e).__name__}); its next job finds it done")
     if current["kind"] != "collect":
         try:
             unmark(table, current)
@@ -247,12 +299,14 @@ def finish(sqs, table, current: dict, env=os.environ) -> None:
             print(f"::warning::the town's queued mark couldn't be taken away ({type(e).__name__})")
 
 
-def follow(sqs, current: dict, now: float, env=os.environ) -> str | None:
-    """The town's next collect on the queue, unless the batch has been asked for too often; why not, else None."""
-    attempt = int(current.get("attempt", 0)) + 1
+def follow(sqs, current: dict, batch_id: str, now: float, env=os.environ) -> str | None:
+    """The town's next collect of batch `batch_id` on the queue, unless it has been asked for too often; why not,
+    else None. A batch other than the one this item collected starts its attempts again."""
+    same = current.get("kind") == "collect" and current.get("batch_id") == batch_id
+    attempt = int(current.get("attempt", 0)) + 1 if same else 1
     if attempt > COLLECT_ATTEMPTS:
         return f"the summaries batch wasn't collected after {COLLECT_ATTEMPTS} tries"
-    nxt = {**current, "kind": "collect", "attempt": attempt, "not_before": int(now + BATCH_WAIT)}
+    nxt = {**current, "kind": "collect", "attempt": attempt, "batch_id": batch_id, "not_before": int(now + BATCH_WAIT)}
     failed = send(sqs, env["DAILY_QUEUE_URL"], [nxt])
     return failed.get(current["town"])
 
@@ -333,8 +387,10 @@ def main() -> int:
     d.add_argument("--full-towns", default="")
     d.add_argument("--allowance-share", default="")
     d.add_argument("--backlog-share", default="")
-    for name in ("keep", "finish", "follow"):
+    for name in ("keep", "hold", "ran", "finish"):
         sub.add_parser(name)
+    f = sub.add_parser("follow")
+    f.add_argument("batch_file", type=Path, help="the town's data/summary-batch.json")
     s = sub.add_parser("split")
     s.add_argument("--root", type=Path, default=Path.cwd())
     g = sub.add_parser("gate")
@@ -356,10 +412,16 @@ def main() -> int:
         return dispatch(args, sqs, daily_table(), boto3.client("ecr", config=config))
     if args.command == "keep":
         keep(sqs)
+    elif args.command == "hold":
+        hold(sqs)
+    elif args.command == "ran":
+        return 4 if done(daily_table(), item()) else 0
     elif args.command == "finish":
         finish(sqs, daily_table(), item())
     elif args.command == "follow":
-        if why := follow(sqs, item(), time.time()):
+        batch_id = str(json.loads(args.batch_file.read_text()).get("id") or "")
+        why = follow(sqs, item(), batch_id, time.time()) if batch_id else "the batch file names no batch"
+        if why:
             print(f"::warning::{item()['town']}: no collect sent: {why}")
             return 1
     return 0

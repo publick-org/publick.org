@@ -1154,7 +1154,7 @@ jobs:
           retention-days: 7
 
   # The towns set to `[runs] daily = "aws"`: an item a town on AWS Batch's daily queue, whose feeder submits a job
-  # for each (workers/daily_aws.py dispatch; publick-internal's infra/production/daily.tf). Each job runs
+  # for each (workers/daily_aws.py dispatch). Each job runs
   # workers/daily-town.sh at this job's commit, with the plan's options, as the towns job runs a town, and pushes the
   # town's run record, which the home job reads: this run's, for a job done before it, else the next run's. It
   # doesn't wait for the jobs; a town still queued or running from an earlier run isn't sent again. Without

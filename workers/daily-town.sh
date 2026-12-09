@@ -27,8 +27,9 @@
 set -euo pipefail
 
 : "${ITEM:?}" "${RECEIPT_HANDLE:?}" "${QUEUE_URL:?}" "${AWS_BATCH_JOB_ID:?}" "${TOWN_DATA_BUCKET:?}"
-# The run's own deadline, half an hour inside Batch's (infra's daily_job_timeout_seconds, 3 hours).
+# The run's own deadline, half an hour inside the job's (3 hours).
 HOURS="${HOURS:-2.5}"
+export AWS_DEFAULT_REGION="${TOWN_DATA_REGION:-${AWS_DEFAULT_REGION:-}}"
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 aws_py() { python3 "$root/workers/daily_aws.py" "$@"; }
@@ -54,7 +55,7 @@ for share in ("allowance_share", "backlog_share"):
 attempt = item.get("attempt", 0)
 if not isinstance(attempt, int):
     raise SystemExit(f"Not an attempt: {attempt!r}")
-values = {"TOWN": town, "KIND": kind, "NETWORK_COMMIT": item.get("commit", ""), "SOURCES": sources,
+values = {"FOLDER": town, "KIND": kind, "NETWORK_COMMIT": item.get("commit", ""), "SOURCES": sources,
           "FETCH": "1" if item.get("fetch") else "", "DEPLOY": "1" if item.get("deploy") else "",
           "SAMPLE": "1" if item.get("sample") else "", "FORCE": "1" if item.get("force") else "",
           "BATCH": "1" if item.get("batch") else "", "ALLOWANCE_SHARE": str(item.get("allowance_share") or ""),
@@ -65,20 +66,29 @@ PY
   give_up "The item can't be read."
 fi
 eval "$fields"
-export TOWN
+
+# Given again with a handle that had gone stale (its job's attempt outlived the item's hiding): already run.
+set +e
+aws_py ran
+seen=$?
+set -e
+[ "$seen" = 4 ] && give_up "Already run; finished again with this handle." 0
 
 [ "$(git -C "$root" rev-parse HEAD)" = "$NETWORK_COMMIT" ] || give_up "The checkout isn't at $NETWORK_COMMIT."
 # Files people write once, at setup, stay in git (the engine's town_data.IN_GIT); the rest comes from the bucket.
-git -C "$root" sparse-checkout set --no-cone /workers/ /defaults/ /states/ /engine-version "/towns/$TOWN/config/" \
-  "/towns/$TOWN/data/README.md" "/towns/$TOWN/data/static/"
-[ -d "$root/towns/$TOWN/config" ] || give_up "No town folder towns/$TOWN at $NETWORK_COMMIT."
+git -C "$root" sparse-checkout set --no-cone /workers/ /defaults/ /states/ /engine-version "/towns/$FOLDER/config/" \
+  "/towns/$FOLDER/data/README.md" "/towns/$FOLDER/data/static/"
+[ -d "$root/towns/$FOLDER/config" ] || give_up "No town folder towns/$FOLDER at $NETWORK_COMMIT."
 
 pinned=$(cat "$root/engine-version")
 if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ] || [ "${PUBLICK_IMAGE_FLAVOR:-}" != daily ]; then
   give_up "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown} (${PUBLICK_IMAGE_FLAVOR:-no flavor}); engine-version pins $pinned, daily. Not run."
 fi
 
-export PUBLICK_TOWN_DIR="$root/towns/$TOWN" PUBLICK_NETWORK_DIR="$root" AWS_DEFAULT_REGION="${TOWN_DATA_REGION:-${AWS_DEFAULT_REGION:-}}"
+export PUBLICK_TOWN_DIR="$root/towns/$FOLDER" PUBLICK_NETWORK_DIR="$root"
+# The engine's TOWN is the town's config file's name, not its folder's.
+TOWN=$(basename "$PUBLICK_TOWN_DIR"/config/*.toml .toml)
+export TOWN
 cd /engine
 
 set +e
@@ -100,7 +110,7 @@ set -e
 [ "$checked" = 0 ] || give_up "The town's config couldn't be read. Not run."
 
 # The item stays hidden while the run goes on.
-aws_py keep &
+python3 "$root/workers/daily_aws.py" keep &
 keeper=$!
 
 writer=daily; [ "$KIND" = publish ] && writer=publish
@@ -125,7 +135,7 @@ if [ -n "$ALLOWANCE_SHARE" ]; then
     PUBLICK_SUMMARY_ALLOWANCE=0 PUBLICK_SUMMARY_BACKLOG_ALLOWANCE=0
 fi
 [ -n "$BATCH" ] && export PUBLICK_SUMMARY_BATCH=1
-args=(--root "$root" --towns "$TOWN" --reports /tmp/reports)
+args=(--root "$root" --towns "$FOLDER" --reports /tmp/reports)
 [ -n "$DEPLOY" ] && args+=(--deploy)
 last_collect=$(python3 -c "import sys; sys.path.insert(0, '$root/workers'); import daily_aws; print(daily_aws.COLLECT_ATTEMPTS)")
 case "$KIND" in
@@ -153,9 +163,11 @@ stop_run() {
   wait "$run" || true
 }
 stopped() {
-  echo "Stopped: saving what the run finished; the town runs again."
+  echo "Stopped: saving what the run finished; the job's next attempt runs the town again."
   stop_run
   town_data push || true
+  kill "$keeper" 2>/dev/null || true
+  aws_py hold || echo "The item couldn't be held for the next attempt; the queue gives it again." >&2
   exit 143
 }
 out_of_time() {
@@ -176,7 +188,7 @@ town_data push || give_up "$TOWN's run finished but its data couldn't be pushed.
 
 # Summaries sent as a batch are collected once it's due: a collect, behind this item in the town's group.
 if [ "$KIND" != publish ] && [ -n "$BATCH" ] && [ -f "$data/summary-batch.json" ]; then
-  aws_py follow || status=1
+  aws_py follow "$data/summary-batch.json" || status=1
 fi
 aws_py finish
 exit "$status"
