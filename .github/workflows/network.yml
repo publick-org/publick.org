@@ -1653,8 +1653,9 @@ jobs:
             exit 0
           fi
           status=0
-          # Previews are published to the first bucket alone (preview.yml). Its warnings, after its result, stay in
-          # the log as well; its own status, not tee's, is the step's.
+          # Previews are left out: one run from a branch other than main is in the first bucket alone, and each
+          # bucket takes its own down (preview.yml). Its warnings, after its result, stay in the log as well; its own
+          # status, not tee's, is the step's.
           python -m pipeline.deploy compare --ignore 'preview-*' | tee "$RUNNER_TEMP/compare.out" || true
           status=${PIPESTATUS[0]}
           python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"

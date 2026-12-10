@@ -17,7 +17,8 @@ A site is deleted only when both are true:
 So a town whose own address began with "preview-" would be left alone, and so
 is anything under sites/ this doesn't recognize: only a site's own manifests
 (current.json, builds/<build>.json) are ever deleted. It lists the bucket by
-the "sites/preview-" prefix: its work grows with the previews, not the towns.
+the "sites/preview-" prefix, a folder at a time: its work grows with the
+previews and their builds, not the towns or the previews' files.
 
 Each site is listed again just before it is judged, and its manifest's date
 is read again with the manifest, so one published again while this runs is
@@ -26,12 +27,20 @@ found right after it, and its build made live again. One site's failure (a manif
 deletion refused) doesn't stop the others: each is reported as it happens,
 and the run fails at the end if any did.
 
+The bucket is Cloudflare R2's (SITES_ENDPOINT) or Amazon S3's (SITES_REGION,
+with a role's SITES_SESSION_TOKEN beside its keys, as the second sites bucket
+has it). --hosts only lists the previews in the bucket, one address a line, for
+the Preview workflow to prune each one in the second sites bucket, where a
+preview's files are kept under its own folder (the engine's SITES_BLOBS=site).
+
 --check-site DIR is for the Preview workflow, before it publishes: it fails
 unless DIR was built as a preview, by the same test, so that nothing is
 published at a preview's address that this would later refuse to take down.
 
     SITES_ENDPOINT=... SITES_BUCKET=... SITES_ACCESS_KEY_ID=... SITES_SECRET_ACCESS_KEY=... \\
         python scripts/expire_previews.py [--days 7] [--dry-run]
+    SITES_REGION=... SITES_BUCKET=... SITES_ACCESS_KEY_ID=... SITES_SECRET_ACCESS_KEY=... SITES_SESSION_TOKEN=... \\
+        python scripts/expire_previews.py [--hosts]
     python scripts/expire_previews.py --check-site _site
 """
 
@@ -60,6 +69,38 @@ def list_objects(client, bucket: str, prefix: str) -> list[dict]:
             for o in page.get("Contents", [])]
 
 
+def list_folder(client, bucket: str, prefix: str) -> tuple[list[dict], list[str]]:
+    """The objects directly under prefix, and the folders under it: one listing entry a folder, however many
+    files it holds."""
+    objects, folders = [], []
+    for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix, Delimiter="/"):
+        objects += page.get("Contents", [])
+        folders += [p["Prefix"] for p in page.get("CommonPrefixes", [])]
+    return objects, folders
+
+
+def site_hosts(client, bucket: str) -> list[str]:
+    """The addresses of the sites under the "sites/preview-" prefix, from their folders alone."""
+    return sorted(f[len("sites/"):-1] for f in list_folder(client, bucket, PREFIX)[1])
+
+
+def preview_hosts(client, bucket: str) -> list[str]:
+    """The addresses of the previews in the bucket."""
+    return [h for h in site_hosts(client, bucket) if PREVIEW_HOST.fullmatch(h)]
+
+
+def list_manifests(client, bucket: str, host: str) -> tuple[list[dict], list[str]]:
+    """A site's manifests (current.json, builds/<build>.json), and the keys and folders beside them, which this
+    never deletes: listed without the files under them (a bucket that keeps each site's files under its own
+    blobs/ folder, the engine's SITES_BLOBS=site), so the work grows with its builds, not its files."""
+    top, folders = list_folder(client, bucket, f"sites/{host}/")
+    builds = f"sites/{host}/builds/"
+    objects = top + (list_objects(client, bucket, builds) if builds in folders else [])
+    manifests = [o for o in objects if MANIFEST.fullmatch(o["Key"])]
+    others = [o["Key"] for o in objects if not MANIFEST.fullmatch(o["Key"])] + [f for f in folders if f != builds]
+    return manifests, others
+
+
 def built_as_preview(manifest) -> bool:
     """Whether a build's manifest lists a preview's robots.txt. Anything that isn't a manifest isn't one."""
     files = manifest.get("files") if isinstance(manifest, dict) else None
@@ -70,11 +111,12 @@ def built_as_preview(manifest) -> bool:
 def expire_site(client, bucket: str, host: str, days: int, now: datetime, dry_run: bool = False) -> tuple[str, str]:
     """Judge one preview, from a listing made now, and delete it if it's due. Returns "deleted", "kept" or
     "skipped", and why. Raises when a manifest can't be read or a deletion fails."""
-    objects = list_objects(client, bucket, f"sites/{host}/")
-    manifests = [o for o in objects if MANIFEST.fullmatch(o["Key"])]
-    others = len(objects) - len(manifests)
-    left = f"; {others} other objects under it left alone" if others else ""
+    manifests, others = list_manifests(client, bucket, host)
+    left = f"; {', '.join(o[len(f'sites/{host}/'):] for o in others)} under it left alone" if others else ""
     if not manifests:
+        # Taken down already, in a bucket that keeps each site's files under its own folder: the prune deletes them.
+        if others == [f"sites/{host}/blobs/"]:
+            return "kept", "taken down; its files are left for the prune"
         return "skipped", "no builds" + left
     newest = max(manifests, key=lambda o: o["LastModified"])
     if now - newest["LastModified"] <= timedelta(days=days):
@@ -101,7 +143,7 @@ def expire_site(client, bucket: str, host: str, days: int, now: datetime, dry_ru
                 raise RuntimeError(f"{len(response['Errors'])} deletions failed, e.g. {response['Errors'][0].get('Key')}")
         # A publish that landed between the read above and the deletion: its build's manifest, written before its
         # live one, is still here. Make it live again, as a rollback to it would.
-        after = [o for o in list_objects(client, bucket, f"sites/{host}/") if MANIFEST.fullmatch(o["Key"])]
+        after = list_manifests(client, bucket, host)[0]
         fresh = [o for o in after if now - o["LastModified"] <= timedelta(days=days)]
         if fresh:
             current = f"sites/{host}/current.json"
@@ -117,7 +159,7 @@ def expire(client, bucket: str, days: int = DAYS, now: datetime | None = None, d
     """Delete each preview last published more than `days` days ago, saying what happens to each as it
     happens. Returns the addresses deleted, kept, skipped (with why), and failed (with the error)."""
     now = now or datetime.now(timezone.utc)
-    hosts = sorted({o["Key"].split("/")[1] for o in list_objects(client, bucket, PREFIX) if o["Key"].count("/") >= 2})
+    hosts = site_hosts(client, bucket)
     result: dict = {"deleted": [], "kept": [], "skipped": {}, "failed": {}}
     for host in hosts:
         if not PREVIEW_HOST.fullmatch(host):
@@ -152,6 +194,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--days", type=int, default=DAYS, help="how long a preview stays up after it's published")
     parser.add_argument("--dry-run", action="store_true", help="say what would be deleted, and delete nothing")
+    parser.add_argument("--hosts", action="store_true", help="only list the previews' addresses, one a line; "
+                        "deletes nothing")
     parser.add_argument("--check-site", type=Path, metavar="DIR", help="only check that the site built in DIR is a "
                         "preview, as this would recognize one; needs no keys")
     args = parser.parse_args()
@@ -165,9 +209,16 @@ def main() -> int:
     if args.days < 1:
         parser.error("--days must be at least 1")
     import boto3
-    client = boto3.client("s3", endpoint_url=os.environ["SITES_ENDPOINT"], region_name="auto",
+    endpoint, region = os.environ.get("SITES_ENDPOINT") or None, os.environ.get("SITES_REGION") or None
+    if not endpoint and (not region or region == "auto"):
+        parser.error("set SITES_ENDPOINT for Cloudflare R2, or SITES_REGION for Amazon S3")
+    client = boto3.client("s3", endpoint_url=endpoint, region_name=region or "auto",
                           aws_access_key_id=os.environ["SITES_ACCESS_KEY_ID"],
-                          aws_secret_access_key=os.environ["SITES_SECRET_ACCESS_KEY"])
+                          aws_secret_access_key=os.environ["SITES_SECRET_ACCESS_KEY"],
+                          aws_session_token=os.environ.get("SITES_SESSION_TOKEN") or None)
+    if args.hosts:
+        print("\n".join(preview_hosts(client, os.environ["SITES_BUCKET"])))
+        return 0
     result = expire(client, os.environ["SITES_BUCKET"], days=args.days, dry_run=args.dry_run)
     if not any(result.values()):
         print("No previews.")

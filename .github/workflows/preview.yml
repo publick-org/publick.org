@@ -256,6 +256,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      # The second sites bucket's write role (below).
+      id-token: write
     steps:
       # The town's config, for its name and the address its checks ask from; nothing the first job made.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -317,6 +321,64 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE/.publick-engine" \
             python -m pipeline.deploy publish --town "$CONFIG" --site "$GITHUB_WORKSPACE/_site" --domain "$HOST"
 
+      # The preview in the second sites bucket too, as each town's own site is (network.yml's towns job), with the
+      # sites write role's credentials alone, and its builds there pruned past 15. The role trusts main's runs
+      # alone: a preview run from another branch is in the first bucket alone. A failure is a warning.
+      - name: Whether the second sites bucket is set
+        id: sites-mirror-set
+        env:
+          MAIN: ${{ github.ref == 'refs/heads/main' }}
+          ROLE: ${{ secrets.SITES_MIRROR_ROLE }}
+          BUCKET: ${{ secrets.SITES_MIRROR_BUCKET }}
+        run: |
+          set=$([ "$MAIN" = true ] && [ -n "$ROLE" ] && [ -n "$BUCKET" ] && echo true || echo false)
+          if [ "$set" = false ] && [ -n "$ROLE" ]; then
+            echo "::warning::The preview is in the first sites bucket alone: only a run from main publishes to the second."
+          fi
+          echo "set=$set" >> "$GITHUB_OUTPUT"
+
+      - name: Second sites bucket credentials
+        id: sites-mirror
+        if: ${{ steps.sites-mirror-set.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.SITES_MIRROR_ROLE }}
+          role-session-name: sites-write-${{ github.run_id }}-${{ github.job }}
+          aws-region: ${{ secrets.SITES_MIRROR_REGION }}
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Publish the preview to the second sites bucket
+        if: ${{ steps.sites-mirror.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          TOWN: ${{ inputs.town }}
+          CONFIG: ${{ steps.engine.outputs.config }}
+          HOST: preview-${{ inputs.town }}.publick.org
+          SITES_BUCKET: ${{ secrets.SITES_MIRROR_BUCKET }}
+          SITES_REGION: ${{ secrets.SITES_MIRROR_REGION }}
+          SITES_ACCESS_KEY_ID: ${{ steps.sites-mirror.outputs.aws-access-key-id }}
+          SITES_SECRET_ACCESS_KEY: ${{ steps.sites-mirror.outputs.aws-secret-access-key }}
+          SITES_SESSION_TOKEN: ${{ steps.sites-mirror.outputs.aws-session-token }}
+          SITES_BLOBS: site
+        run: |
+          cd "towns/$TOWN"
+          export PYTHONPATH="$GITHUB_WORKSPACE/.publick-engine"
+          # An engine without a role's session token, or prune's --slack, can't.
+          if ! python -m pipeline.deploy --help | grep -q -- --slack; then
+            echo "::notice::This engine can't publish to the second sites bucket; the preview is in the first alone."
+            exit 0
+          fi
+          if ! python -m pipeline.deploy publish --town "$CONFIG" --site "$GITHUB_WORKSPACE/_site" --domain "$HOST" ||
+             ! python -m pipeline.deploy prune --domain "$HOST" --slack 5; then
+            echo "::warning::The preview wasn't published to the second sites bucket, or its old builds there weren't pruned."
+            exit 1
+          fi
+
       # Without the keys: only loads the preview's homepage, until it is the one built.
       - name: Check the preview loads
         env:
@@ -337,14 +399,30 @@ jobs:
   expire:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # The second sites bucket's write role (below).
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /engine-version
             /scripts/expire_previews.py
+
+      - id: engine
+        run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
+
+      # The released engine, for the second bucket's prune (below).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ steps.engine.outputs.ref }}
+          path: .publick-engine
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -360,3 +438,59 @@ jobs:
           SITES_ACCESS_KEY_ID: ${{ secrets.SITES_ACCESS_KEY_ID }}
           SITES_SECRET_ACCESS_KEY: ${{ secrets.SITES_SECRET_ACCESS_KEY }}
         run: python scripts/expire_previews.py
+
+      # The same in the second sites bucket, on main with SITES_MIRROR_ROLE and SITES_MIRROR_BUCKET set, even when
+      # the first failed. Its previews keep their files under their own folders (SITES_BLOBS=site), which no
+      # bucket-wide prune deletes, so each preview there is pruned by itself first: one taken down on an earlier
+      # day loses its files, once they're past the prune's grace, and a live one its builds beyond the newest ten.
+      # Before the previews are taken down, not after, so that a preview published again while this runs never
+      # has the files it reuses deleted from under it the moment its old build is. A failure is a warning.
+      - name: Whether the second sites bucket is set
+        id: sites-mirror-set
+        if: ${{ !cancelled() }}
+        env:
+          MAIN: ${{ github.ref == 'refs/heads/main' }}
+          ROLE: ${{ secrets.SITES_MIRROR_ROLE }}
+          BUCKET: ${{ secrets.SITES_MIRROR_BUCKET }}
+        run: echo "set=$([ "$MAIN" = true ] && [ -n "$ROLE" ] && [ -n "$BUCKET" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Second sites bucket credentials
+        id: sites-mirror
+        if: ${{ !cancelled() && steps.sites-mirror-set.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.SITES_MIRROR_ROLE }}
+          role-session-name: sites-write-${{ github.run_id }}-${{ github.job }}
+          aws-region: ${{ secrets.SITES_MIRROR_REGION }}
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Take down old previews in the second sites bucket
+        if: ${{ !cancelled() && steps.sites-mirror.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          SITES_BUCKET: ${{ secrets.SITES_MIRROR_BUCKET }}
+          SITES_REGION: ${{ secrets.SITES_MIRROR_REGION }}
+          SITES_ACCESS_KEY_ID: ${{ steps.sites-mirror.outputs.aws-access-key-id }}
+          SITES_SECRET_ACCESS_KEY: ${{ steps.sites-mirror.outputs.aws-secret-access-key }}
+          SITES_SESSION_TOKEN: ${{ steps.sites-mirror.outputs.aws-session-token }}
+          SITES_BLOBS: site
+        run: |
+          status=0
+          if hosts=$(python scripts/expire_previews.py --hosts); then
+            for host in $hosts; do
+              PYTHONPATH="$GITHUB_WORKSPACE/.publick-engine" python -m pipeline.deploy prune --domain "$host" || {
+                echo "::warning::$host wasn't pruned in the second sites bucket."
+                status=1
+              }
+            done
+          else
+            echo "::warning::The previews in the second sites bucket couldn't be listed, so none was pruned."
+            status=1
+          fi
+          python scripts/expire_previews.py || status=1
+          exit "$status"
