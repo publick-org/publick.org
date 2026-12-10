@@ -11,7 +11,14 @@ The page is public, for the towns' readers: it says which data on a site may
 be out of date, in plain words, and leaves the run's internals (commands,
 errors, timings) to the run's summary on GitHub Actions. A site has "some data
 delayed" when a daily step of its last run failed or a source is behind, and
-is "not updated" when it has had no daily run for LATE_HOURS. Figures that are
+is "not updated" when it has had no daily run for LATE_HOURS. A source whose
+site answered with a browser check or a network block (the engine's
+pipeline/browser_checks.py marks its freshness row with "browser_check" or
+"network_block") is "blocked by a source": its own status, counted apart in the
+summary line, since it isn't Publick's own delay. Its row's note says who
+blocked Publick and since when, and the step that met the refusal isn't listed
+again as an update that didn't finish. A site with a refused source and any
+other problem is "some data delayed", with both noted. Figures that are
 published monthly or yearly (FIGURE_STEPS) are behind only when newer figures
 should have been published by now; a failed check of one isn't shown here, since
 the site still has the latest figures (the engine reports repeated failures as
@@ -62,7 +69,11 @@ LATE_HOURS = 30
 # The page's own times are in the network's time zone; each town's, in its own.
 NETWORK_TZ = ZoneInfo("America/New_York")
 
-LABELS = {"ok": "Up to date", "attention": "Some data delayed", "late": "Not updated", "none": "Not started"}
+LABELS = {"ok": "Up to date", "attention": "Some data delayed", "blocked": "Blocked by a source",
+          "late": "Not updated", "none": "Not started"}
+# The kinds of refusal the engine keeps apart from a broken reader: its freshness row's field, and the failed
+# step's error_kind (the engine's pipeline/browser_checks.py).
+REFUSALS = ("browser_check", "network_block")
 
 # What each step of the daily update brings to a town's site, in a reader's words. A step not named
 # here is internal; its failure is reported only as part of the update not finishing.
@@ -116,15 +127,32 @@ def last_run(record: dict) -> str:
     return record.get("finished_at") or record["started_at"]
 
 
+def refused(row: dict) -> bool:
+    """Whether a source row is behind because its site refused Publick (a browser check or a network block)."""
+    return row["stale"] and any(row.get(kind) for kind in REFUSALS)
+
+
 def issues(record: dict, tz: ZoneInfo) -> list[str]:
-    """What a reader of the town's site should know about its last update, in plain words.
+    """What a reader of the town's site should know about its last update, in plain words."""
+    other, blocked = sorted_issues(record, tz)
+    return other + blocked
+
+
+def sorted_issues(record: dict, tz: ZoneInfo) -> tuple[list[str], list[str]]:
+    """What a reader of the town's site should know about its last update, in plain words: the town's own
+    delays, and the sources whose sites have blocked Publick.
 
     This page is public: it names the data affected, never the run's internals (commands, errors,
-    timings). Those are in the run's summary on GitHub Actions.
+    timings). Those are in the run's summary on GitHub Actions. A step that failed because a site refused it
+    is said by its source's row, which the engine marks, so it isn't said again as a step that failed; a run
+    record from before those marks says it as before.
     """
-    found = []
+    found, blocked = [], []
+    sources = record.get("sources") or []
+    marked = any(refused(r) for r in sources)
     fetch_steps = (record.get("update") or {}).get("steps", [])
-    failed = [s["name"] for s in fetch_steps if not s["ok"] and s["name"] not in FIGURE_STEPS]
+    failed = [s["name"] for s in fetch_steps if not s["ok"] and s["name"] not in FIGURE_STEPS
+              and not (marked and s.get("error_kind") in REFUSALS)]
     for name in failed:
         if name in STEP_DATA:
             found.append(f"The {STEP_DATA[name]} couldn't be checked for changes in the latest daily update.")
@@ -134,10 +162,12 @@ def issues(record: dict, tz: ZoneInfo) -> list[str]:
         found.append("Part of the latest update didn't finish.")
     if any(s["name"] in PUBLISH_STEPS and not s["ok"] for s in record.get("steps", [])):
         found.append("The latest update couldn't be put on the site, so it shows the version from before.")
-    for r in record.get("sources") or []:
+    for r in sources:
         if not r["stale"]:
             continue
-        if "waiting_count" in r:
+        if refused(r):
+            blocked.append(f"{r['label']}: {r['behind']}." if r.get("behind") else f"{r['label']}: blocked.")
+        elif "waiting_count" in r:
             n = r["waiting_count"]
             found.append(f"{n} agenda{'s' if n != 1 else ''} or minutes {'are' if n != 1 else 'is'} "
                          f"waiting for a summary.")
@@ -149,7 +179,7 @@ def issues(record: dict, tz: ZoneInfo) -> list[str]:
             found.append(f"{r['label']}: no data yet.")
     if record.get("stale") and not record.get("sources"):
         found.append("Some data is older than expected.")
-    return found
+    return found, blocked
 
 
 def status(town: dict, now: datetime) -> str:
@@ -158,7 +188,8 @@ def status(town: dict, now: datetime) -> str:
         return "none"
     if (now - datetime.fromisoformat(last_run(record))).total_seconds() > LATE_HOURS * 3600:
         return "late"
-    return "attention" if issues(record, town["tz"]) else "ok"
+    other, blocked = sorted_issues(record, town["tz"])
+    return "attention" if other else "blocked" if blocked else "ok"
 
 
 def badge(state: str, text: str | None = None) -> str:
@@ -226,6 +257,8 @@ def town_section(t: dict, state: str) -> str:
             if "waiting_count" in r:
                 result = badge("attention" if r["stale"] else "ok",
                                f"{r['waiting_count']} waiting" if r["waiting_count"] else "None waiting")
+            elif refused(r):
+                result = badge("blocked", "Blocked")
             else:
                 result = badge("attention", "Delayed") if r["stale"] else badge("ok")
             if r.get("max_days"):
@@ -286,7 +319,7 @@ def render(towns: list[dict], now: datetime) -> str:
     <div class="wrap">
       <h1 class="page-title">Network status</h1>
       <p class="lede">Whether each Publick site's data is up to date. {headline}</p>
-      <p>Each site collects its town's meetings and requests once a day, early in the morning, and checks for new figures that are published monthly or yearly (tax bills, budgets, school results, unemployment) weekly or monthly. When a daily source stops updating, a day's update doesn't finish, or new figures are later than usual, it shows here, and the site keeps showing the last data it had.</p>
+      <p>Each site collects its town's meetings and requests once a day, early in the morning, and checks for new figures that are published monthly or yearly (tax bills, budgets, school results, unemployment) weekly or monthly. When a daily source stops updating, a day's update doesn't finish, or new figures are later than usual, it shows here, and the site keeps showing the last data it had. A site that has blocked Publick from reading it is listed as blocked by a source, with who blocked it and since when.</p>
       <p class="small">This page was last updated {when(now.isoformat(), NETWORK_TZ)}. Seen something out of date that isn't listed? Write to <a href="mailto:hello@publick.org">hello@publick.org</a>.</p>
 
       {summary_table(towns, states)}
