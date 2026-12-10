@@ -34,9 +34,11 @@ public_stats = ""
 
 # Agenda and minutes PDFs live in the network's documents bucket, not in git
 # (see the engine's pipeline/documents.py), each town under its [storage]
-# prefix. Keys: STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY.
+# prefix: an Amazon S3 bucket, served at public_url by CloudFront. The
+# workflows write to it with the DOCUMENTS_ROLE role's credentials (as the
+# STORAGE_* keys), the AWS jobs with their own (STORAGE_CREDENTIALS=default).
 [storage]
-endpoint = "https://6bbfee5a3892553c7993dbfa4b4e8453.r2.cloudflarestorage.com"
+region = "us-east-2"
 bucket = "publick-documents"
 public_url = "https://files.publick.org"
 

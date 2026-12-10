@@ -916,6 +916,32 @@ jobs:
           output-credentials: true
           output-env-credentials: false
 
+      # The documents bucket (defaults/network.toml [storage]) on Amazon S3, through GitHub's OIDC with no stored keys:
+      # the role trusts main's runs alone, and its credentials go to the step below as the engine's STORAGE_* keys
+      # (pipeline/documents.py), not to the job's other steps. Without DOCUMENTS_ROLE, or on a pull request, the
+      # step has none: documents are then read from their public address and nothing is saved.
+      - name: Whether the documents bucket has a role
+        id: documents-set
+        env:
+          WRITES: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+          ROLE: ${{ secrets.DOCUMENTS_ROLE }}
+        run: echo "set=$([ "$WRITES" = true ] && [ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Documents bucket credentials
+        id: documents
+        if: ${{ steps.documents-set.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.DOCUMENTS_ROLE }}
+          role-session-name: documents-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          aws-region: us-east-2
+          role-duration-seconds: 21600
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
       # One town at a time, each one's data committed when it's done (on a fetching run outside a pull request).
       - name: Update, build, check, and publish
         env:
@@ -953,8 +979,9 @@ jobs:
           # On a fetching run, every HTTP request the towns' steps make, a line each: host, path without the
           # query, status or error (the engine's pipeline/request_log.py). Kept as the job's requests artifact.
           PUBLICK_REQUEST_LOG: ${{ needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request' && format('{0}/requests/requests.jsonl', runner.temp) || '' }}
-          STORAGE_ACCESS_KEY_ID: ${{ github.event_name != 'pull_request' && secrets.STORAGE_ACCESS_KEY_ID || '' }}
-          STORAGE_SECRET_ACCESS_KEY: ${{ github.event_name != 'pull_request' && secrets.STORAGE_SECRET_ACCESS_KEY || '' }}
+          STORAGE_ACCESS_KEY_ID: ${{ steps.documents.outputs.aws-access-key-id }}
+          STORAGE_SECRET_ACCESS_KEY: ${{ steps.documents.outputs.aws-secret-access-key }}
+          STORAGE_SESSION_TOKEN: ${{ steps.documents.outputs.aws-session-token }}
           SITES_ENDPOINT: ${{ github.event_name != 'pull_request' && secrets.SITES_ENDPOINT || '' }}
           SITES_BUCKET: ${{ github.event_name != 'pull_request' && secrets.SITES_BUCKET || '' }}
           SITES_ACCESS_KEY_ID: ${{ github.event_name != 'pull_request' && secrets.SITES_ACCESS_KEY_ID || '' }}

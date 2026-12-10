@@ -258,6 +258,32 @@ jobs:
           TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
         run: .github/scripts/town-data.sh keep
 
+      # The documents bucket (defaults/network.toml [storage]) on Amazon S3, through GitHub's OIDC with no stored keys:
+      # the role trusts main's runs alone, and its credentials go to the step below as the engine's STORAGE_* keys
+      # (pipeline/documents.py), not to the job's other steps. Without DOCUMENTS_ROLE, or on a pull request, the
+      # step has none: documents are then read from their public address and nothing is saved.
+      - name: Whether the documents bucket has a role
+        id: documents-set
+        env:
+          WRITES: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+          ROLE: ${{ secrets.DOCUMENTS_ROLE }}
+        run: echo "set=$([ "$WRITES" = true ] && [ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Documents bucket credentials
+        id: documents
+        if: ${{ steps.documents-set.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.DOCUMENTS_ROLE }}
+          role-session-name: documents-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          aws-region: us-east-2
+          role-duration-seconds: 21600
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
       # Each town in turn, with what's left of the job's hours; one town's failure doesn't stop the others.
       # The town's folder, and the network's shared settings, as the daily run gives them (the engine's network.py).
       - name: Find and transcribe recordings
@@ -267,8 +293,9 @@ jobs:
           FIND_ONLY: ${{ inputs.find_only && '--find-only' || '' }}
           AGAIN: ${{ inputs.again }}
           REDO: ${{ inputs.redo }}
-          STORAGE_ACCESS_KEY_ID: ${{ secrets.STORAGE_ACCESS_KEY_ID }}
-          STORAGE_SECRET_ACCESS_KEY: ${{ secrets.STORAGE_SECRET_ACCESS_KEY }}
+          STORAGE_ACCESS_KEY_ID: ${{ steps.documents.outputs.aws-access-key-id }}
+          STORAGE_SECRET_ACCESS_KEY: ${{ steps.documents.outputs.aws-secret-access-key }}
+          STORAGE_SESSION_TOKEN: ${{ steps.documents.outputs.aws-session-token }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           # The private store: each Gemini request's cost-log line, and the day's request count shared by
@@ -517,6 +544,32 @@ jobs:
           TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
         run: .github/scripts/town-data.sh keep
 
+      # The documents bucket (defaults/network.toml [storage]) on Amazon S3, through GitHub's OIDC with no stored keys:
+      # the role trusts main's runs alone, and its credentials go to the step below as the engine's STORAGE_* keys
+      # (pipeline/documents.py), not to the job's other steps. Without DOCUMENTS_ROLE, or on a pull request, the
+      # step has none: documents are then read from their public address and nothing is saved.
+      - name: Whether the documents bucket has a role
+        id: documents-set
+        env:
+          WRITES: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+          ROLE: ${{ secrets.DOCUMENTS_ROLE }}
+        run: echo "set=$([ "$WRITES" = true ] && [ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Documents bucket credentials
+        id: documents
+        if: ${{ steps.documents-set.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.DOCUMENTS_ROLE }}
+          role-session-name: documents-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          aws-region: us-east-2
+          role-duration-seconds: 21600
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
       # Each town in turn, with what's left of the job's hours; one town's failure doesn't stop the others.
       - name: Find and transcribe recordings
         env:
@@ -525,8 +578,9 @@ jobs:
           FIND_ONLY: ${{ inputs.find_only && '--find-only' || '' }}
           AGAIN: ${{ inputs.again }}
           REDO: ${{ inputs.redo }}
-          STORAGE_ACCESS_KEY_ID: ${{ secrets.STORAGE_ACCESS_KEY_ID }}
-          STORAGE_SECRET_ACCESS_KEY: ${{ secrets.STORAGE_SECRET_ACCESS_KEY }}
+          STORAGE_ACCESS_KEY_ID: ${{ steps.documents.outputs.aws-access-key-id }}
+          STORAGE_SECRET_ACCESS_KEY: ${{ steps.documents.outputs.aws-secret-access-key }}
+          STORAGE_SESSION_TOKEN: ${{ steps.documents.outputs.aws-session-token }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           # The private store: each Gemini request's cost-log line, and the day's request count shared by
