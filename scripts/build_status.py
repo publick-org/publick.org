@@ -16,8 +16,9 @@ site answered with a browser check or a network block (the engine's
 pipeline/browser_checks.py marks its freshness row with "browser_check" or
 "network_block") is "blocked by a source": its own status, counted apart in the
 summary line, since it isn't Publick's own delay. Its row's note says who
-blocked Publick and since when, and the step that met the refusal isn't listed
-again as an update that didn't finish. A site with a refused source and any
+blocked automated readers, Publick included, and since when, and a step whose
+refused hosts are all on such a row isn't listed again as an update that didn't
+finish. A site with a refused source and any
 other problem is "some data delayed", with both noted. Figures that are
 published monthly or yearly (FIGURE_STEPS) are behind only when newer figures
 should have been published by now; a failed check of one isn't shown here, since
@@ -48,6 +49,7 @@ import sys
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # Each town's config as the engine reads it, over the network's shared settings (defaults/network.toml,
 # defaults/states/<st>.toml): the engine is on PYTHONPATH, as for building a town.
@@ -132,6 +134,24 @@ def refused(row: dict) -> bool:
     return row["stale"] and any(row.get(kind) for kind in REFUSALS)
 
 
+def refused_hosts(step: dict) -> set[str]:
+    """The hosts a failed step was refused by or held back from, from the addresses its result keeps."""
+    urls = [u for kind in REFUSALS for key in (kind, f"{kind}_held") for u in (step.get(key) or [])]
+    return {urlsplit(u).hostname or "" for u in urls if isinstance(u, str)} - {""}
+
+
+def covered(step: dict, sources: list[dict]) -> bool:
+    """Whether a step failed only because sites refused it whose rows say so: its error is a refusal, and every
+    host that refused it is one a marked row names. A step refused by a host no row names (a first refusal, not yet
+    held), or with no refused hosts recorded, is still said as a step that didn't finish."""
+    if step.get("error_kind") not in REFUSALS:
+        return False
+    hosts = refused_hosts(step)
+    marked = {h for r in sources if refused(r) for kind in REFUSALS
+              for h in ((r.get(kind) or {}).get("hosts") or [])}
+    return bool(hosts) and hosts <= marked
+
+
 def issues(record: dict, tz: ZoneInfo) -> list[str]:
     """What a reader of the town's site should know about its last update, in plain words."""
     other, blocked = sorted_issues(record, tz)
@@ -140,7 +160,7 @@ def issues(record: dict, tz: ZoneInfo) -> list[str]:
 
 def sorted_issues(record: dict, tz: ZoneInfo) -> tuple[list[str], list[str]]:
     """What a reader of the town's site should know about its last update, in plain words: the town's own
-    delays, and the sources whose sites have blocked Publick.
+    delays, and the sources whose sites have blocked automated readers, Publick included.
 
     This page is public: it names the data affected, never the run's internals (commands, errors,
     timings). Those are in the run's summary on GitHub Actions. A step that failed because a site refused it
@@ -149,10 +169,9 @@ def sorted_issues(record: dict, tz: ZoneInfo) -> tuple[list[str], list[str]]:
     """
     found, blocked = [], []
     sources = record.get("sources") or []
-    marked = any(refused(r) for r in sources)
     fetch_steps = (record.get("update") or {}).get("steps", [])
     failed = [s["name"] for s in fetch_steps if not s["ok"] and s["name"] not in FIGURE_STEPS
-              and not (marked and s.get("error_kind") in REFUSALS)]
+              and not covered(s, sources)]
     for name in failed:
         if name in STEP_DATA:
             found.append(f"The {STEP_DATA[name]} couldn't be checked for changes in the latest daily update.")
@@ -319,7 +338,7 @@ def render(towns: list[dict], now: datetime) -> str:
     <div class="wrap">
       <h1 class="page-title">Network status</h1>
       <p class="lede">Whether each Publick site's data is up to date. {headline}</p>
-      <p>Each site collects its town's meetings and requests once a day, early in the morning, and checks for new figures that are published monthly or yearly (tax bills, budgets, school results, unemployment) weekly or monthly. When a daily source stops updating, a day's update doesn't finish, or new figures are later than usual, it shows here, and the site keeps showing the last data it had. A site that has blocked Publick from reading it is listed as blocked by a source, with who blocked it and since when.</p>
+      <p>Each site collects its town's meetings and requests once a day, early in the morning, and checks for new figures that are published monthly or yearly (tax bills, budgets, school results, unemployment) weekly or monthly. When a daily source stops updating, a day's update doesn't finish, or new figures are later than usual, it shows here, and the site keeps showing the last data it had. A site whose source has blocked automated readers, Publick included, is listed as blocked by a source, with who blocked them and since when.</p>
       <p class="small">This page was last updated {when(now.isoformat(), NETWORK_TZ)}. Seen something out of date that isn't listed? Write to <a href="mailto:hello@publick.org">hello@publick.org</a>.</p>
 
       {summary_table(towns, states)}
