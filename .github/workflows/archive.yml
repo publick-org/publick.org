@@ -9,17 +9,18 @@
 # most max_per_run documents a town, newest meetings first, and starts none
 # after HOURS, so the nightly runs are the backfill, and once it's done they
 # keep up with what the listings add. A job is a town, or past MAX_JOBS towns
-# a few a job, each in turn with what's left of the job's hours.
+# a few a job, each with an even share of the job's hours.
 #
 # It reads a town's data and writes nothing there: no commit, and for a town
 # kept in the town data bucket alone, a pull with no lock (town-data.sh read),
 # never a push. So it runs beside a town's daily and recordings runs without
 # holding either up. A vendor given a limit (workers/vendor-limits.json) isn't
 # asked: its links wait. One run a town at a time (the concurrency group
-# below), since two would each write the year's manifest.
+# below), since two would each write the year's manifest, and one run at a
+# time, so a night that runs long never has the next one's jobs beside it.
 #
-# 02:41 UTC: before the recordings runs (05:23) and the daily runs (from
-# 09:05), so its requests don't add to theirs at the same sites.
+# 02:41 UTC: hours before the daily runs (from 09:05), so most nights its
+# requests don't add to theirs at the same sites.
 name: Document archive
 
 on:
@@ -32,12 +33,16 @@ on:
         type: string
         default: ""
       hours:
-        description: Hours a job may start downloads for (at most 3)
+        description: Hours a job may start downloads for (at most 2)
         type: string
         default: "2"
 
 permissions:
   contents: read
+
+concurrency:
+  group: archive
+  cancel-in-progress: false
 
 env:
   # Jobs in the matrix at most (GitHub's limit is 256 a matrix).
@@ -73,8 +78,8 @@ jobs:
               hours = float(os.environ["HOURS"])
           except ValueError:
               hours = 0
-          if not 0 < hours <= 3:
-              raise SystemExit(f"hours must be more than 0 and at most 3, not {os.environ['HOURS']!r}")
+          if not 0 < hours <= 2:
+              raise SystemExit(f"hours must be more than 0 and at most 2, not {os.environ['HOURS']!r}")
           towns, wrong = [], []
           for path in sorted(glob.glob("towns/*/config/*.toml")):
               town = path.split("/")[1]
@@ -85,11 +90,11 @@ jobs:
                   continue
               if "document_archive" in config and (not asked or town in asked):
                   towns.append(town)
-          missing = sorted(asked - set(towns))
-          if missing:
-              raise SystemExit(f"No [document_archive] in these towns' configs, or no such town: {', '.join(missing)}")
           for line in wrong:
               print(f"::warning::Not archived, its config can't be read: {line}")
+          missing = sorted(asked - set(towns))
+          if missing:
+              raise SystemExit(f"Not archived (no [document_archive], an unreadable config, or no such town): {', '.join(missing)}")
           # A town a job, or past MAX_JOBS towns, as few a job as share them evenly.
           per = max(1, math.ceil(len(towns) / int(os.environ["MAX_JOBS"])))
           jobs = [",".join(towns[i:i + per]) for i in range(0, len(towns), per)]
@@ -105,7 +110,7 @@ jobs:
     if: needs.plan.outputs.towns != '[]'
     name: ${{ matrix.towns }}
     runs-on: ubuntu-latest
-    # The job's hours (at most 3), the last document's download and OCR, and the setup.
+    # The job's hours (at most 2), each town's last document's download and OCR (a few minutes), and the setup.
     timeout-minutes: 210
     permissions:
       contents: read
@@ -170,12 +175,13 @@ jobs:
           sudo apt-get install -y -q tesseract-ocr tesseract-ocr-eng poppler-utils
           pip install -r .publick-engine/requirements.txt
 
-      # A town kept in the town data bucket alone is pulled from it (read, with no lock). Without TOWN_DATA_ROLE,
-      # such a town is blocked; every other town's data is in the checkout.
+      # A town kept in the town data bucket alone is pulled from it (read, with no lock), with the read role's
+      # credentials, which can't write. Without TOWN_DATA_READ_ROLE, such a town is blocked; every other town's
+      # data is in the checkout.
       - name: Whether the town data bucket is set
         id: town-data
         env:
-          ROLE: ${{ secrets.TOWN_DATA_ROLE }}
+          ROLE: ${{ secrets.TOWN_DATA_READ_ROLE }}
         run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Town data credentials
@@ -185,8 +191,8 @@ jobs:
         timeout-minutes: 5
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
-          role-to-assume: ${{ secrets.TOWN_DATA_ROLE }}
-          role-session-name: town-data-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          role-to-assume: ${{ secrets.TOWN_DATA_READ_ROLE }}
+          role-session-name: town-data-read-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
           aws-region: ${{ secrets.TOWN_DATA_REGION }}
           mask-aws-account-id: true
           output-credentials: true
@@ -232,7 +238,8 @@ jobs:
           echo "::error::No credentials for the documents bucket (DOCUMENTS_ROLE, on main): nothing can be archived."
           exit 1
 
-      # Each town in turn, with what's left of the job's hours; one town's failure doesn't stop the others.
+      # Each town in turn, with an even share of the job's hours (what an earlier town left over goes to the
+      # next), so no town in a shared job starves the others; one town's failure doesn't stop the others.
       - name: Archive the towns' documents
         env:
           TOWNS: ${{ matrix.towns }}
@@ -241,17 +248,21 @@ jobs:
           STORAGE_SECRET_ACCESS_KEY: ${{ steps.documents.outputs.aws-secret-access-key }}
           STORAGE_SESSION_TOKEN: ${{ steps.documents.outputs.aws-session-token }}
         run: |
-          skip=$(python3 -c "import json; print(','.join(sorted(json.load(open('workers/vendor-limits.json')))))")
+          # The vendors given a limit: none, if the file isn't there.
+          skip=$(python3 -c "import json, os; f = 'workers/vendor-limits.json'; print(','.join(sorted(json.load(open(f)))) if os.path.exists(f) else '')")
           IFS=, read -ra towns <<< "$TOWNS"
           .github/scripts/town-data.sh read "${towns[@]}"
           failed=""
-          for folder in "${towns[@]}"; do
+          count=${#towns[@]}
+          for i in "${!towns[@]}"; do
+            folder=${towns[$i]}
             # A town kept in the town data bucket alone whose data couldn't be pulled isn't run (the script says why).
             if .github/scripts/town-data.sh blocked "$folder"; then
               failed="$failed $folder"
               continue
             fi
-            left=$(python3 -c "print(round(max($HOURS - $SECONDS / 3600, 0.05), 2))")
+            # The job's hours left, shared among the towns still to run.
+            left=$(python3 -c "print(round(max(($HOURS - $SECONDS / 3600) / ($count - $i), 0.05), 2))")
             echo "::group::$folder ($left hours left)"
             export PUBLICK_TOWN_DIR="$GITHUB_WORKSPACE/towns/$folder" PUBLICK_NETWORK_DIR="$GITHUB_WORKSPACE"
             slug=$(basename "$PUBLICK_TOWN_DIR"/config/*.toml .toml)
