@@ -919,7 +919,7 @@ jobs:
       # The documents bucket (defaults/network.toml [storage]) on Amazon S3, through GitHub's OIDC with no stored keys:
       # the role trusts main's runs alone, and its credentials go to the step below as the engine's STORAGE_* keys
       # (pipeline/documents.py), not to the job's other steps. Without DOCUMENTS_ROLE, or on a pull request, the
-      # step has none: documents are then read from their public address and nothing is saved.
+      # step has none, and nothing can be saved to the bucket.
       - name: Whether the documents bucket has a role
         id: documents-set
         env:
@@ -941,6 +941,13 @@ jobs:
           mask-aws-account-id: true
           output-credentials: true
           output-env-credentials: false
+
+      # A fetching run on main without them saves no new document (a later run fetches it again) and fails its
+      # 311 towns: said once here, rather than only in each town's errors.
+      - name: Say when the documents bucket has no credentials
+        if: ${{ steps.documents-set.outputs.set == 'true' && steps.documents.outcome != 'success' && needs.plan.outputs.fetch == 'true' }}
+        run: |
+          echo "::error::No credentials for the documents bucket (DOCUMENTS_ROLE): new documents and 311 files aren't saved in this job."
 
       # One town at a time, each one's data committed when it's done (on a fetching run outside a pull request).
       - name: Update, build, check, and publish

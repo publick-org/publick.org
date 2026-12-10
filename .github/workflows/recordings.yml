@@ -261,7 +261,7 @@ jobs:
       # The documents bucket (defaults/network.toml [storage]) on Amazon S3, through GitHub's OIDC with no stored keys:
       # the role trusts main's runs alone, and its credentials go to the step below as the engine's STORAGE_* keys
       # (pipeline/documents.py), not to the job's other steps. Without DOCUMENTS_ROLE, or on a pull request, the
-      # step has none: documents are then read from their public address and nothing is saved.
+      # step has none, and nothing can be saved to the bucket.
       - name: Whether the documents bucket has a role
         id: documents-set
         env:
@@ -283,6 +283,14 @@ jobs:
           mask-aws-account-id: true
           output-credentials: true
           output-env-credentials: false
+
+      # A recording is downloaded and transcribed before it's saved to the bucket, and a save that fails counts as
+      # one of its tries: without the bucket's credentials, stop rather than spend the recordings' tries.
+      - name: Stop without the documents bucket's credentials
+        if: ${{ steps.documents.outcome != 'success' && !inputs.find_only }}
+        run: |
+          echo "::error::No credentials for the documents bucket (DOCUMENTS_ROLE, on main): nothing is transcribed."
+          exit 1
 
       # Each town in turn, with what's left of the job's hours; one town's failure doesn't stop the others.
       # The town's folder, and the network's shared settings, as the daily run gives them (the engine's network.py).
@@ -547,7 +555,7 @@ jobs:
       # The documents bucket (defaults/network.toml [storage]) on Amazon S3, through GitHub's OIDC with no stored keys:
       # the role trusts main's runs alone, and its credentials go to the step below as the engine's STORAGE_* keys
       # (pipeline/documents.py), not to the job's other steps. Without DOCUMENTS_ROLE, or on a pull request, the
-      # step has none: documents are then read from their public address and nothing is saved.
+      # step has none, and nothing can be saved to the bucket.
       - name: Whether the documents bucket has a role
         id: documents-set
         env:
@@ -569,6 +577,14 @@ jobs:
           mask-aws-account-id: true
           output-credentials: true
           output-env-credentials: false
+
+      # A recording is downloaded and transcribed before it's saved to the bucket, and a save that fails counts as
+      # one of its tries: without the bucket's credentials, stop rather than spend the recordings' tries.
+      - name: Stop without the documents bucket's credentials
+        if: ${{ steps.documents.outcome != 'success' && !inputs.find_only }}
+        run: |
+          echo "::error::No credentials for the documents bucket (DOCUMENTS_ROLE, on main): nothing is transcribed."
+          exit 1
 
       # Each town in turn, with what's left of the job's hours; one town's failure doesn't stop the others.
       - name: Find and transcribe recordings
