@@ -157,6 +157,31 @@ not_agenda_pattern = '\bcall\b'
 "School Building Facilities and Maintenance Subcommittee" = "School Committee School Building Facilities and Maintenance Subcommittee"
 "Long-Range Planning" = "School Committee Long-Range Planning Subcommittee"
 
+# The City Council's and its committees' meetings, from the same page filtered
+# to the council: the committees by the names its Legistar meetings give them,
+# so a meeting in both is one record; hearings and other council meetings are
+# the council's. The page files two other departments' series under the
+# council too (the Gilman Square advisory meetings, the Public Shade Tree
+# hearings), left out.
+[[meetingdocs_meetings.listings]]
+page_url = "https://www.somervillema.gov/meetingdocs?title_1=City+Council"
+body = "City Council"
+exclude_pattern = '\b(Gilman Square|Shade Tree)\b'
+
+[meetingdocs_meetings.listings.bodies]
+"Finance Committee" = "Finance Committee"
+"Committee on Finance" = "Finance Committee"
+"Land Use Committee" = "Land Use Committee"
+"Legislative Matters Committee" = "Legislative Matters Committee"
+"Licenses and Permits Committee" = "Licenses and Permits Committee"
+"Committee on Licenses and Permits" = "Licenses and Permits Committee"
+"Traffic and Parking Committee" = "Traffic and Parking Committee"
+"Confirmation of Appointments and Personnel Matters Committee" = "Confirmation of Appointments and Personnel Matters Committee"
+"Housing, Community Development and Equity Committee" = "Housing, Community Development and Equity Committee"
+"Sustainability and Infrastructure Committee" = "Sustainability and Infrastructure Committee"
+"Public Health and Public Safety Committee" = "Public Health and Public Safety Committee"
+"School Building Facilities and Maintenance Committee" = "School Building Facilities and Maintenance Committee"
+
 # The dates ahead, from the Somerville Public Schools calendar feed, narrowed to
 # events naming the School Committee: the feed holds 30 events, so unfiltered it
 # reaches only about three weeks ahead. Office hours are left out.
@@ -250,7 +275,7 @@ local_series = "LAUCT256253500000003"
 [freshness]
 sources = [
   { label = "Meetings (Legistar)", file = "meetings/status.json", max_days = 2 },
-  { label = "School Committee documents (city events calendar)", file = "meetings/meetingdocs_status.json", max_days = 2 },
+  { label = "School Committee and City Council documents (city events calendar)", file = "meetings/meetingdocs_status.json", max_days = 2 },
   { label = "311 requests (open data portal)", file = "311/status.json", field = "portal_updated_at", max_days = 3 },
   { label = "311 scorecard", file = "311/scorecard.json", field = "generated_at", max_days = 2 },
 ]
