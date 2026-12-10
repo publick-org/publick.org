@@ -1,6 +1,6 @@
 # The Worker that starts the engine's release, the engine pull request, the
 # network's daily runs and its recordings runs on time (GitHub starts its own scheduled runs late, or
-# not at all), opens an issue if the daily runs stop or a site stops loading, and
+# not at all), unless STARTS is "off" (below); opens an issue if the daily runs stop or a site stops loading, and
 # submits each new town's sitemap to Google Search Console.
 # Its code is the engine's worker/scheduler-index.js, at the version in
 # engine-version; .github/workflows/worker.yml deploys it and sets its
@@ -29,6 +29,11 @@ workers_dev = false
 crons = ["20 8 * * *", "40 8 * * *", "5 9-14 * * *", "35 * * * SUN,MON", "50 * * * *", "23 5,7,13,17,23 * * *"]
 
 [vars]
+# STARTS "off": this Worker starts no workflow (the release, the engine pull request, the daily and recordings
+# runs), checks no site and submits no sitemap, for when another scheduler (the engine's
+# worker/edge/scheduler-jobs.mjs) does. Its daily runs' crons still run the "network stopped" check, and the weekly
+# digest's cron is unchanged. Read by the engine's worker/scheduler.js from v1.132.0.
+STARTS = "off"
 REPOSITORY = "publick-org/publick.org"
 WORKFLOW = "network.yml"
 BRANCH = "main"
