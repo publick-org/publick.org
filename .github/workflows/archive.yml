@@ -1,0 +1,276 @@
+# The document archive: the agendas and minutes a town's meetings link that its
+# data doesn't hold, from [document_archive] since on, kept with their text
+# under the town's archive/ folder in the documents bucket (the engine's
+# pipeline/document_archive.py, and its docs/storage.md). The build, the
+# summaries and the sites never read it; the meetings MCP server does.
+#
+# A town is archived when its own config has a [document_archive] table
+# (defaults/network.toml gives it since); no other town is. A run downloads at
+# most max_per_run documents a town, newest meetings first, and starts none
+# after HOURS, so the nightly runs are the backfill, and once it's done they
+# keep up with what the listings add. A job is a town, or past MAX_JOBS towns
+# a few a job, each with an even share of the job's hours.
+#
+# It reads a town's data and writes nothing there: no commit, and for a town
+# kept in the town data bucket alone, a pull with no lock (town-data.sh read),
+# never a push. So it runs beside a town's daily and recordings runs without
+# holding either up. A vendor given a limit (workers/vendor-limits.json) isn't
+# asked: its links wait. One run a town at a time (the concurrency group
+# below), since two would each write the year's manifest, and one run at a
+# time, so a night that runs long never has the next one's jobs beside it.
+#
+# 02:41 UTC: hours before the daily runs (from 09:05), so most nights its
+# requests don't add to theirs at the same sites.
+name: Document archive
+
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+    inputs:
+      towns:
+        description: Town folders, comma-separated (empty for every town with [document_archive])
+        type: string
+        default: ""
+      hours:
+        description: Hours a job may start downloads for (at most 2)
+        type: string
+        default: "2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: archive
+  cancel-in-progress: false
+
+env:
+  # Jobs in the matrix at most (GitHub's limit is 256 a matrix).
+  MAX_JOBS: 250
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      towns: ${{ steps.towns.outputs.towns }}
+      engine: ${{ steps.towns.outputs.engine }}
+      hours: ${{ steps.towns.outputs.hours }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          filter: blob:none
+          # Patterns, not folders: every town's config folder.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            towns/*/config/
+            /engine-version
+
+      - id: towns
+        env:
+          ASKED: ${{ inputs.towns }}
+          HOURS: ${{ inputs.hours || '2' }}
+        run: |
+          python3 - <<'EOF'
+          import glob, json, math, os, tomllib
+          asked = {t.strip() for t in os.environ.get("ASKED", "").split(",") if t.strip()}
+          try:
+              hours = float(os.environ["HOURS"])
+          except ValueError:
+              hours = 0
+          if not 0 < hours <= 2:
+              raise SystemExit(f"hours must be more than 0 and at most 2, not {os.environ['HOURS']!r}")
+          towns, wrong = [], []
+          for path in sorted(glob.glob("towns/*/config/*.toml")):
+              town = path.split("/")[1]
+              try:
+                  config = tomllib.load(open(path, "rb"))
+              except (OSError, tomllib.TOMLDecodeError) as e:
+                  wrong.append(f"{town}: {e}")
+                  continue
+              if "document_archive" in config and (not asked or town in asked):
+                  towns.append(town)
+          for line in wrong:
+              print(f"::warning::Not archived, its config can't be read: {line}")
+          missing = sorted(asked - set(towns))
+          if missing:
+              raise SystemExit(f"Not archived (no [document_archive], an unreadable config, or no such town): {', '.join(missing)}")
+          # A town a job, or past MAX_JOBS towns, as few a job as share them evenly.
+          per = max(1, math.ceil(len(towns) / int(os.environ["MAX_JOBS"])))
+          jobs = [",".join(towns[i:i + per]) for i in range(0, len(towns), per)]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"towns={json.dumps(jobs)}\n")
+              out.write(f"engine={open('engine-version').read().strip()}\n")
+              out.write(f"hours={hours}\n")
+          print(f"{len(towns)} towns in {len(jobs)} jobs:", ", ".join(towns) or "none")
+          EOF
+
+  town:
+    needs: plan
+    if: needs.plan.outputs.towns != '[]'
+    name: ${{ matrix.towns }}
+    runs-on: ubuntu-latest
+    # The job's hours (at most 2), each town's last document's download and OCR (a few minutes), and the setup.
+    timeout-minutes: 210
+    permissions:
+      contents: read
+      # The town data and documents buckets' short-lived credentials (below).
+      id-token: write
+    strategy:
+      fail-fast: false
+      # Few at once: each town's sites are asked a document every few seconds, and the network's other runs
+      # need runners too.
+      max-parallel: 4
+      matrix:
+        towns: ${{ fromJSON(needs.plan.outputs.towns) }}
+    concurrency:
+      group: archive-${{ matrix.towns }}
+      cancel-in-progress: false
+    steps:
+      - name: The job's town folders
+        id: folders
+        env:
+          TOWNS: ${{ matrix.towns }}
+        run: |
+          {
+            echo "paths<<EOF"
+            tr ',' '\n' <<< "$TOWNS" | sed 's|^|towns/|'
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            .github
+            defaults
+            workers
+            ${{ steps.folders.outputs.paths }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ needs.plan.outputs.engine }}
+          path: .publick-engine
+
+      - name: Stop on an engine without the archive
+        run: |
+          if [ ! -f .publick-engine/pipeline/document_archive.py ]; then
+            echo "::error::The engine in engine-version ($(cat engine-version 2>/dev/null || echo unknown)) has no pipeline/document_archive.py."
+            exit 1
+          fi
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: .publick-engine/requirements*.txt
+
+      # Tesseract and pdftoppm read a scan's pages.
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q tesseract-ocr tesseract-ocr-eng poppler-utils
+          pip install -r .publick-engine/requirements.txt
+
+      # A town kept in the town data bucket alone is pulled from it (read, with no lock), with the read role's
+      # credentials, which can't write. Without TOWN_DATA_READ_ROLE, such a town is blocked; every other town's
+      # data is in the checkout.
+      - name: Whether the town data bucket is set
+        id: town-data
+        env:
+          ROLE: ${{ secrets.TOWN_DATA_READ_ROLE }}
+        run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Town data credentials
+        id: town-data-keys
+        if: ${{ steps.town-data.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.TOWN_DATA_READ_ROLE }}
+          role-session-name: town-data-read-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          aws-region: ${{ secrets.TOWN_DATA_REGION }}
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Keep the town data credentials for the pull
+        if: ${{ steps.town-data-keys.outcome == 'success' }}
+        env:
+          TOWN_DATA_KEY: ${{ steps.town-data-keys.outputs.aws-access-key-id }}
+          TOWN_DATA_SECRET: ${{ steps.town-data-keys.outputs.aws-secret-access-key }}
+          TOWN_DATA_TOKEN: ${{ steps.town-data-keys.outputs.aws-session-token }}
+          TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
+          TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
+        run: .github/scripts/town-data.sh keep
+
+      # The documents bucket (defaults/network.toml [storage]), as recordings.yml reaches it: the role trusts main's
+      # runs alone, and its credentials go to the archive's step as the engine's STORAGE_* keys.
+      - name: Whether the documents bucket has a role
+        id: documents-set
+        env:
+          WRITES: ${{ github.ref == 'refs/heads/main' }}
+          ROLE: ${{ secrets.DOCUMENTS_ROLE }}
+        run: echo "set=$([ "$WRITES" = true ] && [ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Documents bucket credentials
+        id: documents
+        if: ${{ steps.documents-set.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.DOCUMENTS_ROLE }}
+          role-session-name: archive-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          aws-region: us-east-2
+          role-duration-seconds: 14400
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Stop without the documents bucket's credentials
+        if: ${{ steps.documents.outcome != 'success' }}
+        run: |
+          echo "::error::No credentials for the documents bucket (DOCUMENTS_ROLE, on main): nothing can be archived."
+          exit 1
+
+      # Each town in turn, with an even share of the job's hours (what an earlier town left over goes to the
+      # next), so no town in a shared job starves the others; one town's failure doesn't stop the others.
+      - name: Archive the towns' documents
+        env:
+          TOWNS: ${{ matrix.towns }}
+          HOURS: ${{ needs.plan.outputs.hours }}
+          STORAGE_ACCESS_KEY_ID: ${{ steps.documents.outputs.aws-access-key-id }}
+          STORAGE_SECRET_ACCESS_KEY: ${{ steps.documents.outputs.aws-secret-access-key }}
+          STORAGE_SESSION_TOKEN: ${{ steps.documents.outputs.aws-session-token }}
+        run: |
+          # The vendors given a limit: none, if the file isn't there.
+          skip=$(python3 -c "import json, os; f = 'workers/vendor-limits.json'; print(','.join(sorted(json.load(open(f)))) if os.path.exists(f) else '')")
+          IFS=, read -ra towns <<< "$TOWNS"
+          .github/scripts/town-data.sh read "${towns[@]}"
+          failed=""
+          count=${#towns[@]}
+          for i in "${!towns[@]}"; do
+            folder=${towns[$i]}
+            # A town kept in the town data bucket alone whose data couldn't be pulled isn't run (the script says why).
+            if .github/scripts/town-data.sh blocked "$folder"; then
+              failed="$failed $folder"
+              continue
+            fi
+            # The job's hours left, shared among the towns still to run.
+            left=$(python3 -c "print(round(max(($HOURS - $SECONDS / 3600) / ($count - $i), 0.05), 2))")
+            echo "::group::$folder ($left hours left)"
+            export PUBLICK_TOWN_DIR="$GITHUB_WORKSPACE/towns/$folder" PUBLICK_NETWORK_DIR="$GITHUB_WORKSPACE"
+            slug=$(basename "$PUBLICK_TOWN_DIR"/config/*.toml .toml)
+            (cd .publick-engine && python -m pipeline.document_archive --town "$slug" --hours "$left" --skip-vendors "$skip") \
+              || failed="$failed $folder"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Failed:$failed"
+            exit 1
+          fi

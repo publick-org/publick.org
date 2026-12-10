@@ -42,6 +42,15 @@ region = "us-east-2"
 bucket = "publick-documents"
 public_url = "https://files.publick.org"
 
+# The document archive (the engine's pipeline/document_archive.py, run by
+# .github/workflows/archive.yml): for a town whose config has a
+# [document_archive] table, the agendas and minutes its meetings from `since`
+# on link that its data doesn't hold, kept with their text under its [storage]
+# prefix's archive/ folder, for the meetings MCP server. The sites never show
+# them.
+[document_archive]
+since = "2026-01-01"
+
 # Plain-English agenda text and previews, and decisions from minutes, written by
 # a language model and labeled as AI-generated on the site. Each run does the
 # most useful first (upcoming agendas, then the newest minutes) and stops at
