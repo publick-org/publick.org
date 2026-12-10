@@ -141,10 +141,17 @@ def refused_hosts(step: dict) -> set[str]:
 
 
 def covered(step: dict, sources: list[dict]) -> bool:
-    """Whether a step failed only because sites refused it whose rows say so: its error is a refusal, and every
-    host that refused it is one a marked row names. A step refused by a host no row names (a first refusal, not yet
-    held), or with no refused hosts recorded, is still said as a step that didn't finish."""
+    """Whether a step failed only because sites refused it whose rows say so: every request that failed it was a
+    refusal (its fetch_errors), it didn't stop at its timeout, and every host that refused it is one a marked row
+    names. The engine gives a step that met any refusal the refusal's error_kind, even if it also timed out or
+    another request failed, so those are looked at here. A step refused by a host no row names (a first refusal,
+    not yet held), or with no refused hosts recorded, is still said as a step that didn't finish."""
     if step.get("error_kind") not in REFUSALS:
+        return False
+    errors = step.get("fetch_errors") or []
+    if any(not isinstance(e, dict) or e.get("kind") not in REFUSALS for e in errors):
+        return False
+    if "stopped after" in (step.get("error") or ""):
         return False
     hosts = refused_hosts(step)
     marked = {h for r in sources if refused(r) for kind in REFUSALS
