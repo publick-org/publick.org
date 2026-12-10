@@ -140,6 +140,10 @@ precincts_file = "gloucester-precincts-2022.geojson"
 # pipeline/documents.py). Keys: STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY.
 prefix = "gloucester-ma"
 
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
 # Plain-English agenda text and previews, written by a language model and
 # labeled as AI-generated on the site. Cached by document hash.
 [summaries]
