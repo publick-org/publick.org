@@ -253,6 +253,11 @@ agendas_url = "https://www.needham.k12.ma.us/district_info/school_committee/agen
 [storage]
 prefix = "needham-ma"
 
+# The town's data folder is kept in the town data bucket as well as in git, and each fetching
+# run compares the two (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+[town_data]
+mode = "both"
+
 # Plain-English agenda text and previews, and decisions from minutes, written
 # by a language model and labeled as AI-generated on the site. Only meetings
 # from `since` on are summarized, the first of the month about three months

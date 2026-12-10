@@ -183,6 +183,11 @@ since = "2026-01-01"
 [storage]
 prefix = "lewiston-me"
 
+# The town's data folder is kept in the town data bucket as well as in git, and each fetching
+# run compares the two (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+[town_data]
+mode = "both"
+
 # Agenda previews and decisions from minutes, written by a language model and
 # labeled as AI-generated on the site, and their Spanish translations. Only
 # meetings from `since` on are summarized, so the summaries begin with recent
