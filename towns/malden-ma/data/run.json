@@ -1,9 +1,9 @@
 {
   "town": "malden",
   "folder": "malden-ma",
-  "run": "20261211T092802.741645Z-971fb42e",
-  "started_at": "2026-12-11T09:28:02+00:00",
-  "finished_at": "2026-12-11T09:34:30+00:00",
+  "run": "20261211T142034.458669Z-ec039f57",
+  "started_at": "2026-12-11T14:20:34+00:00",
+  "finished_at": "2026-12-11T14:29:06+00:00",
   "engine": "v1.133.0",
   "fetched": true,
   "steps": [
@@ -11,37 +11,37 @@
       "name": "Fetch new data",
       "ok": true,
       "error": null,
-      "seconds": 226.6
+      "seconds": 302.0
     },
     {
       "name": "Build site",
       "ok": true,
       "error": null,
-      "seconds": 14.2
+      "seconds": 18.5
     },
     {
       "name": "Check site",
       "ok": true,
       "error": null,
-      "seconds": 66.6
+      "seconds": 100.8
     },
     {
       "name": "Publish site",
       "ok": true,
       "error": null,
-      "seconds": 3.6
+      "seconds": 5.4
     },
     {
       "name": "Check live site",
       "ok": true,
       "error": null,
-      "seconds": 50.5
+      "seconds": 81.4
     }
   ],
   "update": {
     "town": "malden",
     "sources": "all",
-    "started_at": "2026-12-11T09:28:02+00:00",
+    "started_at": "2026-12-11T14:20:34+00:00",
     "ok": true,
     "steps": [
       {
@@ -49,19 +49,26 @@
         "ok": false,
         "required": false,
         "error": "answered with a browser check: https://www.maldenps.org/district-information/school-committee/school-committee-meetings; exited with status 1",
-        "seconds": 150.7,
+        "seconds": 251.2,
         "browser_check": [
           "https://www.maldenps.org/district-information/school-committee/school-committee-meetings"
         ],
         "browser_check_held": [
           "https://www.maldenps.org/district-information/school-committee/school-committee-meetings"
         ],
-        "answered": [
-          "www.cityofmalden.org"
-        ],
         "error_kind": "browser_check",
         "error_status": null,
         "fetch_errors": [
+          {
+            "kind": "timeout",
+            "status": null,
+            "url": "https://www.cityofmalden.org/Calendar.aspx"
+          },
+          {
+            "kind": "timeout",
+            "status": null,
+            "url": "https://www.cityofmalden.org/AgendaCenter/Search/"
+          },
           {
             "kind": "browser_check",
             "status": null,
@@ -69,6 +76,18 @@
           }
         ],
         "failed_sources": [
+          {
+            "table": "meetings.civicplus",
+            "name": "city calendar",
+            "kind": "timeout",
+            "status": null
+          },
+          {
+            "table": "meetings.agenda_center",
+            "name": "Agenda Center",
+            "kind": "timeout",
+            "status": null
+          },
           {
             "table": "schedule_meetings",
             "name": "Malden Public Schools schedule",
@@ -83,7 +102,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 40.7,
+        "seconds": 0.5,
         "cadence": "continuous"
       },
       {
@@ -201,7 +220,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 18.2,
+        "seconds": 31.7,
         "cadence": "continuous"
       },
       {
@@ -209,7 +228,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 1.3,
+        "seconds": 1.7,
         "cadence": "continuous"
       },
       {
@@ -228,7 +247,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "monthly",
-        "skipped": "checked 1 days ago; checked every 7 days"
+        "skipped": "checked 2 days ago; checked every 7 days"
       },
       {
         "name": "Fetch school figures",
@@ -270,7 +289,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.4,
         "cadence": "continuous"
       },
       {
@@ -304,7 +323,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 10.8,
+        "seconds": 9.8,
         "cadence": "continuous"
       },
       {
@@ -322,7 +341,7 @@
         "ok": true,
         "required": true,
         "error": null,
-        "seconds": 3.5,
+        "seconds": 5.3,
         "cadence": "continuous"
       }
     ]
@@ -359,14 +378,14 @@
     {
       "label": "311 requests",
       "file": "311/status.json",
-      "updated_at": "2026-12-11T04:31:35-05:00",
+      "updated_at": "2026-12-11T09:25:21-05:00",
       "max_days": 2,
       "stale": false
     },
     {
       "label": "311 scorecard",
       "file": "311/scorecard.json",
-      "updated_at": "2026-12-11T04:31:45-05:00",
+      "updated_at": "2026-12-11T09:25:31-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -457,11 +476,11 @@
     "Correction for City Council 2026-10-27: its minutes summary was made again after the correction was checked on 2026-11-09, so it isn't shown. Check it again."
   ],
   "ok": true,
-  "seconds": 387.3,
+  "seconds": 512.5,
   "last_good_at": "2026-12-02T09:51:29+00:00",
-  "full_fetch_at": "2026-12-11T09:34:30+00:00",
-  "data_bytes": 21067753,
-  "data_bytes_added": 16376045,
+  "full_fetch_at": "2026-12-11T14:29:06+00:00",
+  "data_bytes": 21176929,
+  "data_bytes_added": 16364228,
   "activity": {
     "boards": 61,
     "meetings_by_date": {
@@ -471,15 +490,15 @@
     }
   },
   "fact_checks": {
-    "summaries": 320,
-    "ok": 280,
-    "failed": 19,
+    "summaries": 331,
+    "ok": 290,
+    "failed": 20,
     "weak": 4,
     "unchecked": 15,
     "not_yet": 2,
-    "held_back": 19,
-    "entries_not_shown": 20,
-    "vote_counts_left_out": 110
+    "held_back": 20,
+    "entries_not_shown": 21,
+    "vote_counts_left_out": 116
   },
   "recordings": {
     "since": "2026-12-04",
@@ -583,7 +602,7 @@
     "problems": []
   },
   "gemini": {
-    "at": "2026-12-11T03:37:54-05:00",
+    "at": "2026-12-11T08:25:47-05:00",
     "refused": 0,
     "transcribed": 0,
     "last_transcribed_at": "2026-12-09T12:33:26-05:00"
@@ -603,29 +622,29 @@
     }
   },
   "agenda_actions": {
-    "agendas": 30,
-    "given": 53,
-    "taken_away": 6,
-    "grouped": 4,
-    "counted": 20,
+    "agendas": 37,
+    "given": 72,
+    "taken_away": 9,
+    "grouped": 5,
+    "counted": 24,
     "one_action": 0,
     "shown": {
-      "vote": 13,
+      "vote": 17,
       "hearing": 2,
       "continued": 0,
-      "referred": 1,
-      "information": 6,
-      "unstated": 10
+      "referred": 6,
+      "information": 8,
+      "unstated": 20
     },
     "mix": {
       "made_by": "prompt 11 on claude-haiku-5-5, check 11.2",
       "shown": {
-        "vote": 11,
+        "vote": 15,
         "hearing": 0,
         "continued": 0,
-        "referred": 1,
-        "information": 2,
-        "unstated": 6
+        "referred": 6,
+        "information": 4,
+        "unstated": 16
       }
     },
     "baseline": null
@@ -633,10 +652,8 @@
   "count_errors": null,
   "platforms": {},
   "problems_since": {
+    "platform:civicplus|timeout": "2026-12-11T14:29:06+00:00",
     "reader:schedule_meetings|browser_check": "2026-12-02T09:51:29+00:00",
     "corrections|correction": "2026-12-08T17:48:01+00:00"
-  },
-  "published_at": "2026-12-11T09:46:38+00:00",
-  "published_seconds": 158.4,
-  "published_engine": "v1.133.0"
+  }
 }
