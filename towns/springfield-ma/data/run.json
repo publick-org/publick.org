@@ -1,9 +1,9 @@
 {
   "town": "springfield",
   "folder": "springfield-ma",
-  "run": "20261211T091930.441706Z-b2cb2972",
-  "started_at": "2026-12-11T09:19:30+00:00",
-  "finished_at": "2026-12-11T09:22:15+00:00",
+  "run": "20261211T143242.495932Z-5ad37fcb",
+  "started_at": "2026-12-11T14:32:42+00:00",
+  "finished_at": "2026-12-11T14:35:12+00:00",
   "engine": "v1.133.0",
   "fetched": true,
   "steps": [
@@ -11,37 +11,37 @@
       "name": "Fetch new data",
       "ok": true,
       "error": null,
-      "seconds": 85.6
+      "seconds": 101.2
     },
     {
       "name": "Build site",
       "ok": true,
       "error": null,
-      "seconds": 8.1
+      "seconds": 10.1
     },
     {
       "name": "Check site",
       "ok": true,
       "error": null,
-      "seconds": 26.7
+      "seconds": 30.0
     },
     {
       "name": "Publish site",
       "ok": true,
       "error": null,
-      "seconds": 2.4
+      "seconds": 3.7
     },
     {
       "name": "Check live site",
       "ok": true,
       "error": null,
-      "seconds": 0.3
+      "seconds": 0.7
     }
   ],
   "update": {
     "town": "springfield",
     "sources": "all",
-    "started_at": "2026-12-11T09:19:30+00:00",
+    "started_at": "2026-12-11T14:32:42+00:00",
     "ok": true,
     "steps": [
       {
@@ -49,7 +49,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 61.1,
+        "seconds": 57.7,
         "cadence": "continuous"
       },
       {
@@ -165,7 +165,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 6.6,
+        "seconds": 6.7,
         "cadence": "continuous"
       },
       {
@@ -173,7 +173,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 14.9,
+        "seconds": 9.3,
         "cadence": "continuous"
       },
       {
@@ -181,7 +181,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 1.1,
+        "seconds": 1.3,
         "cadence": "continuous"
       },
       {
@@ -189,8 +189,9 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.2,
-        "cadence": "yearly"
+        "seconds": 0,
+        "cadence": "yearly",
+        "skipped": "checked 0 days ago; checked every 30 days"
       },
       {
         "name": "Fetch unemployment",
@@ -208,7 +209,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "yearly",
-        "skipped": "checked 13 days ago; checked every 30 days"
+        "skipped": "checked 14 days ago; checked every 30 days"
       },
       {
         "name": "Fetch budget figures",
@@ -217,14 +218,14 @@
         "error": null,
         "seconds": 0,
         "cadence": "yearly",
-        "skipped": "checked 13 days ago; checked every 30 days"
+        "skipped": "checked 14 days ago; checked every 30 days"
       },
       {
         "name": "Fetch housing figures",
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 24.5,
         "cadence": "monthly"
       },
       {
@@ -240,7 +241,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.2,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -258,7 +259,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.2,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -306,14 +307,14 @@
     {
       "label": "Meetings (CivicClerk)",
       "file": "meetings/status.json",
-      "updated_at": "2026-12-11T04:19:30-05:00",
+      "updated_at": "2026-12-11T09:32:43-05:00",
       "max_days": 2,
       "stale": false
     },
     {
       "label": "School Committee minutes (school district website)",
       "file": "meetings/sharpschool_status.json",
-      "updated_at": "2026-12-11T04:20:32-05:00",
+      "updated_at": "2026-12-11T09:33:41-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -368,13 +369,13 @@
     {
       "label": "Housing figures",
       "file": "housing/housing.json",
-      "updated_at": "2026-12-04T04:28:51-05:00",
+      "updated_at": "2026-12-11T09:33:58-05:00",
       "max_days": null,
       "cadence": "monthly",
       "failing": 0,
       "stale": false,
-      "latest": "2025 building permits; October 2026 building permits; ACS 2024 5-year estimates; Fiscal year 2027 parcel counts",
-      "next": "2026 building permits usually by June 1, 2027; November 2026 building permits usually by January 1, 2027; ACS 2025 5-year estimates usually by December 15, 2026; Fiscal year 2028 parcel counts usually by March 1, 2028",
+      "latest": "2025 building permits; ACS 2024 5-year estimates; Fiscal year 2027 parcel counts",
+      "next": "2026 building permits usually by June 1, 2027; ACS 2025 5-year estimates usually by December 15, 2026; Fiscal year 2028 parcel counts usually by March 1, 2028",
       "behind": null
     },
     {
@@ -402,11 +403,11 @@
   "deployed": true,
   "corrections": [],
   "ok": true,
-  "seconds": 165.4,
-  "last_good_at": "2026-12-11T09:43:01+00:00",
-  "full_fetch_at": "2026-12-11T09:22:15+00:00",
-  "data_bytes": 2591086,
-  "data_bytes_added": 2945,
+  "seconds": 149.8,
+  "last_good_at": "2026-12-11T14:35:12+00:00",
+  "full_fetch_at": "2026-12-11T14:35:12+00:00",
+  "data_bytes": 2594527,
+  "data_bytes_added": -231,
   "activity": {
     "boards": 47,
     "meetings_by_date": {
@@ -421,8 +422,8 @@
     }
   },
   "fact_checks": {
-    "summaries": 180,
-    "ok": 161,
+    "summaries": 181,
+    "ok": 162,
     "failed": 18,
     "weak": 1,
     "unchecked": 0,
@@ -558,7 +559,7 @@
     "problems": []
   },
   "gemini": {
-    "at": "2026-12-11T03:38:02-05:00",
+    "at": "2026-12-11T08:30:57-05:00",
     "refused": 0,
     "transcribed": 0,
     "last_transcribed_at": "2026-12-09T12:37:24-05:00"
@@ -569,7 +570,7 @@
   },
   "filed_by_title": null,
   "agenda_actions": {
-    "agendas": 38,
+    "agendas": 39,
     "given": 65,
     "taken_away": 7,
     "grouped": 6,
@@ -598,8 +599,5 @@
   },
   "count_errors": null,
   "platforms": {},
-  "problems_since": {},
-  "published_at": "2026-12-11T09:43:01+00:00",
-  "published_seconds": 49.5,
-  "published_engine": "v1.133.0"
+  "problems_since": {}
 }
