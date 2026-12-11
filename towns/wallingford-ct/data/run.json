@@ -1,9 +1,9 @@
 {
   "town": "wallingford",
   "folder": "wallingford-ct",
-  "run": "20261211T091111.075466Z-61ed91b1",
-  "started_at": "2026-12-11T09:11:11+00:00",
-  "finished_at": "2026-12-11T09:13:39+00:00",
+  "run": "20261211T143306.289638Z-f626aae7",
+  "started_at": "2026-12-11T14:33:06+00:00",
+  "finished_at": "2026-12-11T14:34:22+00:00",
   "engine": "v1.133.0",
   "fetched": true,
   "steps": [
@@ -11,37 +11,37 @@
       "name": "Fetch new data",
       "ok": true,
       "error": null,
-      "seconds": 45.4
+      "seconds": 30.3
     },
     {
       "name": "Build site",
       "ok": true,
       "error": null,
-      "seconds": 9.1
+      "seconds": 7.3
     },
     {
       "name": "Check site",
       "ok": true,
       "error": null,
-      "seconds": 41.1
+      "seconds": 31.4
     },
     {
       "name": "Publish site",
       "ok": true,
       "error": null,
-      "seconds": 3.1
+      "seconds": 3.0
     },
     {
       "name": "Check live site",
       "ok": true,
       "error": null,
-      "seconds": 1.1
+      "seconds": 0.6
     }
   ],
   "update": {
     "town": "wallingford",
     "sources": "all",
-    "started_at": "2026-12-11T09:11:11+00:00",
+    "started_at": "2026-12-11T14:33:06+00:00",
     "ok": true,
     "steps": [
       {
@@ -49,7 +49,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 12.9,
+        "seconds": 11.0,
         "cadence": "continuous"
       },
       {
@@ -57,7 +57,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 5.1,
+        "seconds": 0.4,
         "cadence": "continuous"
       },
       {
@@ -75,7 +75,7 @@
         "ok": false,
         "required": false,
         "error": "answered with a browser check: https://www.wallingford.k12.ct.us/board-of-education/board-of-education-meetings; exited with status 1",
-        "seconds": 0.4,
+        "seconds": 0.3,
         "browser_check": [
           "https://www.wallingford.k12.ct.us/board-of-education/board-of-education-meetings"
         ],
@@ -188,7 +188,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 19.0,
+        "seconds": 16.2,
         "cadence": "continuous"
       },
       {
@@ -196,7 +196,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 1.9,
+        "seconds": 1.3,
         "cadence": "continuous"
       },
       {
@@ -213,8 +213,9 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.6,
-        "cadence": "monthly"
+        "seconds": 0,
+        "cadence": "monthly",
+        "skipped": "checked 0 days ago; checked every 7 days"
       },
       {
         "name": "Fetch school figures",
@@ -241,14 +242,14 @@
         "error": null,
         "seconds": 0,
         "cadence": "monthly",
-        "skipped": "checked 1 days ago; checked every 7 days"
+        "skipped": "checked 2 days ago; checked every 7 days"
       },
       {
         "name": "Fetch place",
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.2,
         "cadence": "continuous"
       },
       {
@@ -256,7 +257,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.2,
         "cadence": "continuous"
       },
       {
@@ -271,28 +272,10 @@
       },
       {
         "name": "Check officials",
-        "ok": false,
+        "ok": true,
         "required": false,
-        "error": "answered with a browser check: https://www.wallingford.k12.ct.us/board-of-education",
-        "seconds": 4.4,
-        "browser_check": [
-          "https://www.wallingford.k12.ct.us/board-of-education"
-        ],
-        "browser_check_held": [
-          "https://www.wallingford.k12.ct.us/board-of-education"
-        ],
-        "answered": [
-          "www.wallingfordct.gov"
-        ],
-        "error_kind": "browser_check",
-        "error_status": null,
-        "fetch_errors": [
-          {
-            "kind": "browser_check",
-            "status": null,
-            "url": "https://www.wallingford.k12.ct.us/board-of-education"
-          }
-        ],
+        "error": null,
+        "seconds": 0.2,
         "cadence": "continuous"
       },
       {
@@ -300,7 +283,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.2,
         "cadence": "continuous"
       },
       {
@@ -340,7 +323,7 @@
     {
       "label": "Meetings (town website)",
       "file": "meetings/status.json",
-      "updated_at": "2026-12-11T04:11:11-05:00",
+      "updated_at": "2026-12-11T09:33:06-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -447,41 +430,17 @@
       "stale": false,
       "waiting": [],
       "waiting_count": 0
-    },
-    {
-      "label": "What this site reads from www.wallingford.k12.ct.us",
-      "file": "",
-      "updated_at": null,
-      "max_days": null,
-      "stale": true,
-      "behind": "the website (www.wallingford.k12.ct.us) has blocked automated readers, including Publick, since December 8, 2026, so what it posts may be missing here",
-      "browser_check": {
-        "checked": {
-          "www.wallingford.k12.ct.us": "2026-12-08T23:39:01+00:00"
-        },
-        "checked_at": "2026-12-08T23:39:01+00:00",
-        "hosts": [
-          "www.wallingford.k12.ct.us"
-        ],
-        "runs": {
-          "www.wallingford.k12.ct.us": 2
-        },
-        "since": "2026-12-08T20:53:56+00:00",
-        "urls": [
-          "https://www.wallingford.k12.ct.us/board-of-education"
-        ]
-      }
     }
   ],
   "failing": [],
   "deployed": true,
   "corrections": [],
   "ok": true,
-  "seconds": 148.8,
+  "seconds": 75.7,
   "last_good_at": "2026-12-01T17:31:47+00:00",
-  "full_fetch_at": "2026-12-11T09:13:39+00:00",
-  "data_bytes": 3302613,
-  "data_bytes_added": 1789,
+  "full_fetch_at": "2026-12-11T14:34:22+00:00",
+  "data_bytes": 3332610,
+  "data_bytes_added": -527,
   "activity": {
     "boards": 26,
     "meetings_by_date": {
@@ -492,15 +451,15 @@
     }
   },
   "fact_checks": {
-    "summaries": 205,
-    "ok": 186,
+    "summaries": 206,
+    "ok": 187,
     "failed": 16,
     "weak": 3,
     "unchecked": 0,
     "not_yet": 0,
     "held_back": 16,
     "entries_not_shown": 42,
-    "vote_counts_left_out": 148
+    "vote_counts_left_out": 154
   },
   "recordings": {
     "since": "2026-12-04",
@@ -579,7 +538,7 @@
     "problems": []
   },
   "gemini": {
-    "at": "2026-12-11T03:38:19-05:00",
+    "at": "2026-12-11T08:31:14-05:00",
     "refused": 0,
     "transcribed": 0,
     "last_transcribed_at": "2026-12-09T12:45:01-05:00"
@@ -631,10 +590,6 @@
   "platforms": {},
   "problems_since": {
     "platform:finalsite|browser_check": "2026-12-01T17:31:47+00:00",
-    "figure:finance/budget.json|figure_due": "2026-12-01T17:31:47+00:00",
-    "figure:|figure_due": "2026-12-11T09:13:39+00:00"
-  },
-  "published_at": "2026-12-11T09:37:15+00:00",
-  "published_seconds": 72.0,
-  "published_engine": "v1.133.0"
+    "figure:finance/budget.json|figure_due": "2026-12-01T17:31:47+00:00"
+  }
 }
