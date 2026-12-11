@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy: Publick</title>
+  <meta name="description" content="What Publick's sites, its email sign-ups and its meetings MCP server collect, who else receives it, and how long it's kept.">
+  <link rel="canonical" href="https://publick.org/privacy/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Publick">
+  <meta property="og:title" content="Publick's privacy policy">
+  <meta property="og:url" content="https://publick.org/privacy/">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data: https://publick.goatcounter.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#faf7f0">
+  <link rel="preload" href="../fonts/public-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/source-serif-4-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../favicon-96.png" type="image/png" sizes="96x96">
+  <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../css/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <!-- The network's privacy policy: publick.org, every town's site, the email sign-ups and the meetings MCP
+       server. Copied as written by scripts/build_home.py. Keep it true to the engine: change it in the same
+       pull request as any change to what the sites count (site/static/js/count.js), what the forms keep
+       (worker/edge/forms*.mjs and digest-sender.mjs, which the sites use; worker/digest.js and worker/alerts.js are
+       the Cloudflare Worker's) or what the MCP server logs
+       (pipeline/meetings_lambda.py). Each town's About page (#privacy) has a short version of
+       its own, from the engine's site/pages/about/index.html and defaults/network.toml. -->
+  <header class="site-header">
+    <div class="wrap">
+      <div class="masthead">
+        <p class="brand"><a href="../"><img src="../favicon.svg" alt="" width="44" height="44"> Publick</a></p>
+        <p class="masthead-line">Your town's public record, every day.</p>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <div class="wrap">
+      <h1 class="page-title">Privacy</h1>
+      <p class="lede">Publick publishes public records: town meetings, agendas and minutes. It needs very little about you to do that, and keeps less. This page covers publick.org, every town's site (such as gloucester-ma.publick.org), the weekly digest and address alerts you can sign up for by email, and the meetings MCP server at publick.org/mcp.</p>
+      <p class="small">Last updated December 11, 2026.</p>
+
+      <h2>Reading the sites</h2>
+      <ul>
+        <li>There are no accounts and no sign-in. No ads, and no tracking across other sites.</li>
+        <li>No cookies, except one on a site with more than one language, and only if you use its language switch: it remembers the language you chose, and nothing else.</li>
+        <li>Publick doesn't record what you search for, or which street you look up.</li>
+        <li>If you use a site's "Find my ward" (or precinct, or district), or look up your address on "Who represents you," that is worked out on your device. Your location and address aren't sent anywhere or saved.</li>
+        <li>Pages with a map load its tiles from <a href="https://www.openstreetmap.org">OpenStreetMap</a>, which, like any website, sees your IP address and the page that asked (<a href="https://osmfoundation.org/wiki/Privacy_Policy">its privacy policy</a>).</li>
+      </ul>
+
+      <h3>Counting visits</h3>
+      <p>We count visits with <a href="https://www.goatcounter.com">GoatCounter</a>, so we know which pages are useful. For each page view it is sent the page's address (without anything after a <code>?</code>), the page's title, the page that linked to it (again without anything after a <code>?</code>, though a link from the weekly digest is counted as from the digest), and the screen's width. Like any website, it also sees the browser type and a rough location, such as the country or state. A search, a street lookup or a share is counted as having happened, never with what was searched for or where a page was shared. GoatCounter sets no cookies. We look only at the totals. GoatCounter's own privacy policy is at <a href="https://www.goatcounter.com/help/privacy">goatcounter.com/help/privacy</a>.</p>
+
+      <h3>Serving the pages</h3>
+      <p>The sites are served by Amazon Web Services (Amazon CloudFront), which receives each request, as any web host does, to deliver the page. Publick's own serving code logs only errors, with the address of the page that failed, and not who asked for it.</p>
+
+      <h2>The weekly digest</h2>
+      <p>If you sign up for a town's weekly digest, we keep:</p>
+      <ul>
+        <li>your email address, the town and the language you chose;</li>
+        <li>when you signed up and when you confirmed;</li>
+        <li>a record of each digest sent to your address, so none is sent twice, for 30 days;</li>
+        <li>a count of the confirmation emails sent to your address each day, so the form can't be used to flood an inbox, for 2 days.</li>
+      </ul>
+      <p>Your address isn't sent the digest until you confirm it from the email we send you, and a sign-up that isn't confirmed is deleted after 7 days. Each digest has a link to unsubscribe, which deletes your subscription; the records of digests sent expire on their own, as above. If an address bounces for good or its owner marks a digest as spam, it is kept only as an address not to email again.</p>
+      <p>The emails are sent through Amazon Simple Email Service (Amazon SES), which receives your address to deliver them. An address that bounces for good or is marked as spam stays on Amazon SES's list of addresses not to send to. Links in the digest are labeled as from the digest, so a visit from one is counted, in the totals, as from the digest.</p>
+
+      <h2>Address alerts</h2>
+      <p>On a town whose street lookup offers alerts, you can ask to be emailed when an address comes up in the town's records. We keep:</p>
+      <ul>
+        <li>your email address, the town, the addresses you follow (up to 25) and the language;</li>
+        <li>when you asked and when you confirmed;</li>
+        <li>a record of each alert sent to your address, so none is sent twice, for 30 days, and the daily count of confirmation emails above.</li>
+      </ul>
+      <p>An alert you don't confirm is deleted after 7 days. Every alert email links a page where you can stop any of your alerts; when you stop the last one, your alerts and your address are deleted. So is an address that bounces for good, or whose owner marks an alert as spam (Amazon SES keeps it on its list of addresses not to send to). Your IP address isn't kept. The alerts are sent through Amazon SES, like the digest.</p>
+      <p class="small">Records kept "for" a number of days are marked to expire then; the database deletes expired records within a few days after.</p>
+
+      <h2>Sign-up notices</h2>
+      <p>When you first confirm a digest subscription or an alert, Publick may be sent a short email saying so: your address, the town's site, and the number of confirmed subscribers or the address you followed. That email isn't deleted when you unsubscribe; write to us (below) to have it deleted.</p>
+
+      <h2>The meetings MCP server</h2>
+      <p>The <a href="../mcp-server/">meetings MCP server</a> lets an AI assistant, such as Claude, answer questions from the towns' published meetings. It needs no account or sign-in. It reads only what the sites publish and the towns' document archives at files.publick.org.</p>
+      <ul>
+        <li>The server sees only the tool calls your assistant makes: the town, the words to search for, the dates. It never sees your conversation.</li>
+        <li>It keeps nothing about the questions it's asked. A tool call's arguments are never logged.</li>
+        <li>For each request it logs one line: which towns it was for (every town, one state or one town), the kind of request, the tool's name, whether it succeeded, and how long it took. A request that fails also logs the error. It doesn't log your IP address.</li>
+        <li>It makes no calls to AI models, and sends nothing about your requests to anyone else.</li>
+      </ul>
+      <p>What your assistant does with the answers is up to the assistant and its own privacy policy.</p>
+
+      <h2>Who else receives information</h2>
+      <p>Only the services named on this page: GoatCounter, for visit counts; OpenStreetMap, for map tiles; and Amazon Web Services, which serves the sites, runs the forms and the MCP server, and sends the emails (Amazon SES). We don't sell or share anything about you with anyone else.</p>
+
+      <h2>Your choices</h2>
+      <ul>
+        <li>Unsubscribe from the digest, or stop your alerts, from the link in any email. That deletes your subscription or your alerts, as above.</li>
+        <li>To ask what we hold about your email address, or to have it deleted, write to us at the address below.</li>
+      </ul>
+
+      <h2>The code</h2>
+      <p>The sites, the forms and the MCP server are open source, in <a href="https://github.com/publick-org/publick-engine">publick-engine</a> and <a href="https://github.com/publick-org/publick.org">publick.org</a> on GitHub. If this page changes, the change is in that history.</p>
+
+      <h2>Contact</h2>
+      <!-- PLACEHOLDER: the privacy contact address is to be chosen. Replace this paragraph's
+           [CONTACT ADDRESS] (the link's href and its text) before this page is published. -->
+      <p>Questions about privacy, or a request about your data: <a href="mailto:[CONTACT ADDRESS]">[CONTACT ADDRESS]</a>.</p>
+      <p class="back"><a href="../">All towns</a></p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p class="footer-brand">Publick</p>
+      <ul class="footer-links">
+        <li><a href="mailto:hello@publick.org">hello@publick.org</a></li>
+        <li><a href="../status/">Network status</a></li>
+        <li><a href="../data/">Open data</a></li>
+        <li><a href="../bot/">How we read websites</a></li>
+        <li><a href="../mcp-server/">MCP server</a></li>
+        <li><a href="../privacy/">Privacy</a></li>
+        <li><a href="https://github.com/publick-org">Source code on GitHub</a></li>
+      </ul>
+      <p class="small">We count visits with <a href="https://www.goatcounter.com">GoatCounter</a>, without cookies, and keep nothing that identifies you.</p>
+    </div>
+  </footer>
+  <!-- The visit count, as on the homepage (home/index.html): an image GoatCounter counts, under home/. -->
+  <img class="counter" src="https://publick.goatcounter.com/count?p=home/privacy/&amp;t=Privacy" alt="" width="1" height="1">
+</body>
+</html>

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meetings MCP server: Publick</title>
+  <meta name="description" content="Connect an AI assistant such as Claude to Publick's towns' public meetings: agendas, minutes, decisions and the towns' own documents, read-only and with no sign-in.">
+  <link rel="canonical" href="https://publick.org/mcp-server/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Publick">
+  <meta property="og:title" content="Publick's meetings MCP server">
+  <meta property="og:url" content="https://publick.org/mcp-server/">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data: https://publick.goatcounter.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#faf7f0">
+  <link rel="preload" href="../fonts/public-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/source-serif-4-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../favicon-96.png" type="image/png" sizes="96x96">
+  <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../css/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <!-- The meetings MCP server, for the people who connect an assistant to it. Copied as written by
+       scripts/build_home.py. Keep it true to the engine's pipeline/meetings_mcp.py and docs/mcp.md: change it
+       with any change to the server's addresses or tools. publick.org/mcp itself is the server. -->
+  <header class="site-header">
+    <div class="wrap">
+      <div class="masthead">
+        <p class="brand"><a href="../"><img src="../favicon.svg" alt="" width="44" height="44"> Publick</a></p>
+        <p class="masthead-line">Your town's public record, every day.</p>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <div class="wrap">
+      <h1 class="page-title">The meetings MCP server</h1>
+      <p class="lede">Ask an AI assistant about your town's public meetings, and get answers from the agendas and minutes the town posted, with links to its own documents.</p>
+      <p>Publick's meetings server speaks the <a href="https://modelcontextprotocol.io">Model Context Protocol</a> (MCP), so an assistant such as Claude can use it as a connector. It can answer questions like "what's on Gloucester's agendas this week," "what has the Planning Board decided about short-term rentals," or "which towns in Massachusetts voted on a PFAS settlement."</p>
+      <p>It's read-only, free, and needs no account or sign-in. It reads only what the towns' sites publish and the towns' document archives at files.publick.org.</p>
+
+      <h2>Its address</h2>
+      <p>Pick the address for the towns you want to ask about:</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Address</th><th scope="col">Answers about</th></tr></thead>
+          <tbody>
+            <tr><td><code>https://publick.org/mcp</code></td><td>Every town Publick covers</td></tr>
+            <tr><td><code>https://publick.org/mcp/ma</code></td><td>One state's towns (here, Massachusetts)</td></tr>
+            <tr><td><code>https://gloucester-ma.publick.org/mcp</code></td><td>One town: its site's address, followed by <code>/mcp</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>A town is covered from its site's first build; its document archive, once the archive has run for it. The <a href="../">homepage</a> lists every town.</p>
+
+      <h2>Adding it to Claude</h2>
+      <ol>
+        <li>In Claude, open <strong>Settings</strong>, then <strong>Connectors</strong>.</li>
+        <li>Choose <strong>Add custom connector</strong>.</li>
+        <li>Give it a name, such as "Publick meetings," and paste one of the addresses above, such as <code>https://publick.org/mcp</code>.</li>
+        <li>Add it. There's nothing to sign in to.</li>
+      </ol>
+      <p>Then ask about a town's meetings in a chat. In Claude Code, add it with:</p>
+      <p><code>claude mcp add --transport http publick https://publick.org/mcp</code></p>
+      <p>Any other MCP client that speaks Streamable HTTP can add it by its address alone. It answers only <code>POST</code>, so a client in a web page that needs a CORS preflight can't reach it.</p>
+
+      <h2>Its tools</h2>
+      <p>Every tool only reads, and is marked read-only.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Tool</th><th scope="col">What it gives</th></tr></thead>
+          <tbody>
+            <tr><td><code>list_towns</code></td><td>The towns covered, each with its site, by state if asked</td></tr>
+            <tr><td><code>upcoming_meetings</code></td><td>A town's meetings over the next 14 days (up to 90): board, date, time, place, remote link and agenda</td></tr>
+            <tr><td><code>search_meetings</code></td><td>A town's meetings, newest first, by words in their summaries and decisions, by board, and by dates</td></tr>
+            <tr><td><code>get_meeting</code></td><td>One meeting whole: its agenda and minutes, each with the town's document, Publick's saved copy, and the summary with its decisions</td></tr>
+            <tr><td><code>search_decisions</code></td><td>Decisions (votes, approvals, recommendations) containing the words, in one town, a state's towns, or every town (up to 100 towns in one search)</td></tr>
+            <tr><td><code>search_documents</code></td><td>The agendas and minutes in a town's document archive, including past meetings beyond what its site shows, by words in their text, board, kind and dates</td></tr>
+            <tr><td><code>get_document_text</code></td><td>One archived document's text, as read from the town's PDF, a part at a time for a long one</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>What its answers are</h2>
+      <ul>
+        <li>Every agenda and minutes comes with the town's own document, which is the official record, and Publick's saved copy of it. A meeting whose agenda or minutes the town hasn't posted yet says so.</li>
+        <li>Summaries are written by AI and labeled that way. They can be wrong: the town's document is what counts.</li>
+        <li>A document's text is the town's own words, read from its PDF. Text read from a scan by OCR says so, since OCR can misread words and figures.</li>
+        <li>The server holds only the official record. Minutes are often posted weeks after a meeting, so the record can be silent about a recent one.</li>
+      </ul>
+
+      <h2>What it does with your questions</h2>
+      <p>Nothing. The server sees only the tool calls your assistant makes (a town, some words to search for, some dates), never your conversation, and keeps none of them: a tool call's arguments are never logged. It makes no calls to AI models. The <a href="../privacy/">privacy policy</a> says exactly what is logged.</p>
+
+      <h2>Open source</h2>
+      <p>The server is <code>pipeline/meetings_mcp.py</code> in <a href="https://github.com/publick-org/publick-engine">publick-engine</a>, which also says how to run it yourself, for one town or one state (<a href="https://github.com/publick-org/publick-engine/blob/main/docs/mcp.md">docs/mcp.md</a>). Questions or problems: <a href="mailto:hello@publick.org">hello@publick.org</a>.</p>
+      <p class="back"><a href="../">All towns</a></p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p class="footer-brand">Publick</p>
+      <ul class="footer-links">
+        <li><a href="mailto:hello@publick.org">hello@publick.org</a></li>
+        <li><a href="../status/">Network status</a></li>
+        <li><a href="../data/">Open data</a></li>
+        <li><a href="../bot/">How we read websites</a></li>
+        <li><a href="../mcp-server/">MCP server</a></li>
+        <li><a href="../privacy/">Privacy</a></li>
+        <li><a href="https://github.com/publick-org">Source code on GitHub</a></li>
+      </ul>
+      <p class="small">We count visits with <a href="https://www.goatcounter.com">GoatCounter</a>, without cookies, and keep nothing that identifies you.</p>
+    </div>
+  </footer>
+  <!-- The visit count, as on the homepage (home/index.html): an image GoatCounter counts, under home/. -->
+  <img class="counter" src="https://publick.goatcounter.com/count?p=home/mcp-server/&amp;t=Meetings%20MCP%20server" alt="" width="1" height="1">
+</body>
+</html>

@@ -26,7 +26,9 @@ town's export, /data/meetings.json, and its Data page, both built by the engine
 with the town's site.
 
 How Publick reads other websites, publick.org/bot/ (home/bot/index.html), is
-copied as written, for the people who run the sites the engine reads.
+copied as written, for the people who run the sites the engine reads, as are
+the meetings MCP server's page, publick.org/mcp-server/ (home/mcp-server/), and
+the privacy policy, publick.org/privacy/ (home/privacy/).
 
 Everything else on the pages is home/index.html and home/state.html as
 written; the generated parts go between their <!-- towns:... --> markers.
@@ -271,6 +273,8 @@ def sitemap(states: list[str], today: date, towns: list[dict] = ()) -> str:
     entries += [f"  <url><loc>{SITE}/{abbr}/</loc></url>" for abbr in sorted(states)]
     entries.append(f"  <url><loc>{SITE}/data/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/bot/</loc></url>")
+    entries.append(f"  <url><loc>{SITE}/mcp-server/</loc></url>")
+    entries.append(f"  <url><loc>{SITE}/privacy/</loc></url>")
     return ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
             + "\n".join(entries) + "\n</urlset>\n")
 
@@ -285,14 +289,16 @@ def llms_txt(towns: list[dict], summary: str) -> str:
              "summarize, which is the record."), "",
             "## Network", "",
             f"- [Open data]({SITE}/data/): every town's Data page and its meetings.json",
-            f"- [Sitemap]({SITE}/sitemap.xml): every town's sitemap", ""]
+            f"- [Sitemap]({SITE}/sitemap.xml): every town's sitemap",
+            (f"- [Meetings MCP server]({SITE}/mcp-server/): every town's meetings for an AI assistant, read-only, "
+             f"at {SITE}/mcp (one state's at {SITE}/mcp/<state>, one town's at its site's /mcp)"), ""]
     if len(towns) >= INDEX_AT:
         text += ["## States", "", *(f"- [{state}]({SITE}/{abbr}/): {plural(len(ts), 'town', 'towns')}"
                                     for state, abbr, ts in by_state(towns)), ""]
     elif towns:
         text += ["## Towns", "", *(f"- [{t['town']}, {t['state_abbr'].upper()}]({t['url']}/): {t['name']}, with its "
                                    "meetings as JSON at /data/meetings.json" for t in towns), ""]
-    text += ["## Optional", "", f"- [How Publick reads town websites]({SITE}/bot/)", ""]
+    text += ["## Optional", "", f"- [How Publick reads town websites]({SITE}/bot/)", f"- [Privacy]({SITE}/privacy/)", ""]
     return "\n".join(text)
 
 
