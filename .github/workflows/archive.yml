@@ -26,6 +26,10 @@
 # scheduler) began in the 12 hours before it and hasn't failed, so a night has
 # one full run, not two queued one after the other. A run started by hand
 # doesn't count.
+#
+# Its report job lists, in the run's summary, each town whose archive keeps no
+# document or whose run got none, and why (.github/scripts/archive-report.py),
+# with a warning that counts them: a warning, never a failure.
 name: Document archive
 
 on:
@@ -289,6 +293,8 @@ jobs:
           skip=$(python3 -c "import json, os; f = 'workers/vendor-limits.json'; print(','.join(sorted(json.load(open(f)))) if os.path.exists(f) else '')")
           IFS=, read -ra towns <<< "$TOWNS"
           .github/scripts/town-data.sh read "${towns[@]}"
+          # Each town's output (its summary) is kept for the run's report (the report job, below).
+          mkdir -p "$RUNNER_TEMP/archive-summaries"
           failed=""
           count=${#towns[@]}
           for i in "${!towns[@]}"; do
@@ -303,11 +309,52 @@ jobs:
             echo "::group::$folder ($left hours left)"
             export PUBLICK_TOWN_DIR="$GITHUB_WORKSPACE/towns/$folder" PUBLICK_NETWORK_DIR="$GITHUB_WORKSPACE"
             slug=$(basename "$PUBLICK_TOWN_DIR"/config/*.toml .toml)
+            out="$RUNNER_TEMP/archive-summaries/$folder.out"
             (cd .publick-engine && python -m pipeline.document_archive --town "$slug" --hours "$left" --skip-vendors "$skip") \
-              || failed="$failed $folder"
+              > "$out" || failed="$failed $folder"
+            cat "$out"
             echo "::endgroup::"
           done
           if [ -n "$failed" ]; then
             echo "::error::Failed:$failed"
             exit 1
           fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: archive-summaries-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/archive-summaries/
+          if-no-files-found: ignore
+          retention-days: 14
+          # A re-run of a failed job uploads its towns' summaries again under the same name.
+          overwrite: true
+
+  # The towns whose archive keeps no document, or whose run got none, and why, from each town's summary: in the
+  # run's summary, with one warning that counts them. A warning, never a failure: a host that refuses the reader
+  # is that host's, not the run's.
+  report:
+    needs: [plan, town]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.towns != '[]' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: archive-summaries-*
+          merge-multiple: true
+          path: archive-summaries
+
+      - name: The towns to look at
+        env:
+          TOWNS: ${{ needs.plan.outputs.towns }}
+        run: python3 .github/scripts/archive-report.py archive-summaries
