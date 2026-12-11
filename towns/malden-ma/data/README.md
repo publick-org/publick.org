@@ -1,8 +1,7 @@
 # Data
 
-Collected daily by the network's workflow (`.github/workflows/network.yml` in
-this repository). Records are never deleted; changes over time are kept in
-each record and in git history.
+Collected by the site's daily run, and kept in the network's town data bucket rather than in git: only this file
+and `static/` are in the repository. Records are never deleted; changes over time are kept in each record.
 
 | Path | Contents | Source and license |
 |---|---|---|
