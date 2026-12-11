@@ -714,7 +714,7 @@ jobs:
       # The town data bucket's read role, for the towns kept there alone ([town_data] mode = "store"), whose
       # word lists the join reads are read from it (the engine's network.run_record() and network get), every such town at once. Its
       # credentials are in this job's environment: they can only read. Without TOWN_DATA_READ_ROLE, or when they
-      # can't be had, those towns' files are read from their folders, which have none, with a warning.
+      # can't be had, those towns' words can't be read, and the join below is left out.
       - name: Whether the town data bucket is set
         id: town-data
         env:
@@ -1365,7 +1365,7 @@ jobs:
       # The town data bucket's read role, for the towns kept there alone ([town_data] mode = "store"), whose
       # run records the homepage, the status page, and the issues below read are read from it (the engine's network.run_record() and network get), every such town at once. Its
       # credentials are in this job's environment: they can only read. Without TOWN_DATA_READ_ROLE, or when they
-      # can't be had, those towns' files are read from their folders, which have none, with a warning.
+      # can't be had, those towns' records can't be read, and the step below says what's left out.
       - name: Whether the town data bucket is set
         id: town-data
         env:
@@ -1384,9 +1384,10 @@ jobs:
           mask-aws-account-id: true
 
       # Whether the run records of every town kept in the bucket alone can be read here: without them, those towns'
-      # folders have none, and the homepage and status page would show each as never updated. When any can't be,
-      # neither page is built or published (the last ones stay up), and the issue below names those towns. An
-      # engine without plan --unread reads them as before.
+      # folders have none, and the homepage, the status page and the issues below would show each as never
+      # updated. When any can't be, neither page is published (the last ones stay up; a pull request still builds
+      # them, as its check), the issues on recordings, documents and officials are left as they are, and the
+      # issue for towns that need attention names those towns. An engine without plan --unread reads them as before.
       - name: Whether every town's run record can be read
         id: records
         if: needs.plan.outputs.alert_only != 'true'
@@ -1407,12 +1408,12 @@ jobs:
 
       # The town lists, from towns/.
       - name: Build the homepage
-        if: needs.plan.outputs.alert_only != 'true' && steps.records.outputs.read == 'true'
+        if: needs.plan.outputs.alert_only != 'true' && (steps.records.outputs.read == 'true' || github.event_name == 'pull_request')
         run: python scripts/build_home.py --out _home
 
       # Every town's last daily run and data sources, from towns/*/data/run.json.
       - name: Build the status page
-        if: needs.plan.outputs.alert_only != 'true' && steps.records.outputs.read == 'true'
+        if: needs.plan.outputs.alert_only != 'true' && (steps.records.outputs.read == 'true' || github.event_name == 'pull_request')
         run: python scripts/build_status.py --out _home
 
       # One issue for every town that needs attention, rather than a failed run for each: updated after
@@ -1469,7 +1470,7 @@ jobs:
       # each run that fetches. An edit sends no email, so it doesn't add one a run. An engine without the
       # command leaves the issue as it is.
       - name: Update the issue on next-day summaries from recordings
-        if: needs.plan.outputs.fetch == 'true' && needs.plan.outputs.alert_only != 'true' && github.event_name != 'pull_request'
+        if: needs.plan.outputs.fetch == 'true' && needs.plan.outputs.alert_only != 'true' && steps.records.outputs.read == 'true' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -1493,7 +1494,7 @@ jobs:
       # replaced after each run that fetches, as for recordings. An engine without the command leaves the
       # issue as it is.
       - name: Update the issue on meetings missing documents
-        if: needs.plan.outputs.fetch == 'true' && needs.plan.outputs.alert_only != 'true' && github.event_name != 'pull_request'
+        if: needs.plan.outputs.fetch == 'true' && needs.plan.outputs.alert_only != 'true' && steps.records.outputs.read == 'true' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -1517,7 +1518,7 @@ jobs:
       # run that fetches, and closed when there's nothing to look at. Nothing changes a list by itself. An
       # engine without the command leaves the issue as it is.
       - name: Update the issue on officials to check
-        if: needs.plan.outputs.fetch == 'true' && needs.plan.outputs.alert_only != 'true' && github.event_name != 'pull_request'
+        if: needs.plan.outputs.fetch == 'true' && needs.plan.outputs.alert_only != 'true' && steps.records.outputs.read == 'true' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
