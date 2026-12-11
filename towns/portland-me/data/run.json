@@ -1,9 +1,9 @@
 {
   "town": "portland",
   "folder": "portland-me",
-  "run": "20261211T091441.977366Z-fca17929",
-  "started_at": "2026-12-11T09:14:41+00:00",
-  "finished_at": "2026-12-11T09:19:55+00:00",
+  "run": "20261211T142936.159366Z-20802983",
+  "started_at": "2026-12-11T14:29:36+00:00",
+  "finished_at": "2026-12-11T14:33:58+00:00",
   "engine": "v1.133.0",
   "fetched": true,
   "steps": [
@@ -11,37 +11,37 @@
       "name": "Fetch new data",
       "ok": true,
       "error": null,
-      "seconds": 127.4
+      "seconds": 110.1
     },
     {
       "name": "Build site",
       "ok": true,
       "error": null,
-      "seconds": 16.4
+      "seconds": 14.8
     },
     {
       "name": "Check site",
       "ok": true,
       "error": null,
-      "seconds": 83.1
+      "seconds": 69.3
     },
     {
       "name": "Publish site",
       "ok": true,
       "error": null,
-      "seconds": 2.4
+      "seconds": 3.5
     },
     {
       "name": "Check live site",
       "ok": true,
       "error": null,
-      "seconds": 0.7
+      "seconds": 61.2
     }
   ],
   "update": {
     "town": "portland",
     "sources": "all",
-    "started_at": "2026-12-11T09:14:42+00:00",
+    "started_at": "2026-12-11T14:29:36+00:00",
     "ok": true,
     "steps": [
       {
@@ -49,7 +49,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 40.0,
+        "seconds": 40.5,
         "cadence": "continuous"
       },
       {
@@ -57,7 +57,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.5,
+        "seconds": 0.4,
         "cadence": "continuous"
       },
       {
@@ -95,7 +95,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 46.6,
+        "seconds": 42.4,
         "cadence": "continuous"
       },
       {
@@ -173,7 +173,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 16.6,
+        "seconds": 11.6,
         "cadence": "continuous"
       },
       {
@@ -181,7 +181,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 1.9,
+        "seconds": 1.4,
         "cadence": "continuous"
       },
       {
@@ -189,7 +189,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.2,
         "cadence": "continuous"
       },
       {
@@ -224,16 +224,15 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0,
-        "cadence": "monthly",
-        "skipped": "checked 6 days ago; checked every 7 days"
+        "seconds": 0.2,
+        "cadence": "monthly"
       },
       {
         "name": "Fetch place",
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.2,
         "cadence": "continuous"
       },
       {
@@ -241,7 +240,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.2,
         "cadence": "continuous"
       },
       {
@@ -256,22 +255,10 @@
       },
       {
         "name": "Check officials",
-        "ok": false,
+        "ok": true,
         "required": false,
-        "error": "answered with a browser check: https://www.portlandschools.org/about/board-of-education/board-members",
-        "seconds": 5.3,
-        "browser_check": [
-          "https://www.portlandschools.org/about/board-of-education/board-members"
-        ],
-        "error_kind": "browser_check",
-        "error_status": 403,
-        "fetch_errors": [
-          {
-            "kind": "browser_check",
-            "status": 403,
-            "url": "https://www.portlandschools.org/about/board-of-education/board-members"
-          }
-        ],
+        "error": null,
+        "seconds": 0.2,
         "cadence": "continuous"
       },
       {
@@ -279,7 +266,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.2,
         "cadence": "continuous"
       },
       {
@@ -287,7 +274,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 10.3,
+        "seconds": 8.8,
         "cadence": "continuous"
       },
       {
@@ -305,7 +292,7 @@
         "ok": true,
         "required": true,
         "error": null,
-        "seconds": 4.6,
+        "seconds": 3.6,
         "cadence": "continuous"
       }
     ]
@@ -315,28 +302,28 @@
     {
       "label": "Meetings (CivicClerk)",
       "file": "meetings/status.json",
-      "updated_at": "2026-12-11T04:14:42-05:00",
+      "updated_at": "2026-12-11T09:29:36-05:00",
       "max_days": 2,
       "stale": false
     },
     {
       "label": "Board of Public Education meetings (Diligent Community)",
       "file": "meetings/diligent_status.json",
-      "updated_at": "2026-12-11T04:15:22-05:00",
+      "updated_at": "2026-12-11T09:30:17-05:00",
       "max_days": 2,
       "stale": false
     },
     {
       "label": "311 requests",
       "file": "311/status.json",
-      "updated_at": "2026-12-11T04:16:34-05:00",
+      "updated_at": "2026-12-11T09:31:14-05:00",
       "max_days": 2,
       "stale": false
     },
     {
       "label": "311 scorecard",
       "file": "311/scorecard.json",
-      "updated_at": "2026-12-11T04:16:45-05:00",
+      "updated_at": "2026-12-11T09:31:22-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -413,11 +400,11 @@
   "deployed": true,
   "corrections": [],
   "ok": true,
-  "seconds": 313.9,
-  "last_good_at": "2026-12-11T09:53:46+00:00",
-  "full_fetch_at": "2026-12-11T09:19:55+00:00",
-  "data_bytes": 14254202,
-  "data_bytes_added": 11516091,
+  "seconds": 262.2,
+  "last_good_at": "2026-12-11T14:33:58+00:00",
+  "full_fetch_at": "2026-12-11T14:33:58+00:00",
+  "data_bytes": 14283805,
+  "data_bytes_added": 11516093,
   "activity": {
     "boards": 43,
     "meetings_by_date": {
@@ -430,8 +417,8 @@
     }
   },
   "fact_checks": {
-    "summaries": 225,
-    "ok": 197,
+    "summaries": 227,
+    "ok": 199,
     "failed": 27,
     "weak": 1,
     "unchecked": 0,
@@ -580,7 +567,7 @@
     "problems": []
   },
   "gemini": {
-    "at": "2026-12-11T03:39:02-05:00",
+    "at": "2026-12-11T08:27:22-05:00",
     "refused": 0,
     "transcribed": 0,
     "last_transcribed_at": "2026-12-09T18:26:26-05:00"
@@ -591,29 +578,29 @@
   },
   "filed_by_title": null,
   "agenda_actions": {
-    "agendas": 26,
-    "given": 88,
-    "taken_away": 12,
-    "grouped": 12,
-    "counted": 16,
+    "agendas": 28,
+    "given": 108,
+    "taken_away": 14,
+    "grouped": 13,
+    "counted": 18,
     "one_action": 0,
     "shown": {
-      "vote": 28,
+      "vote": 41,
       "hearing": 4,
       "continued": 1,
       "referred": 0,
-      "information": 31,
-      "unstated": 15
+      "information": 36,
+      "unstated": 19
     },
     "mix": {
       "made_by": "prompt 11 on claude-haiku-5-5, check 11.2",
       "shown": {
-        "vote": 0,
+        "vote": 13,
         "hearing": 2,
         "continued": 0,
         "referred": 0,
-        "information": 0,
-        "unstated": 1
+        "information": 5,
+        "unstated": 5
       }
     },
     "baseline": {
@@ -630,10 +617,5 @@
   },
   "count_errors": null,
   "platforms": {},
-  "problems_since": {
-    "step:Check officials|browser_check": "2026-12-11T09:19:55+00:00"
-  },
-  "published_at": "2026-12-11T09:53:46+00:00",
-  "published_seconds": 148.8,
-  "published_engine": "v1.133.0"
+  "problems_since": {}
 }
