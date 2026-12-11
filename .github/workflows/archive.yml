@@ -19,13 +19,18 @@
 # below), since two would each write the year's manifest, and one run at a
 # time, so a night that runs long never has the next one's jobs beside it.
 #
-# 02:41 UTC: hours before the daily runs (from 09:05), so most nights its
-# requests don't add to theirs at the same sites.
+# The scheduler starts it at 02:41 UTC, hours before the daily runs (from
+# 09:05), so most nights its requests don't add to theirs at the same sites.
+# GitHub's own schedule, at 03:47, is the backup: GitHub starts scheduled runs
+# late, or not at all. Its run archives nothing if a run started by an app (the
+# scheduler) began in the 12 hours before it and hasn't failed, so a night has
+# one full run, not two queued one after the other. A run started by hand
+# doesn't count.
 name: Document archive
 
 on:
   schedule:
-    - cron: "41 2 * * *"
+    - cron: "47 3 * * *"
   workflow_dispatch:
     inputs:
       towns:
@@ -51,6 +56,10 @@ env:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To see whether the scheduler started tonight's run (below).
+      actions: read
     outputs:
       towns: ${{ steps.towns.outputs.towns }}
       engine: ${{ steps.towns.outputs.engine }}
@@ -66,13 +75,41 @@ jobs:
             towns/*/config/
             /engine-version
 
+      # GitHub's schedule is the backup: a run of this workflow started by an app (the scheduler, through
+      # workflow_dispatch) in the 12 hours before this run was created, and not failed or cancelled, means tonight's
+      # run is done or under way. Counted from this run's creation, not from now: the concurrency group can hold
+      # this run until a long one ends. If GitHub's API can't be read, this run archives as usual.
+      - id: started
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at) || created=""
+          count=0
+          if [ -n "$created" ]; then
+            since=$(date -u -d "$created - 12 hours" +%Y-%m-%dT%H:%M:%SZ)
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/archive.yml/runs?event=workflow_dispatch&created=%3E%3D$since&per_page=100" \
+              --jq '[.workflow_runs[] | select(.triggering_actor.type == "Bot" and .triggering_actor.login != "github-actions[bot]"
+                       and (.conclusion == null or .conclusion == "success"))] | length') || count=0
+            echo "Runs started by an app since $since, not failed: $count"
+          else
+            echo "::warning::This run's creation time couldn't be read: archiving as usual."
+          fi
+          echo "skip=$([ "$count" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
       - id: towns
         env:
+          SKIP: ${{ steps.started.outputs.skip }}
           ASKED: ${{ inputs.towns }}
           HOURS: ${{ inputs.hours || '2' }}
         run: |
           python3 - <<'EOF'
           import glob, json, math, os, tomllib
+          if os.environ.get("SKIP") == "true":
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  out.write("towns=[]\n")
+              print("The scheduler started tonight's run: this backup archives nothing.")
+              raise SystemExit(0)
           asked = {t.strip() for t in os.environ.get("ASKED", "").split(",") if t.strip()}
           try:
               hours = float(os.environ["HOURS"])
