@@ -153,10 +153,12 @@ page_url = "https://www.rockportma.gov/129/Agendas"
 source_name = "Town of Rockport"
 since = "2026-01-01"
 # The portal answers a request for a file with a browser check, never worked
-# around: its agendas and minutes are linked, not saved, and get no summaries,
-# but for the copies the page below posts on the town's own site.
+# around: its agendas and minutes aren't downloaded. The agendas are saved from
+# the copies the page below posts on the town's own site, and the minutes, which
+# are posted only on the portal, are read from its viewer as text.
 download = false
 copies_from = ["https://www.rockportma.gov/129/Agendas"]
+viewer_text = true
 names = ["*Minutes*", "*Agenda*", "*Posting*"]
 # Left out: the schools' councils ("RPS School Council Posting", "RMHS School
 # Council Posting"), as on the calendar; the minutes filed as "TSIA", the
