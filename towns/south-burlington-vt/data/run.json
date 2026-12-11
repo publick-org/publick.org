@@ -1,9 +1,9 @@
 {
   "town": "south-burlington",
   "folder": "south-burlington-vt",
-  "run": "20261211T091738.641674Z-b49c25c3",
-  "started_at": "2026-12-11T09:17:38+00:00",
-  "finished_at": "2026-12-11T09:21:35+00:00",
+  "run": "20261211T143207.271041Z-c48e0be6",
+  "started_at": "2026-12-11T14:32:07+00:00",
+  "finished_at": "2026-12-11T14:37:33+00:00",
   "engine": "v1.133.0",
   "fetched": true,
   "steps": [
@@ -11,45 +11,73 @@
       "name": "Fetch new data",
       "ok": true,
       "error": null,
-      "seconds": 111.5
+      "seconds": 268.1
     },
     {
       "name": "Build site",
       "ok": true,
       "error": null,
-      "seconds": 9.0
+      "seconds": 9.5
     },
     {
       "name": "Check site",
       "ok": true,
       "error": null,
-      "seconds": 37.4
+      "seconds": 43.2
     },
     {
       "name": "Publish site",
       "ok": true,
       "error": null,
-      "seconds": 3.3
+      "seconds": 2.0
     },
     {
       "name": "Check live site",
       "ok": true,
       "error": null,
-      "seconds": 0.7
+      "seconds": 0.9
     }
   ],
   "update": {
     "town": "south-burlington",
     "sources": "all",
-    "started_at": "2026-12-11T09:17:38+00:00",
+    "started_at": "2026-12-11T14:32:07+00:00",
     "ok": true,
     "steps": [
       {
         "name": "Fetch meetings",
-        "ok": true,
+        "ok": false,
         "required": false,
-        "error": null,
-        "seconds": 90.9,
+        "error": "exited with status 1",
+        "seconds": 251.0,
+        "error_kind": "timeout",
+        "error_status": null,
+        "fetch_errors": [
+          {
+            "kind": "timeout",
+            "status": null,
+            "url": "https://www.southburlingtonvt.gov/Calendar.aspx"
+          },
+          {
+            "kind": "timeout",
+            "status": null,
+            "url": "https://www.southburlingtonvt.gov/AgendaCenter/Search/"
+          }
+        ],
+        "failed_sources": [
+          {
+            "table": "meetings.civicplus",
+            "name": "city calendar",
+            "kind": "timeout",
+            "status": null
+          },
+          {
+            "table": "meetings.agenda_center",
+            "name": "Agenda Center",
+            "kind": "timeout",
+            "status": null
+          }
+        ],
         "cadence": "continuous"
       },
       {
@@ -85,7 +113,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 4.1,
+        "seconds": 4.4,
         "cadence": "continuous"
       },
       {
@@ -173,7 +201,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 12.0,
+        "seconds": 8.0,
         "cadence": "continuous"
       },
       {
@@ -181,7 +209,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 2.0,
+        "seconds": 2.1,
         "cadence": "continuous"
       },
       {
@@ -315,7 +343,7 @@
     {
       "label": "School Board meetings (school district website)",
       "file": "meetings/page_status.json",
-      "updated_at": "2026-12-11T04:19:10-05:00",
+      "updated_at": "2026-12-11T09:36:19-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -404,11 +432,11 @@
   "deployed": true,
   "corrections": [],
   "ok": true,
-  "seconds": 237.2,
-  "last_good_at": "2026-12-11T09:47:46+00:00",
-  "full_fetch_at": "2026-12-11T09:21:35+00:00",
-  "data_bytes": 2209443,
-  "data_bytes_added": 5630,
+  "seconds": 326.6,
+  "last_good_at": "2026-12-11T14:37:33+00:00",
+  "full_fetch_at": "2026-12-11T14:37:33+00:00",
+  "data_bytes": 2215720,
+  "data_bytes_added": 438,
   "activity": {
     "boards": 25,
     "meetings_by_date": {
@@ -419,8 +447,8 @@
     }
   },
   "fact_checks": {
-    "summaries": 127,
-    "ok": 102,
+    "summaries": 129,
+    "ok": 104,
     "failed": 22,
     "weak": 3,
     "unchecked": 0,
@@ -532,7 +560,7 @@
     "problems": []
   },
   "gemini": {
-    "at": "2026-12-11T03:40:18-05:00",
+    "at": "2026-12-11T08:28:35-05:00",
     "refused": 0,
     "transcribed": 0,
     "last_transcribed_at": "2026-12-09T12:27:03-05:00"
@@ -550,11 +578,11 @@
     }
   },
   "agenda_actions": {
-    "agendas": 13,
-    "given": 33,
+    "agendas": 15,
+    "given": 36,
     "taken_away": 3,
     "grouped": 4,
-    "counted": 8,
+    "counted": 10,
     "one_action": 0,
     "shown": {
       "vote": 17,
@@ -579,8 +607,7 @@
   },
   "count_errors": null,
   "platforms": {},
-  "problems_since": {},
-  "published_at": "2026-12-11T09:47:46+00:00",
-  "published_seconds": 63.1,
-  "published_engine": "v1.133.0"
+  "problems_since": {
+    "platform:civicplus|timeout": "2026-12-11T14:37:33+00:00"
+  }
 }
