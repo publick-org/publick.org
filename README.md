@@ -16,10 +16,12 @@ home/                         The publick.org homepage (index.html) and the page
                               the privacy policy (privacy/)
 towns/<town>-<state>/         One folder per town, laid out as a town repository is:
   config/<town>.toml            everything town-specific, over the settings in defaults/
-  data/                         collected data, committed by the daily run, with run.json (its last
-                                daily run); a 311 town's requests and scorecard are kept in the documents
-                                bucket instead (below), and what its AI summaries cost
-                                in the private store (below), never in git
+  data/                         collected data, with run.json (its last daily run), kept in the town
+                                data bucket rather than in git (the town's [town_data] mode = "store"):
+                                only data/README.md and data/static/ are committed; each run pulls the
+                                rest and saves it back; a 311 town's requests and scorecard are kept in the
+                                documents bucket instead (below), and what its AI summaries cost
+                                in the private store (below)
   site/static/                  files that replace or add to the engine's (the share image)
 defaults/network.toml         The settings every town shares ([summaries] model and prices, the documents bucket,
                               GoatCounter, 311 and digest settings), under each town's own config (below)
@@ -149,8 +151,8 @@ towns' readers: whether each site's data is up to date, when each data source
 missed update affects, in plain words. It leaves out the run's internals
 (commands, errors, timings), which stay in the run's summary on GitHub Actions
 and its email. Each run that fetches a town's data writes the result to the
-town's `data/run.json`, committed with the data; after the run's towns finish,
-the homepage is rebuilt from `main` with the status page
+town's `data/run.json`, saved with the data in the town data bucket; after the
+run's towns finish, the homepage is rebuilt with the status page
 (`scripts/build_status.py`) and published. A site shows "some data delayed"
 when a step of its last run failed or a source is behind, and "not updated"
 after 30 hours with no daily run. It never shows what running the network
