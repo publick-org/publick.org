@@ -56,6 +56,14 @@ concurrency:
 env:
   # Jobs in the matrix at most (GitHub's limit is 256 a matrix).
   MAX_JOBS: 250
+  # The night's length: every job's work ends within NIGHT_HOURS of the run's start (02:41 UTC, so by about 07:45,
+  # over an hour before the daily runs' first start at 09:05), and the jobs share it, PARALLEL at once: each gets
+  # NIGHT_HOURS / waves (the matrix's jobs over PARALLEL, rounded up), less SETUP_HOURS for its setup, and at most
+  # the hours asked (2 by default). A job that starts late, or a town whose share runs past the night's end, stops
+  # at it: what's left is the next night's.
+  NIGHT_HOURS: 5
+  PARALLEL: 8
+  SETUP_HOURS: 0.1
 
 jobs:
   plan:
@@ -68,6 +76,8 @@ jobs:
       towns: ${{ steps.towns.outputs.towns }}
       engine: ${{ steps.towns.outputs.engine }}
       hours: ${{ steps.towns.outputs.hours }}
+      ends: ${{ steps.towns.outputs.ends }}
+      parallel: ${{ steps.towns.outputs.parallel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,6 +88,26 @@ jobs:
           sparse-checkout: |
             towns/*/config/
             /engine-version
+
+      # A night's run that never ran: the archive group keeps one run waiting, so a run queued behind a long one is
+      # cancelled when a third arrives. Warned of here, from the runs of the last two days, as is a run (this one)
+      # that waited more than an hour for the one before it. If GitHub's API can't be read, this says so and goes on.
+      - name: Earlier runs cut short
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since=$(date -u -d "48 hours ago" +%Y-%m-%dT%H:%M:%SZ)
+          cancelled=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/archive.yml/runs?created=%3E%3D$since&status=cancelled&per_page=100" \
+            --jq '[.workflow_runs[] | "\(.id) (\(.event), \(.created_at))"] | join(", ")') \
+            || { echo "::warning::The archive's earlier runs couldn't be read."; cancelled=""; }
+          if [ -n "$cancelled" ]; then
+            echo "::warning::Archive runs cancelled in the last two days, so a night may have gone unarchived: $cancelled"
+          fi
+          waited=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --jq '((.run_started_at | fromdateiso8601) - (.created_at | fromdateiso8601)) / 60 | floor') || waited=0
+          if [ "${waited:-0}" -gt 60 ]; then
+            echo "::warning::This run waited $waited minutes for the archive's run before it: a night ran long."
+          fi
 
       # GitHub's schedule is the backup: a run of this workflow started by an app (the scheduler, through
       # workflow_dispatch) in the 12 hours before this run was created, and not failed or cancelled, means tonight's
@@ -108,7 +138,7 @@ jobs:
           HOURS: ${{ inputs.hours || '2' }}
         run: |
           python3 - <<'EOF'
-          import glob, json, math, os, tomllib
+          import glob, json, math, os, time, tomllib
           if os.environ.get("SKIP") == "true":
               with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                   out.write("towns=[]\n")
@@ -139,11 +169,24 @@ jobs:
           # A town a job, or past MAX_JOBS towns, as few a job as share them evenly.
           per = max(1, math.ceil(len(towns) / int(os.environ["MAX_JOBS"])))
           jobs = [",".join(towns[i:i + per]) for i in range(0, len(towns), per)]
+          # The night's share of each job (NIGHT_HOURS, above), and the time every job's work ends by.
+          night, parallel, setup = (float(os.environ["NIGHT_HOURS"]), int(os.environ["PARALLEL"]),
+                                    float(os.environ["SETUP_HOURS"]))
+          waves = max(1, math.ceil(len(jobs) / parallel))
+          share = round(max(min(hours, night / waves - setup), 0.05), 2)
+          ends = int(time.time() + night * 3600)
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"towns={json.dumps(jobs)}\n")
               out.write(f"engine={open('engine-version').read().strip()}\n")
-              out.write(f"hours={hours}\n")
-          print(f"{len(towns)} towns in {len(jobs)} jobs:", ", ".join(towns) or "none")
+              out.write(f"hours={share}\n")
+              out.write(f"ends={ends}\n")
+              out.write(f"parallel={parallel}\n")
+          print(f"{len(towns)} towns in {len(jobs)} jobs, {parallel} at once: {share} hours a job, all done by "
+                f"{time.strftime('%H:%M UTC', time.gmtime(ends))}:", ", ".join(towns) or "none")
+          if night / waves - setup < 0.25:
+              print(f"::warning::{len(jobs)} jobs share {night} hours {parallel} at once: {share} hours a job is too "
+                    "little for a town's first listing pass or a night's downloads. More at once, or the archive's "
+                    "own queue, is needed.")
           EOF
 
   town:
@@ -159,9 +202,9 @@ jobs:
       id-token: write
     strategy:
       fail-fast: false
-      # Few at once: each town's sites are asked a document every few seconds, and the network's other runs
-      # need runners too.
-      max-parallel: 4
+      # PARALLEL at once (the plan's): each town's sites are asked a document every few seconds, and the network's
+      # other runs need runners too, so it's few, and the night's hours (NIGHT_HOURS) are shared among the rest.
+      max-parallel: ${{ fromJSON(needs.plan.outputs.parallel) }}
       matrix:
         towns: ${{ fromJSON(needs.plan.outputs.towns) }}
     concurrency:
@@ -285,6 +328,7 @@ jobs:
         env:
           TOWNS: ${{ matrix.towns }}
           HOURS: ${{ needs.plan.outputs.hours }}
+          ENDS: ${{ needs.plan.outputs.ends }}
           STORAGE_ACCESS_KEY_ID: ${{ steps.documents.outputs.aws-access-key-id }}
           STORAGE_SECRET_ACCESS_KEY: ${{ steps.documents.outputs.aws-secret-access-key }}
           STORAGE_SESSION_TOKEN: ${{ steps.documents.outputs.aws-session-token }}
@@ -304,8 +348,12 @@ jobs:
               failed="$failed $folder"
               continue
             fi
-            # The job's hours left, shared among the towns still to run.
-            left=$(python3 -c "print(round(max(($HOURS - $SECONDS / 3600) / ($count - $i), 0.05), 2))")
+            # The job's hours left, shared among the towns still to run, and never past the night's end (ENDS).
+            left=$(python3 -c "import time; print(round(min(($HOURS - $SECONDS / 3600) / ($count - $i), ($ENDS - time.time()) / 3600), 2))")
+            if python3 -c "import sys; sys.exit(0 if $left < 0.05 else 1)"; then
+              echo "::notice::$folder: not archived tonight, the night's hours are used up."
+              continue
+            fi
             echo "::group::$folder ($left hours left)"
             export PUBLICK_TOWN_DIR="$GITHUB_WORKSPACE/towns/$folder" PUBLICK_NETWORK_DIR="$GITHUB_WORKSPACE"
             slug=$(basename "$PUBLICK_TOWN_DIR"/config/*.toml .toml)
