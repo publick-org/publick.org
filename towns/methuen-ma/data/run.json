@@ -1,9 +1,9 @@
 {
   "town": "methuen",
   "folder": "methuen-ma",
-  "run": "20261211T091600.477940Z-8e58c999",
-  "started_at": "2026-12-11T09:16:00+00:00",
-  "finished_at": "2026-12-11T09:20:20+00:00",
+  "run": "20261211T142330.397033Z-f8899eb6",
+  "started_at": "2026-12-11T14:23:30+00:00",
+  "finished_at": "2026-12-11T14:29:32+00:00",
   "engine": "v1.133.0",
   "fetched": true,
   "steps": [
@@ -11,37 +11,37 @@
       "name": "Fetch new data",
       "ok": true,
       "error": null,
-      "seconds": 130.0
+      "seconds": 233.1
     },
     {
       "name": "Build site",
       "ok": true,
       "error": null,
-      "seconds": 10.0
+      "seconds": 11.2
     },
     {
       "name": "Check site",
       "ok": true,
       "error": null,
-      "seconds": 54.6
+      "seconds": 66.6
     },
     {
       "name": "Publish site",
       "ok": true,
       "error": null,
-      "seconds": 2.6
+      "seconds": 4.9
     },
     {
       "name": "Check live site",
       "ok": true,
       "error": null,
-      "seconds": 0.8
+      "seconds": 41.4
     }
   ],
   "update": {
     "town": "methuen",
     "sources": "all",
-    "started_at": "2026-12-11T09:16:00+00:00",
+    "started_at": "2026-12-11T14:23:30+00:00",
     "ok": true,
     "steps": [
       {
@@ -49,7 +49,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 70.8,
+        "seconds": 201.1,
         "cadence": "continuous"
       },
       {
@@ -57,7 +57,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 11.6,
+        "seconds": 0.6,
         "cadence": "continuous"
       },
       {
@@ -85,7 +85,7 @@
         "ok": false,
         "required": false,
         "error": "answered with a browser check: https://www.methuen.k12.ma.us/school-community/meetings-documents; exited with status 1",
-        "seconds": 0.4,
+        "seconds": 0.5,
         "browser_check": [
           "https://www.methuen.k12.ma.us/school-community/meetings-documents"
         ],
@@ -188,7 +188,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 11.3,
+        "seconds": 15.5,
         "cadence": "continuous"
       },
       {
@@ -196,7 +196,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 1.6,
+        "seconds": 2.0,
         "cadence": "continuous"
       },
       {
@@ -242,14 +242,14 @@
         "error": null,
         "seconds": 0,
         "cadence": "monthly",
-        "skipped": "checked 5 days ago; checked every 7 days"
+        "skipped": "checked 6 days ago; checked every 7 days"
       },
       {
         "name": "Fetch place",
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.4,
         "cadence": "continuous"
       },
       {
@@ -257,7 +257,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.4,
         "cadence": "continuous"
       },
       {
@@ -272,28 +272,10 @@
       },
       {
         "name": "Check officials",
-        "ok": false,
+        "ok": true,
         "required": false,
-        "error": "answered with a browser check: https://www.methuen.k12.ma.us/school-community/directory",
-        "seconds": 20.6,
-        "browser_check": [
-          "https://www.methuen.k12.ma.us/school-community/directory"
-        ],
-        "browser_check_held": [
-          "https://www.methuen.k12.ma.us/school-community/directory"
-        ],
-        "answered": [
-          "www.methuen.gov"
-        ],
-        "error_kind": "browser_check",
-        "error_status": null,
-        "fetch_errors": [
-          {
-            "kind": "browser_check",
-            "status": null,
-            "url": "https://www.methuen.k12.ma.us/school-community/directory"
-          }
-        ],
+        "error": null,
+        "seconds": 0.4,
         "cadence": "continuous"
       },
       {
@@ -301,7 +283,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 0.3,
+        "seconds": 0.4,
         "cadence": "continuous"
       },
       {
@@ -309,7 +291,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 10.3,
+        "seconds": 9.4,
         "cadence": "continuous"
       },
       {
@@ -337,7 +319,7 @@
     {
       "label": "Meetings (Agenda Center)",
       "file": "meetings/status.json",
-      "updated_at": "2026-12-11T04:16:01-05:00",
+      "updated_at": "2026-12-11T09:23:31-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -368,14 +350,14 @@
     {
       "label": "311 requests",
       "file": "311/status.json",
-      "updated_at": "2026-12-11T04:17:58-05:00",
+      "updated_at": "2026-12-11T09:27:12-05:00",
       "max_days": 2,
       "stale": false
     },
     {
       "label": "311 scorecard",
       "file": "311/scorecard.json",
-      "updated_at": "2026-12-11T04:18:08-05:00",
+      "updated_at": "2026-12-11T09:27:21-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -458,41 +440,17 @@
       "stale": false,
       "waiting": [],
       "waiting_count": 0
-    },
-    {
-      "label": "What this site reads from www.methuen.k12.ma.us",
-      "file": "",
-      "updated_at": null,
-      "max_days": null,
-      "stale": true,
-      "behind": "the website (www.methuen.k12.ma.us) has blocked automated readers, including Publick, since December 8, 2026, so what it posts may be missing here",
-      "browser_check": {
-        "checked": {
-          "www.methuen.k12.ma.us": "2026-12-09T12:12:02+00:00"
-        },
-        "checked_at": "2026-12-09T12:12:02+00:00",
-        "hosts": [
-          "www.methuen.k12.ma.us"
-        ],
-        "runs": {
-          "www.methuen.k12.ma.us": 2
-        },
-        "since": "2026-12-08T23:46:34+00:00",
-        "urls": [
-          "https://www.methuen.k12.ma.us/school-community/directory"
-        ]
-      }
     }
   ],
   "failing": [],
   "deployed": true,
   "corrections": [],
   "ok": true,
-  "seconds": 259.7,
+  "seconds": 362.0,
   "last_good_at": "2026-12-02T09:54:34+00:00",
-  "full_fetch_at": "2026-12-11T09:20:20+00:00",
-  "data_bytes": 6218633,
-  "data_bytes_added": 3487313,
+  "full_fetch_at": "2026-12-11T14:29:32+00:00",
+  "data_bytes": 6227094,
+  "data_bytes_added": 3482191,
   "activity": {
     "boards": 28,
     "meetings_by_date": {
@@ -503,8 +461,8 @@
     }
   },
   "fact_checks": {
-    "summaries": 122,
-    "ok": 108,
+    "summaries": 123,
+    "ok": 109,
     "failed": 14,
     "weak": 0,
     "unchecked": 0,
@@ -617,7 +575,7 @@
     "problems": []
   },
   "gemini": {
-    "at": "2026-12-11T03:38:22-05:00",
+    "at": "2026-12-11T08:28:26-05:00",
     "refused": 0,
     "transcribed": 0,
     "last_transcribed_at": "2026-12-08T12:32:34-05:00"
@@ -667,10 +625,6 @@
   "count_errors": null,
   "platforms": {},
   "problems_since": {
-    "reader:page_meetings|browser_check": "2026-12-02T09:54:34+00:00",
-    "figure:|figure_due": "2026-12-10T03:18:58+00:00"
-  },
-  "published_at": "2026-12-11T09:48:01+00:00",
-  "published_seconds": 88.1,
-  "published_engine": "v1.133.0"
+    "reader:page_meetings|browser_check": "2026-12-02T09:54:34+00:00"
+  }
 }
