@@ -140,10 +140,11 @@ precincts_file = "gloucester-precincts-2022.geojson"
 # pipeline/documents.py). Keys: STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY.
 prefix = "gloucester-ma"
 
-# The town's data folder is kept in the town data bucket as well as in git, and each fetching
-# run compares the two (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+# The town's data folder is kept in the town data bucket alone, not in git: each run pulls it
+# from the bucket and saves it there (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+# Its README.md and static/ files stay in git.
 [town_data]
-mode = "both"
+mode = "store"
 
 # Its meetings' agendas and minutes kept in the document archive, from the
 # network's `since` on (defaults/network.toml).

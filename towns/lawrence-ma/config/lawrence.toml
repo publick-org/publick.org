@@ -210,10 +210,11 @@ evidence = "https://www.cityoflawrence.com/AgendaCenter/ViewFile/Agenda/_1020202
 [storage]
 prefix = "lawrence-ma"
 
-# The town's data folder is kept in the town data bucket as well as in git, and each fetching
-# run compares the two (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+# The town's data folder is kept in the town data bucket alone, not in git: each run pulls it
+# from the bucket and saves it there (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+# Its README.md and static/ files stay in git.
 [town_data]
-mode = "both"
+mode = "store"
 
 # Its meetings' agendas and minutes kept in the document archive, from the
 # network's `since` on (defaults/network.toml).
