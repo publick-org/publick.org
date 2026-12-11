@@ -103,21 +103,25 @@ summary_grace_days = 2
 
 # The weekly digest's email signup, on /digest/ (the engine's pipeline/digest.py),
 # for a town whose config has [digest]. The form posts to the site's
-# /digest/subscribe, which the sites Worker answers (worker/digest.js) and
-# passes on to Buttondown with the town's tag, <town>-<state>-en. The About page
-# names who keeps the addresses.
+# /digest/subscribe, which CloudFront sends to the forms' Lambda (the engine's
+# worker/edge/forms.mjs): it keeps each subscription in its own tables, and the
+# digest is sent through Amazon SES (worker/edge/digest-sender.mjs). kept_by =
+# "site" has the form and the About page say the site keeps the addresses, and
+# name who sends the emails.
 [digest]
 signup = true
-provider = "Buttondown"
-privacy_url = "https://buttondown.com/legal/privacy"
+provider = "Amazon SES"
+privacy_url = "https://aws.amazon.com/privacy/"
+kept_by = "site"
 
-# Address alerts (the engine's worker/alerts.js), for a town whose config has
-# [alerts] follow = true: a form on the street lookup to be emailed when an
-# address comes up, which the sites Worker answers and sends through Postmark.
-# The About page names who sends the emails.
+# Address alerts, for a town whose config has [alerts] follow = true: a form on
+# the street lookup to be emailed when an address comes up, which the forms'
+# Lambda answers (the engine's worker/edge/forms.mjs), keeping each follow in
+# its own tables and sending through Amazon SES. The About page names who sends
+# the emails.
 [alerts]
-provider = "Postmark"
-privacy_url = "https://postmarkapp.com/privacy-policy"
+provider = "Amazon SES"
+privacy_url = "https://aws.amazon.com/privacy/"
 
 # 311 requests from SeeClickFix (public requests only), for a town whose config
 # has [seeclickfix], with its organization_id and report_url.
