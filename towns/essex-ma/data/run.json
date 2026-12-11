@@ -1,9 +1,9 @@
 {
   "town": "essex",
   "folder": "essex-ma",
-  "run": "20261211T091104.701872Z-1e3e32e1",
-  "started_at": "2026-12-11T09:11:04+00:00",
-  "finished_at": "2026-12-11T09:15:48+00:00",
+  "run": "20261211T141238.873957Z-b64e770a",
+  "started_at": "2026-12-11T14:12:38+00:00",
+  "finished_at": "2026-12-11T14:17:29+00:00",
   "engine": "v1.133.0",
   "fetched": true,
   "steps": [
@@ -11,37 +11,37 @@
       "name": "Fetch new data",
       "ok": true,
       "error": null,
-      "seconds": 148.3
+      "seconds": 240.6
     },
     {
       "name": "Build site",
       "ok": true,
       "error": null,
-      "seconds": 9.1
+      "seconds": 8.0
     },
     {
       "name": "Check site",
       "ok": true,
       "error": null,
-      "seconds": 35.9
+      "seconds": 32.2
     },
     {
       "name": "Publish site",
       "ok": true,
       "error": null,
-      "seconds": 2.7
+      "seconds": 3.2
     },
     {
       "name": "Check live site",
       "ok": true,
       "error": null,
-      "seconds": 0.9
+      "seconds": 0.8
     }
   ],
   "update": {
     "town": "essex",
     "sources": "all",
-    "started_at": "2026-12-11T09:11:04+00:00",
+    "started_at": "2026-12-11T14:12:39+00:00",
     "ok": true,
     "steps": [
       {
@@ -49,7 +49,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 110.9,
+        "seconds": 210.9,
         "cadence": "continuous"
       },
       {
@@ -57,7 +57,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 11.4,
+        "seconds": 11.5,
         "cadence": "continuous"
       },
       {
@@ -195,7 +195,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 11.8,
+        "seconds": 14.8,
         "cadence": "continuous"
       },
       {
@@ -203,7 +203,7 @@
         "ok": true,
         "required": false,
         "error": null,
-        "seconds": 1.6,
+        "seconds": 1.5,
         "cadence": "continuous"
       },
       {
@@ -213,7 +213,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "yearly",
-        "skipped": "checked 4 days ago; checked every 7 days"
+        "skipped": "checked 5 days ago; checked every 7 days"
       },
       {
         "name": "Fetch unemployment",
@@ -222,7 +222,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "monthly",
-        "skipped": "checked 4 days ago; checked every 7 days"
+        "skipped": "checked 5 days ago; checked every 7 days"
       },
       {
         "name": "Fetch school figures",
@@ -249,7 +249,7 @@
         "error": null,
         "seconds": 0,
         "cadence": "monthly",
-        "skipped": "checked 4 days ago; checked every 7 days"
+        "skipped": "checked 5 days ago; checked every 7 days"
       },
       {
         "name": "Fetch place",
@@ -279,28 +279,10 @@
       },
       {
         "name": "Check officials",
-        "ok": false,
+        "ok": true,
         "required": false,
-        "error": "answered with a browser check: https://www.mersd.org/school-committee/member-directory",
-        "seconds": 10.6,
-        "browser_check": [
-          "https://www.mersd.org/school-committee/member-directory"
-        ],
-        "browser_check_held": [
-          "https://www.mersd.org/school-committee/member-directory"
-        ],
-        "answered": [
-          "www.essexma.org"
-        ],
-        "error_kind": "browser_check",
-        "error_status": null,
-        "fetch_errors": [
-          {
-            "kind": "browser_check",
-            "status": null,
-            "url": "https://www.mersd.org/school-committee/member-directory"
-          }
-        ],
+        "error": null,
+        "seconds": 0.3,
         "cadence": "continuous"
       },
       {
@@ -348,7 +330,7 @@
     {
       "label": "Meetings (Agenda Center)",
       "file": "meetings/status.json",
-      "updated_at": "2026-12-11T04:11:05-05:00",
+      "updated_at": "2026-12-11T09:12:39-05:00",
       "max_days": 2,
       "stale": false
     },
@@ -456,41 +438,17 @@
       "stale": false,
       "waiting": [],
       "waiting_count": 0
-    },
-    {
-      "label": "What this site reads from www.mersd.org",
-      "file": "",
-      "updated_at": null,
-      "max_days": null,
-      "stale": true,
-      "behind": "the website (www.mersd.org, hosted by Finalsite) has blocked automated readers, including Publick, since December 8, 2026, so what it posts may be missing here",
-      "browser_check": {
-        "checked": {
-          "www.mersd.org": "2026-12-09T06:07:32+00:00"
-        },
-        "checked_at": "2026-12-09T06:07:32+00:00",
-        "hosts": [
-          "www.mersd.org"
-        ],
-        "runs": {
-          "www.mersd.org": 2
-        },
-        "since": "2026-12-08T23:39:04+00:00",
-        "urls": [
-          "https://www.mersd.org/school-committee/member-directory"
-        ]
-      }
     }
   ],
   "failing": [],
   "deployed": true,
   "corrections": [],
   "ok": true,
-  "seconds": 284.0,
+  "seconds": 291.1,
   "last_good_at": "2026-12-02T09:40:53+00:00",
-  "full_fetch_at": "2026-12-11T09:15:48+00:00",
-  "data_bytes": 1653769,
-  "data_bytes_added": 1750,
+  "full_fetch_at": "2026-12-11T14:17:29+00:00",
+  "data_bytes": 1667707,
+  "data_bytes_added": 267,
   "activity": {
     "boards": 28,
     "meetings_by_date": {
@@ -503,8 +461,8 @@
     }
   },
   "fact_checks": {
-    "summaries": 71,
-    "ok": 64,
+    "summaries": 72,
+    "ok": 65,
     "failed": 6,
     "weak": 1,
     "unchecked": 0,
@@ -609,7 +567,7 @@
     "problems": []
   },
   "gemini": {
-    "at": "2026-12-11T03:37:12-05:00",
+    "at": "2026-12-11T08:25:05-05:00",
     "refused": 0,
     "transcribed": 0,
     "last_transcribed_at": "2026-12-09T12:24:13-05:00"
@@ -659,10 +617,6 @@
     "www.mersd.org": "Finalsite"
   },
   "problems_since": {
-    "platform:finalsite|browser_check": "2026-12-02T09:40:53+00:00",
-    "figure:|figure_due": "2026-12-10T03:10:00+00:00"
-  },
-  "published_at": "2026-12-11T09:46:26+00:00",
-  "published_seconds": 67.6,
-  "published_engine": "v1.133.0"
+    "platform:finalsite|browser_check": "2026-12-02T09:40:53+00:00"
+  }
 }
