@@ -6,7 +6,8 @@ and the commands its workers use.
               matrix, with a warning: its data isn't kept in the bucket alone ([town_data] mode = "store"), or it
               sends address alerts ([alerts] follow), which the towns job sends after its last publish.
     dispatch  (network.yml's aws job) Checks that the image repository's `current-daily` image is the engine
-              engine-version pins: if it isn't (the image workflow hasn't built it yet), nothing is sent, and the towns
+              engine-version pins, asking again for up to IMAGE_WAIT seconds while it isn't (the image workflow,
+              started by the same push, is still building it): if it still isn't, nothing is sent, and the towns
               wait for the next run. Then marks each town queued in the daily table (DAILY_TABLE), unless its run from
               an earlier send is still queued or running, and puts an item a town on the daily queue
               (DAILY_QUEUE_URL), in the town's message group (<town>:daily, or <town>:publish for a run that only
@@ -56,6 +57,10 @@ from pathlib import Path
 SEND_AT_ONCE = 10
 # The image tag the daily jobs run.
 IMAGE_TAG = "current-daily"
+# How long dispatch waits for that image, asking again every IMAGE_EVERY seconds, before the towns wait for
+# the next run: the Engine image workflow, started by the same push, takes about two minutes.
+IMAGE_WAIT = 600
+IMAGE_EVERY = 30
 # How long an item stays hidden after each keep: past the next keep, so a worker that stops keeping it (killed)
 # gives it back soon after.
 KEEP_SECONDS = 1800
@@ -213,10 +218,27 @@ def queue_state(sqs, queue: str) -> None:
               f"each was received ten times without being finished.")
 
 
+def building(why: str) -> bool:
+    """Whether image_ready's reason may be an image still being built (none of that tag yet, or the tag not moved
+    yet), so worth asking again; not a refusal, a missing repository, or the registry unreachable."""
+    return "(ImageNotFoundException)" in why or "isn't engine" in why
+
+
+def image_waited(ecr, repository: str, engine: str, wait: float = IMAGE_WAIT, sleep=time.sleep,
+                 clock=time.monotonic) -> str | None:
+    """image_ready, asked again every IMAGE_EVERY seconds for up to `wait` seconds while the image may still be building: a
+    push that moves engine-version starts the Engine image workflow beside this one, which builds the image a few
+    minutes after this job asks for it."""
+    end = clock() + wait
+    while (why := image_ready(ecr, repository, engine)) and building(why) and clock() + IMAGE_EVERY <= end:
+        sleep(IMAGE_EVERY)
+    return why
+
+
 def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
     towns = [t for t in args.towns.split(",") if t]
     engine = env["ENGINE_VERSION"]
-    if why := image_ready(ecr, env["ENGINE_IMAGE_REPOSITORY"].split("/", 1)[-1], engine):
+    if why := image_waited(ecr, env["ENGINE_IMAGE_REPOSITORY"].split("/", 1)[-1], engine):
         print(f"::error::Not run on AWS: {why}. The Engine image workflow builds it when engine-version moves; "
               f"these towns wait for the next run: {', '.join(towns)}")
         return 1

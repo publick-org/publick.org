@@ -1247,7 +1247,7 @@ jobs:
     # From main only: a job refuses a commit that isn't on main.
     if: ${{ !cancelled() && needs.plan.outputs.aws != '[]' && needs.plan.outputs.aws != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
