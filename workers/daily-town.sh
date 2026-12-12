@@ -201,8 +201,52 @@ kill "$timer" 2>/dev/null || true
 town_data push || give_up "$TOWN's run finished but its data couldn't be pushed."
 
 # Summaries sent as a batch are collected once it's due: a collect, behind this item in the town's group.
+followed=""
 if [ "$KIND" != publish ] && [ -n "$BATCH" ] && [ -f "$data/summary-batch.json" ]; then
-  aws_py follow "$data/summary-batch.json" || status=1
+  if aws_py follow "$data/summary-batch.json"; then followed=1; else status=1; fi
 fi
+
 aws_py finish
+
+# A town with address alerts ([alerts] follow in its config) emails its readers what's new after its last publish
+# (the engine's worker/alerts.js, on AWS worker/edge/forms.mjs), as the towns job does: after a run that published
+# and puts no collect behind it, since a collect's summaries can add agenda text and so new mentions. It comes after
+# the item is finished, so a job stopped here never runs the town's day again. The send takes a town at most once a
+# day and records each reader's email before it goes, so a send tried again (a retried job, a run moved to main's
+# commit, a second publish) never emails a reader twice. The forms read the site's manifest afresh for a send, and
+# the site in the sites bucket they read, so it must have been published there too. A send that fails, or isn't
+# reached, is caught up by the town's next one: a warning, not a failed run.
+if [ -z "$followed" ]; then
+  python - "/tmp/reports/$FOLDER.json" <<'PY' || echo "::warning::$TOWN's address alerts couldn't be sent."
+import json, os, sys, urllib.error, urllib.request
+from pipeline.config import DEFAULT_TOWN, load_config
+config = load_config(DEFAULT_TOWN)
+if not (config.get("alerts") or {}).get("follow"):
+    sys.exit(0)
+try:
+    report = json.load(open(sys.argv[1]))
+except (OSError, ValueError):  # no report: a collect still waiting, or a run that stopped short
+    sys.exit(0)
+if report.get("deployed") is not True or not (report.get("mirror") or {}).get("ok", True):
+    sys.exit(0)
+host, secret = config["site"]["domain"], os.environ.get("ALERTS_HOOK_SECRET")
+if not secret:
+    print("::warning::ALERTS_HOOK_SECRET isn't set, so no address alerts were sent.")
+    sys.exit(0)
+request = urllib.request.Request(f"https://{host}/alerts/send", data=b"", method="POST",
+                                 headers={"Authorization": f"Bearer {secret}"})
+try:
+    with urllib.request.urlopen(request, timeout=120) as answer:
+        code, body = answer.status, answer.read()
+except urllib.error.HTTPError as e:
+    code, body = e.code, e.read()
+except (urllib.error.URLError, OSError) as e:
+    print(f"::warning::Address alerts for {host} couldn't be reached ({type(e).__name__}).")
+    sys.exit(0)
+said = body.decode("utf-8", "replace")[:500]
+print(f"{host}: {said} (HTTP {code})")
+if code != 200:
+    print(f"::warning::Address alerts for {host} didn't all send: {said} (HTTP {code})")
+PY
+fi
 exit "$status"
