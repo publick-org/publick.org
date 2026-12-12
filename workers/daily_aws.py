@@ -22,6 +22,11 @@ and the commands its workers use.
               that had gone stale doesn't run the town a second time.
     finish    (a worker) Records the item done, deletes it, and takes away the town's queued mark: the run is over,
               whatever its result.
+    moved     (a worker whose image is a newer engine than its item's commit pins: engine-version moved while the
+              item waited) `moved COMMIT`: prints the item as it runs at COMMIT, a later commit on main that pins
+              the image's engine, for the worker to run in the same job. Exits 1, saying why, for an item moved once
+              already, a collect (the town's next run collects its batch), or a town whose queued mark isn't this
+              item's run any more (it ran out, so a later send may be queued behind it): those are given up.
     follow    (a worker) Puts the item that follows on the queue: a collect of the town's summaries batch, due
               BATCH_WAIT later, in the town's group, behind this one. Its attempts count from 1 again for a new
               batch (one the last collect sent, such as its translations).
@@ -33,7 +38,7 @@ and the commands its workers use.
 The item, a JSON object: kind (daily, collect, publish), town (its folder), commit (this repository's, on main, whose
 workers/ the job runs), run (the workflow run that sent it), and the run's options: fetch, deploy, sources, sample,
 force, batch (summaries sent as a batch), allowance_share and backlog_share (the budget job's), attempt and
-batch_id (a collect's).
+batch_id (a collect's); moved, set by a worker that runs it at a later commit than it was sent at.
 
 Run dispatch with AWS credentials that may send to the queue, read its attributes, write the daily table, and
 describe the images:
@@ -135,9 +140,11 @@ def item_for(town: str, args, kind: str) -> dict:
 
 
 def dedup(item: dict) -> str:
-    """The item's own id: its run, kind and town, and for a collect, its batch and attempt."""
+    """The item's own id: its run, kind and town, for a collect its batch and attempt, and whether it was moved to
+    a later commit."""
     batch = hashlib.sha256(item["batch_id"].encode()).hexdigest()[:10] + "-" if item.get("batch_id") else ""
-    return f"{item['run']}-{item['kind']}-{batch}{item.get('attempt', 0)}-{item['town']}"[:128]
+    moved_to = "m" if item.get("moved") else ""
+    return f"{item['run']}-{item['kind']}-{batch}{item.get('attempt', 0)}{moved_to}-{item['town']}"[:128]
 
 
 def send(sqs, queue: str, items: list[dict]) -> dict[str, str]:
@@ -321,6 +328,21 @@ def finish(sqs, table, current: dict, env=os.environ, now=None) -> None:
             print(f"::warning::the town's queued mark couldn't be taken away ({type(e).__name__})")
 
 
+def moved(table, current: dict, commit: str, now: float) -> tuple[dict | None, str]:
+    """The item as it runs at `commit`, a later commit on main than it was sent at; else None and why not."""
+    if current.get("moved"):
+        return None, "it was moved to a later commit once already"
+    if current.get("kind") == "collect":
+        return None, "a collect: the town's next run collects its batch"
+    if not commit or commit == current.get("commit"):
+        return None, "no later commit"
+    mark = table.get_item(Key={"key": f"queued:{group(current['kind'], current['town'])}"},
+                          ConsistentRead=True).get("Item")
+    if not mark or mark.get("run") != current["run"] or int(mark.get("until", 0)) < now:
+        return None, "the town's queued mark isn't this item's run any more: a later send runs the town"
+    return {**current, "commit": commit, "moved": True}, ""
+
+
 def follow(sqs, current: dict, batch_id: str, now: float, env=os.environ) -> str | None:
     """The town's next collect of batch `batch_id` on the queue, unless it has been asked for too often; why not,
     else None. A batch other than the one this item collected starts its attempts again."""
@@ -411,6 +433,8 @@ def main() -> int:
     d.add_argument("--backlog-share", default="")
     for name in ("keep", "hold", "ran", "finish"):
         sub.add_parser(name)
+    m = sub.add_parser("moved")
+    m.add_argument("commit", help="a later commit on main that pins the image's engine")
     f = sub.add_parser("follow")
     f.add_argument("batch_file", type=Path, help="the town's data/summary-batch.json")
     s = sub.add_parser("split")
@@ -440,6 +464,12 @@ def main() -> int:
         return 4 if done(daily_table(), item()) else 0
     elif args.command == "finish":
         finish(sqs, daily_table(), item())
+    elif args.command == "moved":
+        new, why = moved(daily_table(), item(), args.commit, time.time())
+        if not new:
+            print(f"{item()['town']}: not run at {args.commit}: {why}", file=sys.stderr)
+            return 1
+        print(json.dumps(new, sort_keys=True))
     elif args.command == "follow":
         batch_id = str(json.loads(args.batch_file.read_text()).get("id") or "")
         why = follow(sqs, item(), batch_id, time.time()) if batch_id else "the batch file names no batch"
