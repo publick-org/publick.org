@@ -227,10 +227,10 @@ prefix = "worcester-ma"
 [town_data]
 mode = "store"
 
-# Its daily runs by a worker on AWS Batch (workers/daily-town.sh), put on the
-# daily queue by network.yml's aws job, not run by a GitHub job.
+# Its daily runs on GitHub's runners: its site check hung in a daily job on
+# AWS Batch (2 vCPUs, 3.5 GiB), with the sampled pages on GitHub passing.
 [runs]
-daily = "aws"
+daily = "github"
 
 # Its meetings' agendas and minutes kept in the document archive, from the
 # network's `since` on (defaults/network.toml).
