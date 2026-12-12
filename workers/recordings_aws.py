@@ -66,6 +66,27 @@ def image_ready(ecr, repository: str, engine: str) -> str | None:
     return None
 
 
+# How long main waits for that image, asking again every IMAGE_EVERY seconds, before the towns wait for the next
+# run: a push that moves engine-version starts the Engine image workflow, which takes about two minutes.
+IMAGE_WAIT = 600
+IMAGE_EVERY = 30
+
+
+def building(why: str) -> bool:
+    """Whether image_ready's reason may be an image still being built (none of that tag yet, or the tag not moved
+    yet), so worth asking again; not a refusal, a missing repository, or the registry unreachable."""
+    return "(ImageNotFoundException)" in why or "isn't engine" in why
+
+
+def image_waited(ecr, repository: str, engine: str, wait: float = IMAGE_WAIT, sleep=time.sleep,
+                 clock=time.monotonic) -> str | None:
+    """image_ready, asked again every IMAGE_EVERY seconds for up to `wait` seconds while the image may still be building."""
+    end = clock() + wait
+    while (why := image_ready(ecr, repository, engine)) and building(why) and clock() + IMAGE_EVERY <= end:
+        sleep(IMAGE_EVERY)
+    return why
+
+
 def still_running(batch, queue: str) -> set[str]:
     """The towns with a recordings job waiting or running in the queue."""
     towns = set()
@@ -172,6 +193,8 @@ def main() -> int:
     args = parser.parse_args()
     towns = [t for t in args.towns.split(",") if t]
     started = datetime.now(timezone.utc)
+    # The wait for the jobs ends --wait-hours from here, a wait for the image included, inside the job's timeout.
+    deadline = time.monotonic() + args.wait_hours * 3600
     out = os.environ.get("GITHUB_OUTPUT")
 
     import boto3
@@ -181,7 +204,7 @@ def main() -> int:
     queue = os.environ["RECORDINGS_QUEUE"]
 
     engine = os.environ["ENGINE_VERSION"]
-    if why := image_ready(ecr, os.environ["ENGINE_IMAGE_REPOSITORY"].split("/", 1)[-1], engine):
+    if why := image_waited(ecr, os.environ["ENGINE_IMAGE_REPOSITORY"].split("/", 1)[-1], engine):
         print(f"::error::Not run on AWS: {why}. The Engine image workflow builds it when engine-version moves; "
               f"these towns wait for the next run: {', '.join(towns)}")
         return 1
@@ -192,7 +215,7 @@ def main() -> int:
     todo = [t for t in towns if t not in running]
     ids, failed = submit(batch, todo, args.commit, args.hours, args.find_only, args.again, args.redo, queue,
                          os.environ["RECORDINGS_JOB_DEFINITION"], started)
-    jobs = wait(batch, ids, time.monotonic() + args.wait_hours * 3600)
+    jobs = wait(batch, ids, deadline)
     for town in ids:
         if jobs.get(town, {}).get("status") != "SUCCEEDED":
             failed[town] = f"job {ids[town]} {failure(jobs.get(town, {}))}"
