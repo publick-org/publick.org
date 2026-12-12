@@ -118,7 +118,8 @@ def report(folder: Path, towns: list[str]) -> tuple[list[tuple[str, list[str], d
         summary = summary_of(folder / f"{town}.out")
         why = reasons(summary)
         if summary is None and (error := first_error(folder / f"{town}.out")):
-            why = [f"no summary: {error}"]
+            # archive.yml's line for a town the night's end came before.
+            why = ["not reached"] if error.startswith("Not reached tonight") else [f"no summary: {error}"]
         if why:
             listed.append((town, why, summary))
     lines = ["## Document archive: towns to look at", ""]
@@ -128,8 +129,9 @@ def report(folder: Path, towns: list[str]) -> tuple[list[tuple[str, list[str], d
     lines += [f"{len(listed)} of {len(towns)} towns. Reasons: nothing to fetch (the listings link no document "
               "the town's data doesn't hold), refused (the host refused the reader), linked only (a portal the "
               "reader doesn't download from), failing (failed links, tried again later), given up (failed on every "
-              "try), vendor limited (a vendor the network limits, not asked), other (see the counts), no summary (the "
-              "town's run failed or its data couldn't be pulled).", "",
+              "try), vendor limited (a vendor the network limits, not asked), other (see the counts), not reached (the "
+              "night's hours ran out before it), no summary (the town's run failed or its data couldn't be pulled).",
+              "",
               "| Town | Reasons | " + " | ".join(c.replace("_", " ").capitalize() for c in COLUMNS) + " |",
               "|---|---|" + "---:|" * len(COLUMNS)]
     size = sum(len(line.encode()) + 1 for line in lines)
