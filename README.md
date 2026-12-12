@@ -13,7 +13,7 @@ ADDING-A-TOWN.md              The checklist for adding a town, from an empty fol
 home/                         The publick.org homepage (index.html) and the page for a state with many towns
                               (state.html); their town lists are filled in by scripts/build_home.py. Pages copied as
                               written: how Publick reads websites (bot/), the meetings MCP server (mcp-server/), and
-                              the privacy policy (privacy/)
+                              the privacy policy (privacy/) and the terms of use (terms/)
 towns/<town>-<state>/         One folder per town, laid out as a town repository is:
   config/<town>.toml            everything town-specific, over the settings in defaults/
   data/                         collected data, with run.json (its last daily run), kept in the town

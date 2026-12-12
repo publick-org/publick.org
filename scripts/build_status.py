@@ -362,6 +362,7 @@ def render(towns: list[dict], now: datetime) -> str:
         <li><a href="../">publick.org</a></li>
         <li><a href="mailto:hello@publick.org">hello@publick.org</a></li>
         <li><a href="../privacy/">Privacy</a></li>
+        <li><a href="../terms/">Terms</a></li>
         <li><a href="https://github.com/publick-org">Source code on GitHub</a></li>
       </ul>
     </div>

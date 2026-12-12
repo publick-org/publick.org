@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Meetings MCP server: Publick</title>
-  <meta name="description" content="Connect an AI assistant such as Claude to Publick's towns' public meetings: agendas, minutes, decisions and the towns' own documents, read-only and with no sign-in.">
+  <meta name="description" content="Connect an AI assistant such as Claude or ChatGPT to Publick's towns' public meetings: agendas, minutes, decisions and the towns' own documents, read-only and with no sign-in.">
   <link rel="canonical" href="https://publick.org/mcp-server/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Publick">
@@ -40,7 +40,7 @@
     <div class="wrap">
       <h1 class="page-title">The meetings MCP server</h1>
       <p class="lede">Ask an AI assistant about your town's public meetings, and get answers from the agendas and minutes the town posted, with links to its own documents.</p>
-      <p>Publick's meetings server speaks the <a href="https://modelcontextprotocol.io">Model Context Protocol</a> (MCP), so an assistant such as Claude can use it as a connector. It can answer questions like "what's on Gloucester's agendas this week," "what has the Planning Board decided about short-term rentals," or "which towns in Massachusetts voted on a PFAS settlement."</p>
+      <p>Publick's meetings server speaks the <a href="https://modelcontextprotocol.io">Model Context Protocol</a> (MCP), so an assistant such as Claude or ChatGPT can use it as a connector. It can answer questions like "what's on Gloucester's agendas this week," "what has the Planning Board decided about short-term rentals," or "which towns in Massachusetts voted on a PFAS settlement."</p>
       <p>It's read-only, free, and needs no account or sign-in. It reads only what the towns' sites publish and the towns' document archives at files.publick.org.</p>
 
       <h2>Its address</h2>
@@ -67,6 +67,14 @@
       <p>Then ask about a town's meetings in a chat. In Claude Code, add it with:</p>
       <p><code>claude mcp add --transport http publick https://publick.org/mcp</code></p>
       <p>Any other MCP client that speaks Streamable HTTP can add it by its address alone. It answers only <code>POST</code>, so a client in a web page that needs a CORS preflight can't reach it.</p>
+
+      <h2>Adding it to ChatGPT</h2>
+      <ol>
+        <li>In ChatGPT on the web, open <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, choose <strong>+</strong>, then <strong>Add custom MCP server</strong>.</li>
+        <li>Give it a name, such as "Publick meetings," and paste one of the addresses above as the server URL.</li>
+        <li>Choose <strong>No authentication</strong>, create it, and install it.</li>
+      </ol>
+      <p>Then type <code>@</code> in a chat, pick it, and ask about a town's meetings.</p>
 
       <h2>Its tools</h2>
       <p>Every tool only reads, and is marked read-only.</p>
@@ -97,7 +105,11 @@
       <p>Nothing. The server sees only the tool calls your assistant makes (a town, some words to search for, some dates), never your conversation, and keeps none of them: a tool call's arguments are never logged. It makes no calls to AI models. The <a href="../privacy/">privacy policy</a> says exactly what is logged.</p>
 
       <h2>Open source</h2>
-      <p>The server is <code>pipeline/meetings_mcp.py</code> in <a href="https://github.com/publick-org/publick-engine">publick-engine</a>, which also says how to run it yourself, for one town or one state (<a href="https://github.com/publick-org/publick-engine/blob/main/docs/mcp.md">docs/mcp.md</a>). Questions or problems: <a href="mailto:hello@publick.org">hello@publick.org</a>.</p>
+      <p>The server is <code>pipeline/meetings_mcp.py</code> in <a href="https://github.com/publick-org/publick-engine">publick-engine</a>, which also says how to run it yourself, for one town or one state (<a href="https://github.com/publick-org/publick-engine/blob/main/docs/mcp.md">docs/mcp.md</a>).</p>
+
+      <h2 id="help">Help and contact</h2>
+      <p>For a wrong answer, a town that's missing or out of date, a tool that fails, or any other question, email <a href="mailto:hello@publick.org">hello@publick.org</a>. Say which address you connected, the town, and what you asked, if you can. A bug in the server itself can also be reported on <a href="https://github.com/publick-org/publick-engine/issues">publick-engine's issues</a>.</p>
+      <p>Using the server is subject to the <a href="../terms/">terms of use</a> and the <a href="../privacy/">privacy policy</a>.</p>
       <p class="back"><a href="../">All towns</a></p>
     </div>
   </main>
@@ -112,6 +124,7 @@
         <li><a href="../bot/">How we read websites</a></li>
         <li><a href="../mcp-server/">MCP server</a></li>
         <li><a href="../privacy/">Privacy</a></li>
+        <li><a href="../terms/">Terms</a></li>
         <li><a href="https://github.com/publick-org">Source code on GitHub</a></li>
       </ul>
       <p class="small">We count visits with <a href="https://www.goatcounter.com">GoatCounter</a>, without cookies, and keep nothing that identifies you.</p>
