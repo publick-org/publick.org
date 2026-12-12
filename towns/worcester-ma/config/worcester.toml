@@ -228,9 +228,12 @@ prefix = "worcester-ma"
 mode = "store"
 
 # Its daily runs by a worker on AWS Batch (workers/daily-town.sh), put on the
-# daily queue by network.yml's aws job, not run by a GitHub job.
+# daily queue by network.yml's aws job, not run by a GitHub job. Its jobs have
+# 7,168 MiB (memory) in place of the job definition's: its site checks, on its
+# largest pages, need more than the default leaves.
 [runs]
 daily = "aws"
+memory = 7168
 
 # Its meetings' agendas and minutes kept in the document archive, from the
 # network's `since` on (defaults/network.toml).
