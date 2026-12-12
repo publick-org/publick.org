@@ -27,8 +27,9 @@ with the town's site.
 
 How Publick reads other websites, publick.org/bot/ (home/bot/index.html), is
 copied as written, for the people who run the sites the engine reads, as are
-the meetings MCP server's page, publick.org/mcp-server/ (home/mcp-server/), and
-the privacy policy, publick.org/privacy/ (home/privacy/).
+the meetings MCP server's page, publick.org/mcp-server/ (home/mcp-server/), the
+privacy policy, publick.org/privacy/ (home/privacy/), and the terms of use,
+publick.org/terms/ (home/terms/).
 
 Everything else on the pages is home/index.html and home/state.html as
 written; the generated parts go between their <!-- towns:... --> markers.
@@ -275,6 +276,7 @@ def sitemap(states: list[str], today: date, towns: list[dict] = ()) -> str:
     entries.append(f"  <url><loc>{SITE}/bot/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/mcp-server/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/privacy/</loc></url>")
+    entries.append(f"  <url><loc>{SITE}/terms/</loc></url>")
     return ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
             + "\n".join(entries) + "\n</urlset>\n")
 
@@ -298,7 +300,8 @@ def llms_txt(towns: list[dict], summary: str) -> str:
     elif towns:
         text += ["## Towns", "", *(f"- [{t['town']}, {t['state_abbr'].upper()}]({t['url']}/): {t['name']}, with its "
                                    "meetings as JSON at /data/meetings.json" for t in towns), ""]
-    text += ["## Optional", "", f"- [How Publick reads town websites]({SITE}/bot/)", f"- [Privacy]({SITE}/privacy/)", ""]
+    text += ["## Optional", "", f"- [How Publick reads town websites]({SITE}/bot/)", f"- [Privacy]({SITE}/privacy/)",
+             f"- [Terms of use]({SITE}/terms/)", ""]
     return "\n".join(text)
 
 

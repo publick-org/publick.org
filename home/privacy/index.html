@@ -44,7 +44,7 @@
     <div class="wrap">
       <h1 class="page-title">Privacy</h1>
       <p class="lede">Publick publishes public records: town meetings, agendas and minutes. It needs very little about you to do that, and keeps less. This page covers publick.org, every town's site (such as gloucester-ma.publick.org), the weekly digest and address alerts you can sign up for by email, and the meetings MCP server at publick.org/mcp.</p>
-      <p class="small">Last updated December 11, 2026.</p>
+      <p class="small">Last updated December 12, 2026.</p>
 
       <h2>Reading the sites</h2>
       <ul>
@@ -86,11 +86,11 @@
       <p>When you first confirm a digest subscription or an alert, Publick may be sent a short email saying so: your address, the town's site, and the number of confirmed subscribers or the address you followed. That email isn't deleted when you unsubscribe; write to us (below) to have it deleted.</p>
 
       <h2>The meetings MCP server</h2>
-      <p>The <a href="../mcp-server/">meetings MCP server</a> lets an AI assistant, such as Claude, answer questions from the towns' published meetings. It needs no account or sign-in. It reads only what the sites publish and the towns' document archives at files.publick.org.</p>
+      <p>The <a href="../mcp-server/">meetings MCP server</a> lets an AI assistant, such as Claude or ChatGPT, answer questions from the towns' published meetings. It needs no account or sign-in. It reads only what the sites publish and the towns' document archives at files.publick.org.</p>
       <ul>
         <li>The server sees only the tool calls your assistant makes: the town, the words to search for, the dates. It never sees your conversation.</li>
         <li>It keeps nothing about the questions it's asked. A tool call's arguments are never logged.</li>
-        <li>For each request it logs one line: which towns it was for (every town, one state or one town), the kind of request, the tool's name, whether it succeeded, and how long it took. A request that fails also logs the error. It doesn't log your IP address.</li>
+        <li>For each request it logs one line: which towns it was for (every town, one state or one town), the kind of request, the tool's name, whether it succeeded, and how long it took. A request that fails also logs the error. It doesn't log your IP address. These lines are kept for 30 days.</li>
         <li>It makes no calls to AI models, and sends nothing about your requests to anyone else.</li>
       </ul>
       <p>What your assistant does with the answers is up to the assistant and its own privacy policy.</p>
@@ -123,6 +123,7 @@
         <li><a href="../bot/">How we read websites</a></li>
         <li><a href="../mcp-server/">MCP server</a></li>
         <li><a href="../privacy/">Privacy</a></li>
+        <li><a href="../terms/">Terms</a></li>
         <li><a href="https://github.com/publick-org">Source code on GitHub</a></li>
       </ul>
       <p class="small">We count visits with <a href="https://www.goatcounter.com">GoatCounter</a>, without cookies, and keep nothing that identifies you.</p>
