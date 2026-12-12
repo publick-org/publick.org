@@ -88,7 +88,9 @@ on:
       # The workflows that build no town's site, and what only they read. A new file under .github/ isn't
       # here until it's added: until then a change to it rebuilds every town, which is the safe side.
       - .github/dependabot.yml
+      - .github/scripts/archive-report.py
       - .github/workflows/add-town.yml
+      - .github/workflows/archive.yml
       - .github/workflows/digest-test.yml
       - .github/workflows/engine.yml
       - .github/workflows/evaluate.yml
@@ -103,7 +105,9 @@ on:
     # A pull request that changes only these has no town to build or check.
     paths-ignore:
       - .github/dependabot.yml
+      - .github/scripts/archive-report.py
       - .github/workflows/add-town.yml
+      - .github/workflows/archive.yml
       - .github/workflows/digest-test.yml
       - .github/workflows/engine.yml
       - .github/workflows/evaluate.yml
@@ -384,7 +388,7 @@ jobs:
               # The files the triggers above ignore build no town, so they're left out here too: a push of
               # only them starts no run, and stays in the next run's changes, where the plan would count a
               # file under .github/ as every town's. The same files as both paths-ignore lists.
-              no_town='^(\.github/(dependabot\.yml|workflows/(add-town|digest-test|engine|evaluate|preview|public-check|recordings|remove-site|worker)\.yml)|scripts/(expire_previews|held_back)\.py)$'
+              no_town='^(\.github/(dependabot\.yml|scripts/archive-report\.py|workflows/(add-town|archive|digest-test|engine|evaluate|preview|public-check|recordings|remove-site|worker)\.yml)|scripts/(expire_previews|held_back)\.py)$'
               grep -vE "$no_town" changed.txt > changed.kept || true
               mv changed.kept changed.txt
               args+=(--changed changed.txt)
