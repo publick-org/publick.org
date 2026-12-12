@@ -199,6 +199,11 @@ prefix = "lowell-ma"
 [town_data]
 mode = "store"
 
+# Its recordings found and transcribed by a worker on AWS Batch
+# (workers/recordings-town.sh), not by recordings.yml's GitHub jobs.
+[runs]
+recordings = "aws"
+
 # Its meetings' agendas and minutes kept in the document archive, from the
 # network's `since` on (defaults/network.toml).
 [document_archive]
