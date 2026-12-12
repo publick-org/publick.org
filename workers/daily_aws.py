@@ -86,6 +86,8 @@ QUEUED_HOURS = 30
 LEASE_SECONDS = 3 * 3600
 GATE_WAIT = 15 * 60
 LIMITS = Path(__file__).with_name("vendor-limits.json")
+# The least memory a town's config may ask its jobs to have, in MiB.
+MIN_MEMORY = 1024
 
 
 def on_aws(root: Path, town: str) -> bool:
@@ -110,6 +112,25 @@ def on_aws(root: Path, town: str) -> bool:
     return False
 
 
+def memory_of(root: Path, town: str) -> int | None:
+    """The MiB of memory the town's own config asks its jobs on AWS to have ([runs] memory), in place of the job
+    definition's; None for the job definition's, with a warning when it says something that isn't a whole number of
+    MiB of at least MIN_MEMORY. The daily queue's feeder gives no more than it allows (publick-internal's
+    infra/production/daily.tf)."""
+    import tomllib
+    for path in sorted((root / "towns" / town / "config").glob("*.toml")):
+        runs = tomllib.loads(path.read_text()).get("runs") or {}
+        memory = runs.get("memory") if isinstance(runs, dict) else None
+        if memory is None:
+            return None
+        if type(memory) is int and memory >= MIN_MEMORY:
+            return memory
+        print(f"::warning::{town}: [runs] memory is a whole number of MiB, at least {MIN_MEMORY}, not {memory!r}; "
+              f"its jobs get the job definition's.", file=sys.stderr)
+        return None
+    return None
+
+
 def split(matrix: dict, root: Path) -> dict:
     aws, include = [], []
     for job in matrix.get("include", []):
@@ -126,9 +147,9 @@ def group(kind: str, town: str) -> str:
     return f"{town}:{'publish' if kind == 'publish' else 'daily'}"
 
 
-def item_for(town: str, args, kind: str) -> dict:
+def item_for(town: str, args, kind: str, memory: int | None = None) -> dict:
     full = set((args.full_towns or "").split())
-    return {
+    return ({"memory": memory} if memory else {}) | {
         "kind": kind, "town": town, "commit": args.commit, "run": args.run,
         "fetch": args.fetch, "deploy": args.deploy, "sources": args.sources or "",
         "sample": args.sample or bool(full and town not in full), "force": args.force, "batch": args.batch,
@@ -254,7 +275,7 @@ def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
     for i in range(0, len(towns), SEND_AT_ONCE):
         marked = []
         for town in towns[i:i + SEND_AT_ONCE]:
-            new = item_for(town, args, kind)
+            new = item_for(town, args, kind, memory_of(args.root, town))
             try:
                 (marked if mark_queued(table, new, now) else still).append(new)
             except Exception as e:  # botocore's errors: this town waits for the next run
@@ -428,6 +449,7 @@ def main() -> int:
     d.add_argument("--full-towns", default="")
     d.add_argument("--allowance-share", default="")
     d.add_argument("--backlog-share", default="")
+    d.add_argument("--root", type=Path, default=Path.cwd(), help="the network repository, for the towns' configs")
     for name in ("keep", "hold", "ran", "finish"):
         sub.add_parser(name)
     m = sub.add_parser("moved")
