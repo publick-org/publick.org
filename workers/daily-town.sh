@@ -15,7 +15,9 @@
 #
 # The item is deleted (daily_aws.py finish) once the run is over, whatever its result, so a day's fetch and its
 # summaries never run twice: a source that failed is the next day's to try again, as on GitHub. So is a refusal (the
-# wrong image, a town not set to "aws", its lock held), a run out of its own time, and a push that failed. Only a run
+# wrong image, a town not set to "aws", its lock held), a run out of its own time, and a push that failed; but an
+# item whose commit pins an older engine than the image, when main's commit now pins the image's (engine-version moved
+# while it waited), is run at main's commit in the same job, once (daily_aws.py moved). Only a run
 # stopped by a signal (a Spot instance's two-minute notice, Batch's timeout) leaves its item, after pushing what it
 # finished: the job's next attempt, or the queue's next receive, runs the town again. The vendors' turns are the
 # engine's (PUBLICK_VENDOR_GATE), through daily_aws.py gate.
@@ -82,6 +84,18 @@ git -C "$root" sparse-checkout set --no-cone /workers/ /defaults/ /states/ /engi
 
 pinned=$(cat "$root/engine-version")
 if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ] || [ "${PUBLICK_IMAGE_FLAVOR:-}" != daily ]; then
+  # engine-version moved while the item waited, and the image with it: the item runs at main's commit, which pins the
+  # image's engine, as the same job (the same item on the queue, its handle and the town's queued mark), rather than
+  # being dropped until the town's next send.
+  if [ "${PUBLICK_IMAGE_FLAVOR:-}" = daily ] && [ -n "${PUBLICK_ENGINE_VERSION:-}" ] &&
+    git -C "$root" fetch -q --filter=tree:0 --depth=1 origin main &&
+    head=$(git -C "$root" rev-parse FETCH_HEAD) &&
+    [ "$(git -C "$root" show "$head:engine-version")" = "$PUBLICK_ENGINE_VERSION" ] &&
+    moved=$(aws_py moved "$head") &&
+    git -C "$root" checkout -q "$head"; then
+    echo "The image is engine $PUBLICK_ENGINE_VERSION; $NETWORK_COMMIT pins $pinned. Run at $head, main's, which pins the image's." >&2
+    ITEM=$moved exec bash "$root/workers/daily-town.sh"
+  fi
   give_up "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown} (${PUBLICK_IMAGE_FLAVOR:-no flavor}); engine-version pins $pinned, daily. Not run."
 fi
 
