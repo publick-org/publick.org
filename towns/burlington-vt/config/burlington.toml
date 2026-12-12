@@ -256,9 +256,10 @@ prefix = "burlington-vt"
 [town_data]
 mode = "store"
 
-# Its daily runs by a worker on AWS Batch (workers/daily-town.sh), put on the
-# daily queue by network.yml's aws job, not run by a GitHub job.
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
 [runs]
+recordings = "aws"
 daily = "aws"
 
 # Its meetings' agendas and minutes kept in the document archive, from the
