@@ -3,8 +3,7 @@ and the commands its workers use.
 
     split     (network.yml's plan) Reads the plan's matrix on stdin and writes {"matrix": the matrix less the towns
               set to `[runs] daily = "aws"`, "aws": those towns}. A town set to "aws" that can't run there stays in the
-              matrix, with a warning: its data isn't kept in the bucket alone ([town_data] mode = "store"), or it
-              sends address alerts ([alerts] follow), which the towns job sends after its last publish.
+              matrix, with a warning: its data isn't kept in the bucket alone ([town_data] mode = "store").
     dispatch  (network.yml's aws job) Checks that the image repository's `current-daily` image is the engine
               engine-version pins, asking again for up to IMAGE_WAIT seconds while it isn't (the image workflow,
               started by the same push, is still building it): if it still isn't, nothing is sent, and the towns
@@ -104,8 +103,6 @@ def on_aws(root: Path, town: str) -> bool:
             return False
         if (config.get("town_data") or {}).get("mode") != "store":
             why = 'needs [town_data] mode = "store"'
-        elif (config.get("alerts") or {}).get("follow"):
-            why = "sends address alerts, which only the towns job sends"
         else:
             return True
         print(f'::warning::{town}: [runs] daily = "aws" {why}; run on GitHub.', file=sys.stderr)
