@@ -37,7 +37,8 @@ and the commands its workers use.
 The item, a JSON object: kind (daily, collect, publish), town (its folder), commit (this repository's, on main, whose
 workers/ the job runs), run (the workflow run that sent it), and the run's options: fetch, deploy, sources, sample,
 force, batch (summaries sent as a batch), allowance_share and backlog_share (the budget job's), attempt and
-batch_id (a collect's); moved, set by a worker that runs it at a later commit than it was sent at.
+batch_id (a collect's); moved, set by a worker that runs it at a later commit than it was sent at; memory, the
+MiB its town's config asks its jobs to have ([runs] memory), which a collect or a moved item keeps.
 
 Run dispatch with AWS credentials that may send to the queue, read its attributes, write the daily table, and
 describe the images:
@@ -118,7 +119,11 @@ def memory_of(root: Path, town: str) -> int | None:
     MiB of at least MIN_MEMORY. The daily queue's feeder gives no more than it allows (publick-internal's
     infra/production/daily.tf)."""
     import tomllib
-    for path in sorted((root / "towns" / town / "config").glob("*.toml")):
+    paths = sorted((root / "towns" / town / "config").glob("*.toml"))
+    if not paths:
+        print(f"::warning::{town}: no config under {root / 'towns' / town / 'config'}, so its jobs get the job "
+              f"definition's memory.", file=sys.stderr)
+    for path in paths:
         runs = tomllib.loads(path.read_text()).get("runs") or {}
         memory = runs.get("memory") if isinstance(runs, dict) else None
         if memory is None:
