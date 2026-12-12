@@ -250,6 +250,11 @@ prefix = "methuen-ma"
 [town_data]
 mode = "store"
 
+# Its daily runs by a worker on AWS Batch (workers/daily-town.sh), put on the
+# daily queue by network.yml's aws job, not run by a GitHub job.
+[runs]
+daily = "aws"
+
 # Its meetings' agendas and minutes kept in the document archive, from the
 # network's `since` on (defaults/network.toml).
 [document_archive]
