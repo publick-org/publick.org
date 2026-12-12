@@ -311,6 +311,11 @@ prefix = "nashua-nh"
 [town_data]
 mode = "store"
 
+# Its daily runs by a worker on AWS Batch (workers/daily-town.sh), put on the
+# daily queue by network.yml's aws job, not run by a GitHub job.
+[runs]
+daily = "aws"
+
 # Plain-English agenda text and previews, and decisions from minutes, written by
 # a language model and labeled as AI-generated on the site. Only meetings from
 # `since` on are summarized, about three months before launch, so the summaries
