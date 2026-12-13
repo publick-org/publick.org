@@ -1,0 +1,197 @@
+# Each town's data/README.md, kept as the engine's pipeline/data_readme.py writes it (scripts/data_readmes.py).
+#
+# A town's README lists the kinds of file its data folder has, each with its source and license. Git keeps it, while
+# a town kept in the town data bucket alone has its other files in the bucket, so it's written once the town's
+# first run has saved them, and drifts as new kinds of file appear, a source changes in the config, or the engine
+# words it differently.
+#
+#   check   Every day, and by hand (Actions -> Data READMEs -> Run workflow), on main: lists each town's files from
+#           the bucket's manifests (the names alone; data/place.json is read only for a town whose config has no
+#           [town] kind) and works out the README data_readme would write. A town with no README, or whose README
+#           the tool wrote and has drifted, gets it written, in one pull request from data-readmes (opened, or
+#           updated if one is open), and the run fails until that's merged. A README written by hand (no comment
+#           naming pipeline/data_readme.py) is left as it is, with a notice and the difference in the run's summary.
+#           A town whose first run hasn't saved yet is a notice: its README comes the day after.
+#   test    scripts/test_data_readmes.py, on a pull request or a push to main that changes the script or this file.
+#
+# The pull request is opened with ENGINE_PR_TOKEN (engine.yml says what it is): one this workflow's own token opened
+# wouldn't start its checks.
+name: Data READMEs
+
+on:
+  schedule:
+    # After the morning's daily runs (09:05 to 14:05 UTC, network.yml) have saved what they fetched.
+    - cron: "47 18 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/data_readmes.py
+      - scripts/test_data_readmes.py
+      - .github/workflows/data-readme.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/data_readmes.py
+      - scripts/test_data_readmes.py
+      - .github/workflows/data-readme.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: engine
+        run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ steps.engine.outputs.ref }}
+          path: .publick-engine
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: .publick-engine/requirements.txt
+
+      - run: pip install -r .publick-engine/requirements.txt
+
+      - run: python -m unittest scripts/test_data_readmes.py -v
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.publick-engine:${{ github.workspace }}/scripts
+
+  check:
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # A few small reads a town, about sixteen towns at once.
+    timeout-minutes: 30
+    # One at a time: a run force-pushes the pull request's branch.
+    concurrency:
+      group: data-readme
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      # The town data bucket's read role, which trusts main's runs alone.
+      id-token: write
+    steps:
+      # The towns' configs, the settings they share, and what git keeps of each town's data folder: its README and
+      # static/. A town kept in git (not the bucket) has its other files' names from git's index.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.ref }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /engine-version
+            /defaults/
+            /scripts/data_readmes.py
+            /towns/*/config/
+            /towns/*/data/README.md
+            /towns/*/data/static/
+
+      - id: engine
+        run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ steps.engine.outputs.ref }}
+          path: .publick-engine
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: .publick-engine/requirements.txt
+
+      - run: pip install -r .publick-engine/requirements.txt
+
+      - name: Town data read credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.TOWN_DATA_READ_ROLE }}
+          role-session-name: data-readme-${{ github.run_id }}
+          aws-region: ${{ secrets.TOWN_DATA_REGION }}
+          mask-aws-account-id: true
+
+      - name: Check each town's README
+        id: check
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.publick-engine
+          TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
+          TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
+          DIFFS: ${{ runner.temp }}/readme-diffs.txt
+        run: |
+          status=0
+          python scripts/data_readmes.py --write --diffs "$DIFFS" | tee "$RUNNER_TEMP/readme-check.txt" || status=${PIPESTATUS[0]}
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          written=$(sed -n 's|^Wrote towns/\([^/]*\)/data/README.md$|\1|p' "$RUNNER_TEMP/readme-check.txt" | paste -sd ' ' -)
+          echo "written=$written" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Data READMEs"
+            echo
+            tail -n 1 "$RUNNER_TEMP/readme-check.txt"
+            if [ -n "$written" ]; then echo; echo "Written: $written"; fi
+            if [ -s "$DIFFS" ]; then
+              echo
+              echo '```diff'
+              head -c 60000 "$DIFFS"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or update the pull request
+        if: steps.check.outputs.written != ''
+        env:
+          GH_TOKEN: ${{ secrets.ENGINE_PR_TOKEN }}
+          BRANCH: data-readmes
+          WRITTEN: ${{ steps.check.outputs.written }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Set the repository secret ENGINE_PR_TOKEN (see engine.yml): without it the pull request's checks don't run."
+            exit 1
+          fi
+          engine=$(cat engine-version)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git switch -C "$BRANCH"
+          for town in $WRITTEN; do git add "towns/$town/data/README.md"; done
+          git commit -qm "Write the data READMEs of $(wc -w <<< "$WRITTEN") towns with pipeline/data_readme.py"
+          # Pushed only when it changes what the branch has, so an open pull request's checks aren't started over.
+          if git fetch -q --depth=1 origin "$BRANCH" 2>/dev/null \
+              && [ "$(git rev-parse FETCH_HEAD^{tree})" = "$(git rev-parse HEAD^{tree})" ] \
+              && [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')" ]; then
+            echo "The open pull request from $BRANCH has these READMEs already."
+            exit 0
+          fi
+          git push -f origin "$BRANCH"
+          list=$(printf -- '- `towns/%s/data/README.md`\n' $WRITTEN)
+          body="Each town's \`data/README.md\` as the engine's \`pipeline/data_readme.py\` ($engine) writes it, from the town's config and the files its data folder has in the town data bucket: missing, or written by the tool and since changed.
+
+          $list
+
+          Opened by .github/workflows/data-readme.yml ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID), whose daily check fails until these match. Its summary has each difference."
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --body "$body"
+          else
+            gh pr create --head "$BRANCH" --base main --title "Update the towns' data READMEs" --body "$body"
+          fi
+
+      - name: Fail on a missing or drifted README
+        if: steps.check.outputs.status != '0'
+        run: |
+          echo "::error::A town's data/README.md is missing, has drifted from what pipeline/data_readme.py writes, or couldn't be checked (above)."
+          exit 1
