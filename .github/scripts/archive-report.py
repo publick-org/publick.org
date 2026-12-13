@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The document archive run's report: each town whose archive holds nothing, or whose run got nothing, and why.
+"""The document archive run's report: each town whose archive holds nothing, whose run got nothing, or whose
+listing pass is incomplete, and why.
 
 archive.yml's town jobs keep each town's summary (the engine's pipeline/document_archive.py prints it as JSON) in
 <folder>/<town folder>.out; this reads them and writes the towns to look at to the job's step summary, with one
@@ -21,20 +22,37 @@ or when this run archived nothing because the host refused the reader, whatever 
 downloading (more_now) isn't listed for being empty. A town with no summary is listed with the run's first error
 for it, where there is one.
 
+A town is also listed, whatever the archive keeps, when its listing pass (the engine's pipeline/archive_listing.py)
+hasn't read every one of its readers back to the archive's since (the summary's "listing_complete" is false: a step
+failed, timed out or wasn't run), as "listing incomplete", with the steps that didn't succeed and their errors. The
+steps come from the "::warning::Listing <town>: <step>: <error>" lines the engine prints for a pass it ran this run;
+a pass from an earlier run printed none here (its steps are in the archive's archive/listing.json, which this job
+doesn't read), so the town is listed without them. A summary from an engine without the listing pass has no
+"listing_complete" and isn't listed for it, nor one whose town has no listing yet (null).
+
   python3 .github/scripts/archive-report.py <folder>     (TOWNS and GITHUB_STEP_SUMMARY in the environment)
+  python3 .github/scripts/archive-report.py --self-test  (checks the reasons on made-up summaries; exits 1 on a fault)
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+import tempfile
 from pathlib import Path
 
 # The step summary's size at most, in bytes (GitHub keeps a step summary of up to 1 MiB): rows past it are
 # counted, not shown. The warning counts every town.
 MAX_BYTES = 900_000
-COLUMNS = ("kept", "archived", "wanted", "refused", "linked_only", "skipped", "failed", "retry_later", "given_up")
+COLUMNS = ("kept", "archived", "wanted", "refused", "linked_only", "skipped", "failed", "retry_later", "given_up",
+           "data_from", "listed_from")
+# The engine's line for a listing step that didn't succeed (pipeline/document_archive.py main):
+# "::warning::Listing <town slug>: <step>: <error>".
+LISTING_STEP = re.compile(r"::warning::Listing [^:]+: ([^:]+): (.*)")
+# A town's listing steps shown at most, and each one's error at most, in characters.
+MAX_STEPS, MAX_ERROR = 5, 120
 
 
 def summary_of(path: Path) -> dict | None:
@@ -64,6 +82,15 @@ def reasons(summary: dict | None) -> list[str]:
     """Why a town is listed, or [] when it isn't."""
     if summary is None:
         return ["no summary"]
+    found = archive_reasons(summary)
+    # False only: absent before the engine's listing pass, null for a town with no listing yet.
+    if summary.get("listing_complete") is False:
+        found.append("listing incomplete")
+    return found
+
+
+def archive_reasons(summary: dict) -> list[str]:
+    """Why a town is listed for what its archive keeps or this run got, or []."""
     kept = summary.get("kept")
     refused, archived = number(summary, "refused"), number(summary, "archived")
     if kept is None or (isinstance(kept, int) and kept > 0):
@@ -99,6 +126,23 @@ def first_error(path: Path) -> str | None:
     return None
 
 
+def listing_steps(path: Path) -> list[str]:
+    """The listing steps that didn't succeed in a town's output, each "<step>: <error>", at most MAX_STEPS (and a
+    count of the rest), or [] when the output has none (no pass ran this run)."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    steps = []
+    for line in lines:
+        if match := LISTING_STEP.fullmatch(line.rstrip()):
+            error = match.group(2).strip()
+            steps.append(f"{match.group(1).strip()}: {error[:MAX_ERROR]}{'…' if len(error) > MAX_ERROR else ''}")
+    if len(steps) > MAX_STEPS:
+        steps[MAX_STEPS:] = [f"{len(steps) - MAX_STEPS} more"]
+    return steps
+
+
 def cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
@@ -120,6 +164,8 @@ def report(folder: Path, towns: list[str]) -> tuple[list[tuple[str, list[str], d
         if summary is None and (error := first_error(folder / f"{town}.out")):
             # archive.yml's line for a town the night's end came before.
             why = ["not reached"] if error.startswith("Not reached tonight") else [f"no summary: {error}"]
+        if "listing incomplete" in why and (steps := listing_steps(folder / f"{town}.out")):
+            why[why.index("listing incomplete")] = "listing incomplete: " + "; ".join(steps)
         if why:
             listed.append((town, why, summary))
     lines = ["## Document archive: towns to look at", ""]
@@ -130,7 +176,9 @@ def report(folder: Path, towns: list[str]) -> tuple[list[tuple[str, list[str], d
               "the town's data doesn't hold), refused (the host refused the reader), linked only (a portal the "
               "reader doesn't download from), failing (failed links, tried again later), given up (failed on every "
               "try), vendor limited (a vendor the network limits, not asked), other (see the counts), not reached (the "
-              "night's hours ran out before it), no summary (the town's run failed or its data couldn't be pulled).",
+              "night's hours ran out before it), no summary (the town's run failed or its data couldn't be pulled), "
+              "listing incomplete (a reader's listing step failed, timed out or wasn't run, so its listings aren't "
+              "read back to the archive's since: the steps, where this run's pass gave them).",
               "",
               "| Town | Reasons | " + " | ".join(c.replace("_", " ").capitalize() for c in COLUMNS) + " |",
               "|---|---|" + "---:|" * len(COLUMNS)]
@@ -149,7 +197,63 @@ def report(folder: Path, towns: list[str]) -> tuple[list[tuple[str, list[str], d
     return listed, "\n".join(lines) + "\n"
 
 
+def self_test() -> int:
+    """Check reasons() and report() on made-up summaries; 0 when they're right, 1 (with what's wrong) when not."""
+    base = {"wanted": 3, "archived": 1, "kept": 4, "refused": 0}
+    cases = [
+        ("archive keeps documents", base, []),
+        ("before the listing pass (no listing_complete)", {**base, "kept": 0, "archived": 0, "wanted": 0},
+         ["nothing to fetch"]),
+        ("no listing yet (null)", {**base, "listing_complete": None, "listed_from": None}, []),
+        ("listing complete", {**base, "listing_complete": True}, []),
+        ("listing incomplete, archive keeps documents", {**base, "listing_complete": False}, ["listing incomplete"]),
+        ("listing incomplete, archive empty and refused", {**base, "kept": 0, "archived": 0, "refused": 2,
+                                                           "listing_complete": False},
+         ["refused", "listing incomplete"]),
+        ("listing incomplete, still downloading", {**base, "kept": 0, "more_now": True, "listing_complete": False},
+         ["listing incomplete"]),
+        ("no summary", None, ["no summary"]),
+    ]
+    faults = [f"reasons(): {name}: {reasons(summary)} != {want}" for name, summary, want in cases
+              if reasons(summary) != want]
+    summary = json.dumps({**base, "listing_complete": False, "listed_from": "2015-01-01", "data_from": "2022-03-01"},
+                         indent=2)
+    outputs = {
+        # A pass this run: its steps that didn't succeed, as the engine prints them, then the summary.
+        "ran-ma": "::group::Listing ran: ...\n::endgroup::\n"
+                  "::warning::Listing ran: meetings: stopped after 1800 seconds\n"
+                  "::warning::Listing ran: minutes: not run: meetings failed\n" + summary + "\n",
+        # A pass from an earlier run: no step lines.
+        "earlier-ma": summary + "\n",
+        "fine-ma": json.dumps({**base, "listing_complete": True}, indent=2) + "\n",
+        "many-ma": "".join(f"::warning::Listing many: step{i}: {'x' * 200}\n" for i in range(MAX_STEPS + 2)) + summary,
+    }
+    with tempfile.TemporaryDirectory() as folder:
+        for town, text in outputs.items():
+            (Path(folder) / f"{town}.out").write_text(text, encoding="utf-8")
+        listed, markdown = report(Path(folder), list(outputs))
+    got = {town: why for town, why, _ in listed}
+    want = {"ran-ma": ["listing incomplete: meetings: stopped after 1800 seconds; minutes: not run: meetings failed"],
+            "earlier-ma": ["listing incomplete"]}
+    for town in ("ran-ma", "earlier-ma"):
+        if got.get(town) != want[town]:
+            faults.append(f"report(): {town}: {got.get(town)} != {want[town]}")
+    if "fine-ma" in got:
+        faults.append(f"report(): fine-ma is listed: {got['fine-ma']}")
+    many = (got.get("many-ma") or [""])[0]
+    if many.count("…") != MAX_STEPS or not many.endswith("; 2 more"):
+        faults.append(f"report(): many-ma's steps aren't capped: {many[:300]}")
+    if "| 2015-01-01 |" not in markdown or "Listed from" not in markdown:
+        faults.append("report(): the table has no listed_from column")
+    for fault in faults:
+        print(fault)
+    print("archive-report.py: self-test " + ("failed" if faults else "passed"))
+    return 1 if faults else 0
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--self-test"]:
+        return self_test()
     folder = Path(sys.argv[1] if len(sys.argv) > 1 else "archive-summaries")
     try:
         towns = towns_of(os.environ.get("TOWNS", ""))
@@ -170,8 +274,8 @@ def main() -> int:
                 reason = reason.split(":")[0]
                 counts[reason] = counts.get(reason, 0) + 1
         by_reason = ", ".join(f"{n} {reason}" for reason, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
-        print(f"::warning title=Document archive::{len(listed)} of {len(towns)} towns' archives keep no document or "
-              f"got none this run ({by_reason}). The run's summary lists them.")
+        print(f"::warning title=Document archive::{len(listed)} of {len(towns)} towns' archives keep no document, "
+              f"got none this run, or haven't had every listing read back ({by_reason}). The run's summary lists them.")
     else:
         print(f"Every one of the {len(towns)} towns' archives keeps documents, or is still downloading them.")
     return 0
