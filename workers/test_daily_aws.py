@@ -1,0 +1,220 @@
+"""daily_aws.py's town first fetches, with stand-ins for SQS, DynamoDB, S3 and SNS: python -m unittest discover -s workers"""
+
+import argparse
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import daily_aws as d  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class Conditional(Exception):
+    response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+
+
+class Denied(Exception):
+    response = {"Error": {"Code": "AccessDeniedException", "Message": "User: arn:aws:sts::111122223333:assumed-role/x"}}
+
+
+class Table:
+    def __init__(self):
+        self.items = {}
+
+    def put_item(self, Item, ConditionExpression=None, **k):
+        current = self.items.get(Item["key"])
+        if ConditionExpression and current and current.get("until", 0) >= k["ExpressionAttributeValues"][":now"]:
+            raise Conditional()
+        self.items[Item["key"]] = dict(Item)
+
+    def update_item(self, Key, UpdateExpression, ConditionExpression, ExpressionAttributeNames, ExpressionAttributeValues):
+        current = self.items.get(Key["key"])
+        if not current or current.get("run") != ExpressionAttributeValues[":run"]:
+            raise Conditional()
+        current.update(run=ExpressionAttributeValues[":new"], until=ExpressionAttributeValues[":until"])
+
+    def delete_item(self, Key, ConditionExpression=None, ExpressionAttributeNames=None, ExpressionAttributeValues=None):
+        current = self.items.get(Key["key"])
+        if ConditionExpression and (not current or current.get("run") != ExpressionAttributeValues[":run"]):
+            raise Conditional()
+        self.items.pop(Key["key"], None)
+
+    def get_item(self, Key, ConsistentRead=True):
+        return {"Item": dict(self.items[Key["key"]])} if Key["key"] in self.items else {}
+
+
+class Sqs:
+    def __init__(self):
+        self.sent = []
+
+    def send_message_batch(self, QueueUrl, Entries):
+        self.sent += [(QueueUrl, e) for e in Entries]
+        return {}
+
+    def delete_message(self, **k):
+        pass
+
+
+class S3:
+    def __init__(self):
+        self.objects = {}
+
+    def put_object(self, Bucket, Key, Body, ContentType):
+        self.objects[Key] = json.loads(Body)
+
+
+class Sns:
+    def __init__(self):
+        self.told = []
+
+    def publish(self, TopicArn, Subject, Message):
+        self.told.append((Subject, json.loads(Message)))
+
+
+ENV = {"FIRST_QUEUE_URL": "first", "DAILY_QUEUE_URL": "daily", "TOWN_DATA_BUCKET": "b", "ALERTS_TOPIC_ARN": "t",
+       "ENGINE_VERSION": "v1.0.0", "ENGINE_IMAGE_REPOSITORY": "x/publick-engine", "QUEUE_URL": "first",
+       "RECEIPT_HANDLE": "h"}
+MARK = "queued:bangor-me:daily"
+
+
+def dispatch_args(**k):
+    return argparse.Namespace(**{"towns": "bangor-me", "commit": "c" * 40, "run": "R-1", "fetch": True, "deploy": True,
+                                 "sources": "", "sample": True, "force": False, "batch": True, "allowance_share": "0.03",
+                                 "backlog_share": "0.006", "full_towns": "", "first": 3, "root": ROOT} | k)
+
+
+class FirstFetchesTest(unittest.TestCase):
+    def setUp(self):
+        self.patches = {"conditional_failed": d.conditional_failed, "image_waited": d.image_waited,
+                        "queue_state": d.queue_state}
+        d.conditional_failed = lambda e: isinstance(e, Conditional)
+        d.image_waited = lambda *a, **k: None
+        d.queue_state = lambda *a: None
+        self.table, self.sqs, self.s3, self.sns = Table(), Sqs(), S3(), Sns()
+
+    def tearDown(self):
+        for name, value in self.patches.items():
+            setattr(d, name, value)
+
+    def first_item(self):
+        self.assertEqual(d.dispatch(dispatch_args(), self.sqs, self.table, None, env=ENV, now=1000), 0)
+        url, entry = self.sqs.sent.pop()
+        self.assertEqual((url, entry["MessageGroupId"]), ("first", "bangor-me:daily"))
+        return json.loads(entry["MessageBody"])
+
+    def again(self, item, waiting, **k):
+        return d.again(self.sqs, self.table, self.s3, self.sns, item, waiting, k.pop("failed", ""), k.pop("ok", True),
+                       "bangor-me", env=k.pop("env", ENV), now=k.pop("now", 2000), **k)
+
+    def test_dispatch_sends_one_first_item_with_the_prefix_and_the_shares_spread_over_its_runs(self):
+        item = self.first_item()
+        self.assertEqual((item["kind"], item["first_run"], item["first_left"], item["prefix"]), ("first", 1, 3, "bangor-me"))
+        # The dispatch's shares, spread over its three runs: together, never more than the one run was given.
+        self.assertAlmostEqual(float(item["allowance_share"]) * 3, 0.03)
+        self.assertAlmostEqual(float(item["backlog_share"]) * 3, 0.006)
+        self.assertEqual(d.share_of("", 3), "")
+
+    def test_dispatch_fails_for_a_town_still_queued(self):
+        self.table.items[MARK] = {"run": "other", "until": 10 ** 10}
+        self.assertEqual(d.dispatch(dispatch_args(), self.sqs, self.table, None, env=ENV, now=1000), 1)
+        self.assertEqual(self.sqs.sent, [])
+
+    def test_each_run_sends_the_next_with_the_mark_handed_over_until_the_runs_are_spent(self):
+        item = self.first_item()
+        dedups = set()
+        for waiting in (50, 20):
+            self.assertEqual(self.again(item, waiting), "going")
+            url, entry = self.sqs.sent.pop()
+            nxt = json.loads(entry["MessageBody"])
+            dedups.add(entry["MessageDeduplicationId"])
+            d.finish(self.sqs, self.table, item, env=ENV, now=2000)  # leaves the handed-over mark alone
+            self.assertEqual(self.table.items[MARK]["run"], nxt["run"])
+            self.assertEqual(nxt["allowance_share"], item["allowance_share"])
+            item = nxt
+        self.assertEqual(len(dedups), 2)
+        self.assertEqual(self.again(item, 5), "stopped")
+        self.assertEqual(self.s3.objects["bangor-me/first-fetches.json"]["state"], "stopped")
+        self.assertEqual(self.sns.told[-1][0], "First fetches of bangor-me: stopped")
+        d.finish(self.sqs, self.table, item, env=ENV, now=2000)
+        self.assertNotIn(MARK, self.table.items)
+
+    def test_first_next_ends_on_done_a_stall_a_failed_source_or_an_unsaved_run(self):
+        self.assertEqual(d.first_next({"run": "R", "first_run": 1, "first_left": 4}, 0, "", True)[1], "done")
+        stalled = {"run": "R", "first_run": 2, "first_left": 4, "first_waiting": 10, "first_stalls": 1}
+        self.assertEqual(d.first_next(stalled, 10, "", True)[1], "stopped")
+        self.assertEqual(d.first_next(stalled, None, "x.gov", True)[1], "stopped")
+        self.assertEqual(d.first_next(stalled, None, "", False)[1], "stopped")
+        going = d.first_next({"run": "R", "first_run": 1, "first_left": 4}, None, "", True)
+        self.assertEqual((going[1], going[0]["run"], going[0]["first_run"]), ("going", "R~2", 2))
+
+    def test_a_second_handover_from_the_same_run_is_refused_and_the_mark_s_time_refreshed(self):
+        current = {"kind": "first", "town": "bangor-me", "run": "R"}
+        d.mark_queued(self.table, current, 1000)
+        self.assertTrue(d.hand_over(self.table, current, {**current, "run": "R~2"}, 5000))
+        self.assertEqual(self.table.items[MARK]["until"], 5000 + d.QUEUED_HOURS * 3600)
+        self.assertFalse(d.hand_over(self.table, current, {**current, "run": "R~2"}, 5100))
+
+    def test_a_retry_after_the_handover_sends_the_next_run_again_and_writes_nothing(self):
+        item = self.first_item()
+        d.mark_queued(self.table, item, 1000)
+        self.again(item, 40)
+        first = self.sqs.sent.pop()[1]
+        self.s3.objects.clear()
+        # Run 1's job tried again: run 2's mark is there. Its send is made again, with the same dedup id.
+        self.assertEqual(self.again(item, 40), "going")
+        self.assertEqual(self.sqs.sent.pop()[1]["MessageDeduplicationId"], first["MessageDeduplicationId"])
+        self.assertEqual(self.s3.objects, {})
+        # A later run's mark (run 3): nothing at all.
+        self.table.items[MARK]["run"] = "R-1~3"
+        self.assertEqual(self.again(item, 40), "going")
+        self.assertEqual(self.sqs.sent, [])
+
+    def test_an_error_ends_them_said_so_by_its_code_alone_and_lets_the_mark_go(self):
+        item = self.first_item()
+        d.mark_queued(self.table, item, 1000)
+
+        def denied(**k):
+            raise Denied("no")
+        self.table.update_item = denied
+        self.assertEqual(self.again(item, 40), "stopped")
+        why = self.s3.objects["bangor-me/first-fetches.json"]["why"]
+        self.assertIn("AccessDeniedException", why)
+        self.assertNotIn("arn:", why)
+        self.assertNotIn("arn:", json.dumps(self.sns.told))
+
+    def test_a_send_that_fails_after_the_handover_takes_the_mark_back(self):
+        item = self.first_item()
+        d.mark_queued(self.table, item, 1000)
+
+        def broken(QueueUrl, Entries):
+            raise Denied("no")
+        self.sqs.send_message_batch = broken
+        self.assertEqual(self.again(item, 40), "stopped")
+        self.assertNotIn(MARK, self.table.items)
+        self.assertNotIn("arn:", self.s3.objects["bangor-me/first-fetches.json"]["why"])
+
+    def test_with_no_queue_set_nothing_is_handed_over(self):
+        item = self.first_item()
+        d.mark_queued(self.table, item, 1000)
+        self.assertEqual(self.again(item, 40, env={k: v for k, v in ENV.items() if k != "FIRST_QUEUE_URL"}), "stopped")
+        self.assertEqual(self.table.items[MARK]["run"], item["run"])
+
+    def test_the_next_run_takes_the_commit_given(self):
+        item = self.first_item()
+        d.mark_queued(self.table, item, 1000)
+        self.again(item, 40, commit="f" * 40)
+        self.assertEqual(json.loads(self.sqs.sent.pop()[1]["MessageBody"])["commit"], "f" * 40)
+
+    def test_a_collect_after_a_first_run_carries_none_of_its_count(self):
+        item = self.first_item()
+        d.follow(self.sqs, item, "batch-1", 0, env=ENV)
+        url, entry = self.sqs.sent.pop()
+        self.assertEqual((url, entry["MessageGroupId"]), ("daily", "bangor-me:daily"))
+        self.assertFalse([k for k in json.loads(entry["MessageBody"]) if k.startswith("first_")])
+
+
+if __name__ == "__main__":
+    unittest.main()

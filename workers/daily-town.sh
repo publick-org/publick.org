@@ -133,10 +133,16 @@ set -e
 [ -n "$PREFIX" ] || PREFIX=$(python -c 'from pipeline import town_data; from pipeline.config import DEFAULT_TOWN, load_config
 print(town_data.prefix(load_config(DEFAULT_TOWN)))') || PREFIX=""
 # The engine says why a pull may not start from empty (why_not_empty) from the release that lets --first start only a
-# store with none of the town's daily data. An older engine's --first would start over a town that lost its manifest.
+# store with none of the town's daily data: an older engine's --first would start over a town that lost its manifest.
+# A first item also needs the engine's launch gate (network.launch_held), since it runs with --deploy: an engine
+# without it would publish the town before its data passes the launch check.
 safe_first=""
 python -c 'from pipeline import town_data; town_data.why_not_empty' 2>/dev/null && safe_first=1
-[ -n "$FIRST" ] && [ -z "$safe_first" ] && give_up "The image's engine ($PUBLICK_ENGINE_VERSION) has no safe --first (town_data.why_not_empty): a town's first fetches wait for one that does. Not run."
+if [ -n "$FIRST" ]; then
+  [ -n "$safe_first" ] || give_up "The image's engine ($PUBLICK_ENGINE_VERSION) has no safe --first (town_data.why_not_empty): a town's first fetches wait for one that does. Not run."
+  python -c 'from pipeline.network import launch_held' 2>/dev/null ||
+    give_up "The image's engine ($PUBLICK_ENGINE_VERSION) has no launch gate (network.launch_held): a town's first fetches wait for one that does. Not run."
+fi
 
 # The item stays hidden while the run goes on.
 python3 "$root/workers/daily_aws.py" keep &
@@ -215,10 +221,14 @@ stopped() {
   exit 143
 }
 out_of_time() {
+  # Cut off: not a run that ended well, so it counts nothing waiting (first_again).
+  status=124
   echo "Out of time: saving what the run finished."
   stop_run
   if town_data push; then first_again; fi
-  give_up "$TOWN's run took longer than $HOURS hours; ${FIRST:+its first fetches' next run}${FIRST:-the next day's run} goes on from what it saved." 124
+  local next="the next day's run"
+  if [ -n "$FIRST" ]; then next="its first fetches' next run"; fi
+  give_up "$TOWN's run took longer than $HOURS hours; $next goes on from what it saved." 124
 }
 # After a first item's run and push: whether the town's first fetches go on (daily_aws.py again), from what its
 # readers left waiting (the engine's pipeline.waiting), unknown unless the minutes reader's status is this run's and
@@ -246,7 +256,10 @@ PY
   if [ -n "${followed:-}" ]; then
     after=$(python3 -c "import sys, time; sys.path.insert(0, '$root/workers'); import daily_aws; print(int(time.time() + 2 * daily_aws.BATCH_WAIT))")
   fi
-  if git -C "$root" fetch -q --filter=tree:0 --depth=1 origin main 2>/dev/null; then
+  # main's latest, if it pins this image's engine (one that moved since may not have its image yet): else this
+  # item's own commit.
+  if git -C "$root" fetch -q --filter=tree:0 --depth=1 origin main 2>/dev/null &&
+    [ "$(git -C "$root" show FETCH_HEAD:engine-version 2>/dev/null | tr -d '[:space:]')" = "${PUBLICK_ENGINE_VERSION:-}" ]; then
     head=$(git -C "$root" rev-parse FETCH_HEAD)
   fi
   if ! aws_py again --waiting "$waiting" --failed "$failed" --after "$after" --prefix "$PREFIX" ${head:+--commit "$head"}; then

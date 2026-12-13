@@ -99,6 +99,7 @@ on:
       - .github/workflows/recordings.yml
       - .github/workflows/remove-site.yml
       - .github/workflows/worker.yml
+      - .github/workflows/workers-tests.yml
       - scripts/expire_previews.py
       - scripts/held_back.py
   pull_request:
@@ -116,6 +117,7 @@ on:
       - .github/workflows/recordings.yml
       - .github/workflows/remove-site.yml
       - .github/workflows/worker.yml
+      - .github/workflows/workers-tests.yml
       - scripts/expire_previews.py
       - scripts/held_back.py
   workflow_dispatch:
@@ -392,7 +394,7 @@ jobs:
               # The files the triggers above ignore build no town, so they're left out here too: a push of
               # only them starts no run, and stays in the next run's changes, where the plan would count a
               # file under .github/ as every town's. The same files as both paths-ignore lists.
-              no_town='^(\.github/(dependabot\.yml|scripts/archive-report\.py|workflows/(add-town|archive|digest-test|engine|evaluate|preview|public-check|recordings|remove-site|worker)\.yml)|scripts/(expire_previews|held_back)\.py)$'
+              no_town='^(\.github/(dependabot\.yml|scripts/archive-report\.py|workflows/(add-town|archive|digest-test|engine|evaluate|preview|public-check|recordings|remove-site|worker|workers-tests)\.yml)|scripts/(expire_previews|held_back)\.py)$'
               grep -vE "$no_town" changed.txt > changed.kept || true
               mv changed.kept changed.txt
               args+=(--changed changed.txt)

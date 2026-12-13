@@ -184,14 +184,25 @@ def prefix_of(root: Path, town: str) -> str:
     return ""
 
 
+def share_of(share: str, runs: int) -> str:
+    """A share of the month's summary budget (the budget job's), spread over a town's first fetches' runs, so that
+    all of them together never spend more than the dispatch's one run was given: "" stays "" (no share)."""
+    if not share or runs <= 1:
+        return share
+    return f"{float(share) / runs:.10f}".rstrip("0").rstrip(".")
+
+
 def item_for(town: str, args, kind: str, memory: int | None = None) -> dict:
     full = set((args.full_towns or "").split())
     first = {"first_run": 1, "first_left": args.first, "prefix": prefix_of(args.root, town)} if kind == "first" else {}
+    runs = args.first if kind == "first" else 1
     return ({"memory": memory} if memory else {}) | first | {
         "kind": kind, "town": town, "commit": args.commit, "run": args.run,
         "fetch": args.fetch, "deploy": args.deploy, "sources": args.sources or "",
         "sample": args.sample or bool(full and town not in full), "force": args.force, "batch": args.batch,
-        "allowance_share": args.allowance_share or "", "backlog_share": args.backlog_share or "",
+        # A first item's shares, each run's: the dispatch's spread over the runs it asks for (first_next keeps them).
+        "allowance_share": share_of(args.allowance_share or "", runs),
+        "backlog_share": share_of(args.backlog_share or "", runs),
     }
 
 
@@ -508,14 +519,34 @@ def again(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, 
     the state. after: the earliest the next item may run (a collect queued behind this one: the next waits for it);
     commit: the network's commit the next runs at (main's latest), if given. Any error ends them, said so."""
     now = now or time.time()
+    handed: dict = {}
     try:
+        queue = env["FIRST_QUEUE_URL"]  # read before the mark is handed over, so a missing one hands nothing over
+        n = int(current.get("first_run", 1))
         if (later := handed_on(table, current)) is not None:
+            if later == n + 1:
+                # The mark is the next run's but its send may not have happened (the job stopped between the two):
+                # sent again, with the same dedup id, so a copy already on the queue is dropped or found done.
+                nxt, _, _ = first_next(current, waiting, failed, ok)
+                if nxt is not None and nxt["run"].endswith(f"~{later}"):
+                    if commit:
+                        nxt["commit"] = commit
+                    send(sqs, queue, [nxt])
             print(f"First fetches of {current['town']}: run {later} was sent already (this job is a retry); nothing more.")
             return "going"
-        return first_after(sqs, table, s3, sns, current, waiting, failed, ok, prefix, after, commit, env, now)
+        return first_after(sqs, table, s3, sns, current, waiting, failed, ok, prefix, after, commit, env, now,
+                           queue, handed)
     except Exception as e:  # botocore's errors: the first fetches end, written and told, rather than stop unsaid
+        if handed.get("nxt") is not None and not handed.get("sent"):
+            try:
+                unmark(table, handed["nxt"])  # handed over to a run never sent: let the town be sent again
+            except Exception:  # the mark runs out by itself
+                pass
+        # The error's own text (which can name accounts and roles) goes to the job's log alone; what's written and
+        # told, which public logs and issues show, has only its code.
+        print(f"First fetches of {current['town']}: {type(e).__name__}: {e}", file=sys.stderr)
         status = {"town": current["town"], "state": "stopped", "runs": int(current.get("first_run", 1)),
-                  "why": f"run {current.get('first_run', 1)} ended, but the next couldn't be sent: {type(e).__name__}: {e}",
+                  "why": f"run {current.get('first_run', 1)} ended, but the next couldn't be sent ({error_code(e)})",
                   "waiting": waiting, "run": str(current["run"]).split("~")[0],
                   "at": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds")}
         if prefix:
@@ -525,8 +556,13 @@ def again(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, 
         return "stopped"
 
 
+def error_code(e: Exception) -> str:
+    """An AWS error's code (AccessDeniedException, ThrottlingException), or its class's name: never its message."""
+    return str((getattr(e, "response", None) or {}).get("Error", {}).get("Code") or type(e).__name__)
+
+
 def first_after(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, ok: bool, prefix: str,
-                after: float, commit: str, env, now: float) -> str:
+                after: float, commit: str, env, now: float, queue: str, handed: dict) -> str:
     nxt, state, why = first_next(current, waiting, failed, ok)
     if nxt is not None:
         if commit:
@@ -535,12 +571,18 @@ def first_after(sqs, table, s3, sns, current: dict, waiting: int | None, failed:
             nxt["not_before"] = int(after)
         if not hand_over(table, current, nxt, now):
             nxt, state, why = None, "stopped", "another run of the town was queued: run the first fetches again after it"
-        elif (not_sent := send(sqs, env["FIRST_QUEUE_URL"], [nxt]).get(current["town"])):
-            try:
-                unmark(table, nxt)
-            except Exception:  # the mark runs out by itself
-                pass
-            nxt, state, why = None, "stopped", f"run {current.get('first_run', 1) + 1} {not_sent}"
+        else:
+            handed["nxt"] = nxt
+            if (not_sent := send(sqs, queue, [nxt]).get(current["town"])):
+                try:
+                    unmark(table, nxt)
+                except Exception:  # the mark runs out by itself
+                    pass
+                # Its text to the job's log alone (it can name accounts); written and told: that it wasn't.
+                print(f"First fetches of {current['town']}: run {nxt['first_run']} {not_sent}", file=sys.stderr)
+                nxt, state, why = None, "stopped", f"run {current.get('first_run', 1) + 1} couldn't be sent"
+            else:
+                handed["sent"] = True
     status = {"town": current["town"], "state": state, "why": why, "runs": int(current.get("first_run", 1)),
               "waiting": waiting, "run": str(current["run"]).split("~")[0],
               "at": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds")}
