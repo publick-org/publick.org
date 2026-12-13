@@ -47,7 +47,8 @@ force, batch (summaries sent as a batch), allowance_share and backlog_share (the
 batch_id (a collect's); moved, set by a worker that runs it at a later commit than it was sent at; memory, the
 MiB its town's config asks its jobs to have ([runs] memory), which a collect or a moved item keeps. A first item (a
 town's first fetches, add-town.yml) is a daily run whose pull may start from an empty store (the engine's town_data
-pull --first), on its own queue, which the feeder takes from only while the daily queue has no town waiting, and
+pull --first), on its own queue, whose jobs take a share of the daily runs' slots (the feeder's), with the job
+definition's memory, and
 carries first_run (1 for the first), first_left (the runs left, this one counted) and first_waiting (what the run
 before left waiting); it shares the town's daily group and queued mark.
 

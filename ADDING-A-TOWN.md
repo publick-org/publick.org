@@ -303,7 +303,7 @@ shows no ward map; a town with neither (Bangor) has no 311 section yet.
       Run workflow** for the town, fetching, does one such run by hand.
       For a town on AWS (step 5, "Where it runs"), the step starts the first
       fetches and ends: they run on AWS Batch, one run after another, up to
-      `runs`, never while the daily runs have towns waiting, and their end
+      `runs`, a few towns at a time in a share of the daily runs' slots, and their end
       (done, or stopped and why) goes to the alerts topic. **Add a town →
       Run workflow**, step `check`, says where they stand and checks the
       agendas, from the town data bucket. Run the first fetches soon after

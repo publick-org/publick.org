@@ -19,9 +19,8 @@
 #                   A town set to `[runs] daily = "aws"` with its data in the town data bucket alone (`[town_data]
 #                   mode = "store"`) has its first fetches on AWS Batch: this step starts one Network run, which puts
 #                   the town on the first fetches' queue, and ends. Each run's worker sends the next, up to `runs`,
-#                   until nothing is left waiting (workers/daily_aws.py again); the queue starts none while the daily
-#                   runs have towns waiting. Where they stand is in the town data bucket, and their end goes to the
-#                   alerts topic.
+#                   until nothing is left waiting (workers/daily_aws.py again), in a share of the daily runs' slots.
+#                   Where they stand is in the town data bucket, and their end goes to the alerts topic.
 #   check           A town on AWS: where its first fetches stand (done, still going, or stopped and why) and its
 #                   agendas, from the town data bucket; fails when they stopped, or are done and its agendas don't
 #                   pass (still going, or not started, is a notice). Run on main: the bucket's role trusts it alone.
