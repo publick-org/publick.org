@@ -326,6 +326,9 @@ class AlertsSend(unittest.TestCase):
             record = self.send(answering(body=body), "2026-12-15T10:05:00+00:00")
             self.assertEqual(record["alerts_send"]["result"], "nothing")
         self.assertNotIn("::warning::", self.log)
+        record = self.send(answering(body=b'{"ok": true, "sent": 0, "held": 2}'), "2026-12-15T10:06:00+00:00")
+        self.assertEqual((record["alerts_send"]["result"], record["alerts_send"]["why"]),
+                         ("nothing", "none emailed, 2 held for the next day's send"))
         self.assertEqual(sorted(p.name for p in Path(self.dir.name).iterdir()), ["run.json"])
 
     def test_a_failed_send_is_written_with_why_and_since_when(self):
@@ -352,7 +355,9 @@ class AlertsSend(unittest.TestCase):
         # A 200 that isn't the forms' answer (a page, a route that changed) isn't a send.
         record = self.send(answering(body=b"<html>not found</html>"), "2026-12-14T10:06:00+00:00")
         self.assertEqual((record["alerts_send"]["result"], record["alerts_send"]["why"]),
-                         ("failed", "HTTP 200: <html>not found</html>"))
+                         ("failed", "HTTP 200, not the forms' answer"))
+        record = self.send(answering(504, b"<html>\n<body>Gateway Timeout | x</body>\n</html>"), "2026-12-14T10:06:30+00:00")
+        self.assertEqual(record["alerts_send"]["why"], "HTTP 504, not the forms' answer")
 
         # Anything else that stops it is recorded too, rather than lost in the log.
         def broken(request, timeout=None):

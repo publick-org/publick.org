@@ -643,12 +643,16 @@ def send_alerts(host: str, secret: str, opener=None) -> dict:
         answer = json.loads(said)
     except ValueError:
         answer = None
-    if code != 200 or not isinstance(answer, dict) or answer.get("ok") is not True:
-        return {"result": "failed", "why": f"HTTP {code}: {said[:ALERTS_WHY]}"}
-    sent = answer.get("sent")
-    if isinstance(sent, int) and sent > 0:
-        return {"result": "sent", "why": f"{sent} emailed"}
-    return {"result": "nothing", "why": str(answer.get("skipped") or "nothing new to send")}
+    if not isinstance(answer, dict):
+        # A page in its place (a gateway's error, a route that changed): its status alone, not its markup.
+        return {"result": "failed", "why": f"HTTP {code}, not the forms' answer"}
+    if code != 200 or answer.get("ok") is not True:
+        return {"result": "failed", "why": f"HTTP {code}: {' '.join(json.dumps(answer).split())[:ALERTS_WHY]}"}
+    sent, held = answer.get("sent"), answer.get("held")
+    why = f"{sent} emailed" if isinstance(sent, int) and sent > 0 else str(answer.get("skipped") or "none emailed")
+    if isinstance(held, int) and held > 0:
+        why += f", {held} held for the next day's send"
+    return {"result": "sent" if isinstance(sent, int) and sent > 0 else "nothing", "why": why}
 
 
 def record_send(path: Path, outcome: dict, at: str) -> dict:
