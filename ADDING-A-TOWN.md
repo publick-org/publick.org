@@ -294,7 +294,12 @@ shows no ward map; a town with neither (Bangor) has no 311 section yet.
       `data/meetings/status.json`) stops it with an error naming them; run
       it again once the town's site answers. **Actions → Network →
       Run workflow** for the town, fetching, does one such run by hand.
-      No DNS change; the homepage lists the town under its state by itself.
+      No DNS change. The town's site is published by the first run whose
+      data passes the launch check (meetings, with their agendas: the
+      engine's launch gate); until then its address answers "No site here."
+      and the network's lists leave it out. From then on the homepage lists
+      it under its state by itself, and the daily alert says why a town
+      isn't launched yet.
       Its older documents get a small share of the summary budget each run;
       to summarize its first months in a day, set **catch_up** (a percent of
       the month's budget, e.g. 3) on the first fetches or a manual run. Only meetings from `[summaries] since` on are
@@ -310,12 +315,12 @@ shows no ward map; a town with neither (Bangor) has no 311 section yet.
       among them.
 - [ ] Add the town's municipal election dates to the schedule of
       officials checks if they differ.
-- [ ] **Search Console**, the morning after the town's first build: check
+- [ ] **Search Console**, the morning after the town is launched: check
       `https://<town>-<state>.publick.org/sitemap.xml` is listed under
       **Sitemaps** on the `publick.org` domain property. The scheduler
-      submits it by itself at the first daily run after the build (the
+      submits it by itself at the first daily run after its launch (the
       engine's `worker/search.js`), as the town is in the network's
-      `sitemap.xml` from its first build. If it isn't listed, add it there
+      `sitemap.xml` from its launch. If it isn't listed, add it there
       by hand, then read the scheduler's logs from that morning's first run
       (Cloudflare, **Workers & Pages → publick-scheduler → Logs**) for why.
 - [ ] **Weekly digest by email**, from launch: the town's config has an
