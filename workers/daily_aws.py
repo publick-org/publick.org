@@ -54,19 +54,25 @@ MiB its town's config asks its jobs to have ([runs] memory), which a collect or 
 town's first fetches, add-town.yml) is a daily run whose pull may start from an empty store (the engine's town_data
 pull --first), on its own queue, whose jobs take a share of the daily runs' slots (the feeder's), with the job
 definition's memory, and
-carries first_run (1 for the first), first_left (the runs left, this one counted) and first_waiting (what the run
-before left waiting); it shares the town's daily group and queued mark.
+carries first_run (1 for the first), first_left (the runs left, this one counted), first_waiting (what the run
+before left waiting), first_by (runs: a number given at dispatch; backlog: sized from the town's own backlog) and
+first_sized (whether that number is known yet), and first_allowance_share_left and first_backlog_share_left (the
+dispatch's shares not yet given to a run); it shares the town's daily group and queued mark.
 
 Run dispatch with AWS credentials that may send to the queue, read its attributes, write the daily table, and
 describe the images:
 
     python workers/daily_aws.py dispatch --towns lowell-ma,salem-ma --commit SHA --run RUN [--fetch] [--deploy]
         [--sources meetings] [--sample] [--full-towns "a b"] [--force] [--batch] [--allowance-share N]
-        [--backlog-share N] [--first RUNS]
+        [--backlog-share N] [--first RUNS | --first backlog]
 
 --first RUNS (network.yml's first_fetches, for one town): the town's first fetches, at most RUNS runs: one first item
 on FIRST_QUEUE_URL, whose worker sends the next. A town still queued or running isn't sent, and that fails the
-dispatch.
+dispatch. --first backlog: as many runs as the town's own backlog needs. A run reads about as much as the one before
+it, so once two runs in a row have counted what they left waiting, the drop between them is what a run reads, and
+the runs left are what's waiting divided by it, rounded up, within FIRST_MOST_RUNS in all (first_next()). The first
+run can't be measured so (nothing was counted before it), so the number is set after the second at the soonest; runs
+still unsized after FIRST_UNSIZED_RUNS stop.
 """
 
 from __future__ import annotations
@@ -74,6 +80,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import random
 import sys
@@ -113,6 +120,13 @@ LIMITS = Path(__file__).with_name("vendor-limits.json")
 # the run before before they stop (a reader that isn't reading what it counts).
 FIRST_MOST_RUNS = 99
 FIRST_STALLS = 2
+# --first's value for runs sized from the town's backlog, and, until they're sized, the share of what's left of the
+# dispatch's summary shares each run is given (a half: together never more than the dispatch's).
+FIRST_BACKLOG = "backlog"
+FIRST_UNSIZED_SPLIT = 2
+# Runs from the backlog still unsized after this many (no two counts in a row that went down: cut off, a source that
+# didn't answer, a count that rose) stop, rather than run on unmeasured.
+FIRST_UNSIZED_RUNS = 4
 # Where a town's first fetches stand, under its prefix in the town data bucket.
 FIRST_STATUS = "first-fetches.json"
 # The least memory a town's config may ask its jobs to have, in MiB.
@@ -199,21 +213,46 @@ def share_of(share: str, runs: int) -> str:
     all of them together never spend more than the dispatch's one run was given: "" stays "" (no share)."""
     if not share or runs <= 1:
         return share
-    return f"{float(share) / runs:.10f}".rstrip("0").rstrip(".")
+    # Rounded down, so the parts never add up to more than the share.
+    return f"{math.floor(float(share) / runs * 1e10) / 1e10:.10f}".rstrip("0").rstrip(".") or "0"
+
+
+def share_less(share: str, given: str) -> str:
+    """What's left of a share once a run is given its part: "" stays "" (no share)."""
+    if not share:
+        return share
+    return f"{max(0.0, float(share) - float(given or 0)):.10f}".rstrip("0").rstrip(".") or "0"
+
+
+def first_most(value) -> tuple[int, bool] | None:
+    """--first's value: (the most runs, whether that number is known now). A number from 1 to FIRST_MOST_RUNS is
+    known; FIRST_BACKLOG is sized from the town's backlog later, within FIRST_MOST_RUNS. None for anything else."""
+    value = str(value or "")
+    if value == FIRST_BACKLOG:
+        return FIRST_MOST_RUNS, False
+    if value.isdigit() and 1 <= int(value) <= FIRST_MOST_RUNS:
+        return int(value), True
+    return None
 
 
 def item_for(town: str, args, kind: str, memory: int | None = None) -> dict:
     full = set((args.full_towns or "").split())
-    first = {"first_run": 1, "first_left": args.first, "prefix": prefix_of(args.root, town)} if kind == "first" else {}
-    runs = args.first if kind == "first" else 1
+    first, runs = {}, 1
+    if kind == "first":
+        most, sized = first_most(args.first)
+        # A first item's shares, each run's: what's left of the dispatch's spread over the runs left, or, until
+        # their number is known, half of it (first_next gives each later run its part the same way).
+        runs = most if sized else FIRST_UNSIZED_SPLIT
+        first = {"first_run": 1, "first_left": most, "first_by": "runs" if sized else FIRST_BACKLOG,
+                 "first_sized": sized, "prefix": prefix_of(args.root, town)}
+    shares = {k: share_of(getattr(args, k) or "", runs) for k in ("allowance_share", "backlog_share")}
+    if first:
+        first |= {f"first_{k}_left": share_less(getattr(args, k) or "", v) for k, v in shares.items()}
     return ({"memory": memory} if memory else {}) | first | {
         "kind": kind, "town": town, "commit": args.commit, "run": args.run,
         "fetch": args.fetch, "deploy": args.deploy, "sources": args.sources or "",
         "sample": args.sample or bool(full and town not in full), "force": args.force, "batch": args.batch,
-        # A first item's shares, each run's: the dispatch's spread over the runs it asks for (first_next keeps them).
-        "allowance_share": share_of(args.allowance_share or "", runs),
-        "backlog_share": share_of(args.backlog_share or "", runs),
-    }
+    } | shares
 
 
 def dedup(item: dict) -> str:
@@ -329,10 +368,10 @@ def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
         print(f"::error::Not run on AWS: {why}. The Engine image workflow builds it when engine-version moves; "
               f"these towns wait for the next run: {', '.join(towns)}")
         return 1
-    first = bool(getattr(args, "first", 0))
-    if first and not (args.fetch and 1 <= args.first <= FIRST_MOST_RUNS and env.get("FIRST_QUEUE_URL")):
-        print(f"::error::A town's first fetches fetch, in 1 to {FIRST_MOST_RUNS} runs, on the first fetches' queue "
-              f"(FIRST_QUEUE_URL): not sent: {', '.join(towns)}")
+    first = bool(getattr(args, "first", ""))
+    if first and not (args.fetch and first_most(args.first) and env.get("FIRST_QUEUE_URL")):
+        print(f"::error::A town's first fetches fetch, in 1 to {FIRST_MOST_RUNS} runs or as many as its backlog "
+              f"needs ({FIRST_BACKLOG}), on the first fetches' queue (FIRST_QUEUE_URL): not sent: {', '.join(towns)}")
         return 1
     kind = "first" if first else "daily" if args.fetch or not args.deploy else "publish"
     now = now or time.time()
@@ -452,6 +491,7 @@ def first_next(current: dict, waiting: int | None, failed: str, ok: bool) -> tup
     a source didn't answer); failed: the meeting sources the run couldn't fetch; ok: whether the run's data was
     saved."""
     n, left = int(current.get("first_run", 1)), int(current.get("first_left", 1)) - 1
+    by, sized = current.get("first_by", "runs"), bool(current.get("first_sized", True))
     if not ok:
         return None, "stopped", f"run {n} didn't save the town's data"
     if failed:
@@ -464,13 +504,36 @@ def first_next(current: dict, waiting: int | None, failed: str, ok: bool) -> tup
     if stalls >= FIRST_STALLS:
         return None, "stopped", (f"{FIRST_STALLS} runs in a row, the last run {n}, each left as much waiting as the run "
                                  f"before ({waiting}): a reader isn't reading what it counts")
+    sized_now = ""
+    # What a run reads: the drop since the run before, both counted (not a count carried over an unknown one). The
+    # runs left: what's waiting, at that pace.
+    if not sized and waiting is not None and current.get("first_counted") and before is not None and before > waiting:
+        read = before - waiting
+        left, sized = min(math.ceil(waiting / read), FIRST_MOST_RUNS - n), True
+        sized_now = f" ({read} read a run: at most {n + left} runs)"
+    if not sized and n >= FIRST_UNSIZED_RUNS:
+        return None, "stopped", (f"after {n} runs, no two counts in a row went down, so how many more runs the backlog "
+                                 f"needs couldn't be told; {'an unknown number' if waiting is None else waiting} "
+                                 f"still waiting")
     if left < 1:
-        return None, "stopped", (f"after {n} runs, the most asked for, "
+        most = "the most asked for" if by != FIRST_BACKLOG else \
+            f"the most there may be ({FIRST_MOST_RUNS})" if n >= FIRST_MOST_RUNS else "as many as the backlog asked for"
+        return None, "stopped", (f"after {n} runs, {most}, "
                                  f"{'an unknown number' if waiting is None else waiting} still waiting")
     keep = {k: v for k, v in current.items() if k not in ("moved", "attempt", "batch_id", "not_before")}
-    return keep | {"run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1, "first_left": left,
-                   "first_waiting": waiting if waiting is not None else before, "first_stalls": stalls}, "going", \
-        f"run {n} done, {'an unknown number' if waiting is None else waiting} waiting: run {n + 1} sent"
+    # The next run's shares: what's left of the dispatch's spread over the runs left, or half of it while their
+    # number isn't known. An item sent before this was kept (no first_..._left) keeps its own.
+    runs = left if sized else FIRST_UNSIZED_SPLIT
+    shares = {}
+    for k in ("allowance_share", "backlog_share"):
+        if f"first_{k}_left" in current:
+            rest = str(current[f"first_{k}_left"] or "")
+            shares |= {k: share_of(rest, runs), f"first_{k}_left": share_less(rest, share_of(rest, runs))}
+    return keep | shares | {"run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1,
+                            "first_left": left, "first_sized": sized, "first_counted": waiting is not None,
+                            "first_waiting": waiting if waiting is not None else before, "first_stalls": stalls}, \
+        "going", f"run {n} done, {'an unknown number' if waiting is None else waiting} waiting{sized_now}: " \
+                 f"run {n + 1} sent"
 
 
 def next_item(current: dict, waiting: int | None, failed: str, ok: bool, commit: str, after: float,
@@ -773,8 +836,9 @@ def main() -> int:
     d.add_argument("--allowance-share", default="")
     d.add_argument("--backlog-share", default="")
     d.add_argument("--root", type=Path, default=Path.cwd(), help="the network repository, for the towns' configs")
-    d.add_argument("--first", type=int, default=0, metavar="RUNS",
-                   help="the towns' first fetches, at most RUNS runs (one town: add-town.yml's)")
+    d.add_argument("--first", default="", metavar="RUNS",
+                   help=f"the towns' first fetches, at most RUNS runs, or {FIRST_BACKLOG}: as many as the town's "
+                        f"backlog needs, at most {FIRST_MOST_RUNS} (one town: add-town.yml's)")
     for name in ("keep", "hold", "ran", "finish"):
         sub.add_parser(name)
     m = sub.add_parser("moved")

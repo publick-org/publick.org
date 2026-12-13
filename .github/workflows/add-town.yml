@@ -12,13 +12,15 @@
 #                   one Network run after another, until the town's meetings readers, minutes included, have
 #                   nothing left waiting for a later run (the engine's `python -m pipeline.waiting`, from their
 #                   status files; each reader's own limit a run decides what it leaves), or `runs` runs have
-#                   collected, each with `catch_up` if it's given. A run that couldn't fetch one of the town's
+#                   collected, each with `catch_up` if it's given. With `runs` empty, as many runs as the town's
+#                   backlog needs: once two runs in a row have counted what they left, the drop between them is what
+#                   a run reads, and what's waiting at that pace, rounded up, is the runs left (at most 99 in all). A run that couldn't fetch one of the town's
 #                   meeting sources stops it with an error, naming them. Then it fails if too few of the meetings
 #                   held lately have an agenda (the last run's record; the engine's pipeline/launch_check.py),
 #                   naming the boards with none.
 #                   A town set to `[runs] daily = "aws"` with its data in the town data bucket alone (`[town_data]
 #                   mode = "store"`) has its first fetches on AWS Batch: this step starts one Network run, which puts
-#                   the town on the first fetches' queue, and ends. Each run's worker sends the next, up to `runs`,
+#                   the town on the first fetches' queue, and ends. Each run's worker sends the next, up to `runs` (or the backlog's),
 #                   until nothing is left waiting (workers/daily_aws.py again), in a share of the daily runs' slots.
 #                   Where they stand is in the town data bucket, and their end goes to the alerts topic.
 #   check           A town on AWS: where its first fetches stand (done, still going, or stopped and why) and its
@@ -55,9 +57,9 @@ on:
         type: boolean
         default: false
       runs:
-        description: "first fetches: at most this many runs"
+        description: "first fetches: at most this many runs (empty: as many as the town's backlog needs, at most 99)"
         type: string
-        default: "4"
+        default: ""
       catch_up:
         description: "first fetches: each run's catch_up, as on a Network run by hand (empty for the usual share)"
         type: string
@@ -266,17 +268,18 @@ jobs:
           RUNS: ${{ inputs.runs }}
           CATCH_UP: ${{ inputs.catch_up }}
         run: |
-          if ! [[ "$RUNS" =~ ^[1-9][0-9]?$ ]]; then
-            echo "::error::runs is a number from 1 to 99, not '$RUNS'."
+          if [ -n "$RUNS" ] && ! [[ "$RUNS" =~ ^[1-9][0-9]?$ ]]; then
+            echo "::error::runs is a number from 1 to 99, or empty for as many as the town's backlog needs, not '$RUNS'."
             exit 1
           fi
+          most="at most $RUNS runs"; [ -n "$RUNS" ] || most="as many runs as its backlog needs"
           dispatched=$(gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/network.yml/dispatches" \
             -f ref=main -f "inputs[towns]=$FOLDER" -f "inputs[fetch]=true" -f "inputs[first_fetches]=true" \
             -f "inputs[first_runs]=$RUNS" -f "inputs[catch_up]=$CATCH_UP" \
             -F return_run_details=true) || { echo "::error::The Network run couldn't be started."; exit 1; }
           url=$(jq -r '.html_url // .run_url // empty' <<< "$dispatched" 2>/dev/null) || url=""
           {
-            echo "- First fetches of $FOLDER started on AWS, at most $RUNS runs: ${url:-the Network run started now}."
+            echo "- First fetches of $FOLDER started on AWS, $most: ${url:-the Network run started now}."
             echo "- Its aws job puts the town on the first fetches' queue. Each run sends the next until nothing is left waiting; their end goes to the alerts topic. **Add a town → check** says where they stand."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -292,10 +295,16 @@ jobs:
           FETCH_MINUTES: 330
         run: |
           folder=$(python3 -c 'import re, sys; print(re.sub(r"[^a-z0-9]+", "-", sys.argv[1].lower()).strip("-") + "-" + sys.argv[2].lower())' "$TOWN" "$STATE")
-          if ! [[ "$RUNS" =~ ^[1-9][0-9]?$ ]]; then
-            echo "::error::runs is a number from 1 to 99, not '$RUNS'."
+          if [ -n "$RUNS" ] && ! [[ "$RUNS" =~ ^[1-9][0-9]?$ ]]; then
+            echo "::error::runs is a number from 1 to 99, or empty for as many as the town's backlog needs, not '$RUNS'."
             exit 1
           fi
+          # The most runs: the number given, or, from the backlog, 99 until two runs in a row have counted what
+          # they left (workers/daily_aws.py first_next() sizes them the same way on AWS).
+          most=${RUNS:-99}
+          sized=${RUNS:+given}
+          # The run before's count, if it ended well and counted: a drop is one run's read only from it.
+          counted=""
           # The minutes the town's meetings have on main, as its last run committed them.
           minutes() {
             git fetch -q --filter=blob:none origin main
@@ -354,7 +363,9 @@ jobs:
           longest=0
           last_left=""
           stalled=0
-          for i in $(seq 1 "$RUNS"); do
+          i=0
+          while [ "$i" -lt "$most" ]; do
+            i=$(( i + 1 ))
             # Another run as long as the longest so far must end before the job's timeout, or the job is
             # stopped partway with no word of what's left.
             if [ "$i" -gt 1 ] && [ $(( $(date +%s) + longest )) -gt "$deadline" ]; then
@@ -374,7 +385,7 @@ jobs:
               echo "::error::The Network run was started, but its answer didn't name the run: $dispatched"
               exit 1
             fi
-            echo "Run $i of $RUNS: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+            echo "Run $i of at most $most: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
             # Until it ends, or the job's time is up: the Network run goes on by itself, and commits what it fetched.
             while [ "$(gh run view "$run" --json status --jq .status 2>/dev/null)" != completed ]; do
               if [ "$(date +%s)" -ge "$deadline" ]; then
@@ -422,10 +433,26 @@ jobs:
                 echo "::warning::Two runs in a row, the last run $i, each left as much waiting as the run before ($left), so another run wouldn't read it: the log names each reader's count."
                 exit 0
               fi
+              # From the backlog: what this run read (the drop since the run before) sets the runs left.
+              if [ -z "$sized" ] && [ "$left" != unknown ] && [ -n "$counted" ] && [ "$left" -lt "$counted" ]; then
+                read=$(( counted - left ))
+                most=$(( i + (left + read - 1) / read ))
+                if [ "$most" -gt 99 ]; then most=99; fi
+                sized=backlog
+                echo "Run $i read $read: $left waiting take at most $most runs in all."
+              fi
               last_left=$left
             fi
+            counted=""
+            if [ "$conclusion" = success ] && [ "$left" != unknown ]; then counted=$left; fi
+            # Still unsized after four runs (no two counts in a row went down): how many more the backlog needs
+            # can't be told.
+            if [ -z "$sized" ] && [ "$i" -ge 4 ]; then
+              echo "::warning::After $i runs, no two counts in a row went down, so how many more runs the backlog needs couldn't be told: run the first fetches again with runs set, for the rest."
+              exit 0
+            fi
           done
-          echo "::warning::After $RUNS runs (the last $conclusion, $collected), run the first fetches again for the rest."
+          echo "::warning::After $i runs (the last $conclusion, $collected), run the first fetches again for the rest."
 
       # Whether the town's meetings have their agendas, before it's announced: the last run's record
       # (data/run.json, "agendas"; the engine's pipeline/launch_check.py) of the meetings held in the last 60

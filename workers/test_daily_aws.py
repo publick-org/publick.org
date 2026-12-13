@@ -123,6 +123,68 @@ class FirstFetchesTest(unittest.TestCase):
         self.assertAlmostEqual(float(item["backlog_share"]) * 3, 0.006)
         self.assertEqual(d.share_of("", 3), "")
 
+    def test_dispatch_from_the_backlog_gives_the_first_run_half_the_shares_within_the_most_runs(self):
+        self.assertEqual(d.dispatch(dispatch_args(root=self.root, first="backlog"), self.sqs, self.table, None, env=ENV,
+                                    now=1000), 0)
+        item = json.loads(self.sqs.sent.pop()[1]["MessageBody"])
+        self.assertEqual((item["first_left"], item["first_by"], item["first_sized"]), (d.FIRST_MOST_RUNS, "backlog", False))
+        self.assertAlmostEqual(float(item["allowance_share"]), 0.015)
+        self.assertAlmostEqual(float(item["first_allowance_share_left"]), 0.015)
+        for bad in ("0", "100", "lots", ""):
+            self.assertIsNone(d.first_most(bad))
+
+    def test_runs_from_the_backlog_are_sized_by_what_a_run_read_and_end_when_spent(self):
+        item = d.first_next({"run": "R", "first_run": 1, "first_left": 99, "first_by": "backlog", "first_sized": False,
+                             "first_allowance_share_left": "0.015", "first_backlog_share_left": ""}, 334, "", True)[0]
+        # Run 1 can't be measured: run 2 goes, still unsized, with half of what's left.
+        self.assertEqual((item["first_run"], item["first_left"], item["first_sized"]), (2, 98, False))
+        self.assertAlmostEqual(float(item["allowance_share"]), 0.0075)
+        self.assertEqual(item["backlog_share"], "")
+        # Run 2 read 334 - 274 = 60: 274 waiting take five more runs, and what's left of the shares is spread over them.
+        nxt, state, why = d.first_next(item, 274, "", True)
+        self.assertEqual((state, nxt["first_run"], nxt["first_left"], nxt["first_sized"]), ("going", 3, 5, True))
+        self.assertIn("at most 7 runs", why)
+        self.assertAlmostEqual(float(nxt["allowance_share"]), 0.0075 / 5)
+        given = float(item["allowance_share"]) + float(nxt["allowance_share"])
+        for _ in range(4):
+            nxt = d.first_next(nxt, nxt["first_waiting"] - 60, "", True)[0]
+            given += float(nxt["allowance_share"])
+        self.assertEqual(nxt["first_run"], 7)
+        # Together, never more than the dispatch's share.
+        self.assertAlmostEqual(0.015 + given, 0.03)
+        end = d.first_next(nxt, 20, "", True)
+        self.assertEqual(end[1], "stopped")
+        self.assertIn("as many as the backlog asked for", end[2])
+
+    def test_the_sized_runs_stay_within_the_most_runs(self):
+        item = {"run": "R", "first_run": 2, "first_left": 98, "first_by": "backlog", "first_sized": False,
+                "first_waiting": 10000, "first_counted": True}
+        self.assertEqual(d.first_next(item, 9999, "", True)[0]["first_left"], d.FIRST_MOST_RUNS - 2)
+
+    def test_unsized_runs_go_on_through_unknown_counts_but_stop_unsized_after_four(self):
+        item = {"run": "R", "first_run": 1, "first_left": 99, "first_by": "backlog", "first_sized": False}
+        # Run 1 cut off, run 2 counts 300, run 3 cut off: none of them measured, so none sized.
+        for waiting in (None, 300, None):
+            item, state, _ = d.first_next(item, waiting, "", True)
+            self.assertEqual((state, item["first_sized"]), ("going", False))
+        nxt, state, why = d.first_next(item, 180, "", True)
+        # 300 -> unknown -> 180 is two runs' drop, not one's: not sized from it, and the fourth unsized run stops.
+        self.assertEqual((nxt, state), (None, "stopped"))
+        self.assertIn("couldn't be told", why)
+
+    def test_a_drop_across_an_unknown_count_does_not_size_the_runs(self):
+        item = {"run": "R", "first_run": 2, "first_left": 98, "first_by": "backlog", "first_sized": False,
+                "first_waiting": 300, "first_counted": False}
+        self.assertFalse(d.first_next(item, 180, "", True)[0]["first_sized"])
+        # A typed number of runs goes on through unknown counts, as before.
+        typed = {"run": "R", "first_run": 2, "first_left": 4, "first_by": "runs", "first_sized": True}
+        self.assertEqual(d.first_next(typed, None, "", True)[1], "going")
+
+    def test_an_item_sent_before_the_backlog_runs_keeps_its_shares_and_its_number(self):
+        old = {"run": "R", "first_run": 1, "first_left": 3, "allowance_share": "0.01", "backlog_share": "0.002"}
+        nxt = d.first_next(old, 50, "", True)[0]
+        self.assertEqual((nxt["allowance_share"], nxt["backlog_share"], nxt["first_left"]), ("0.01", "0.002", 2))
+
     def test_dispatch_fails_for_a_town_still_queued(self):
         self.table.items[MARK] = {"run": "other", "until": 10 ** 10}
         self.assertEqual(d.dispatch(dispatch_args(root=self.root), self.sqs, self.table, None, env=ENV, now=1000), 1)
