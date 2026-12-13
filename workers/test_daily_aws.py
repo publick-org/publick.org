@@ -3,13 +3,12 @@
 import argparse
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import daily_aws as d  # noqa: E402
-
-ROOT = Path(__file__).resolve().parent.parent
 
 
 class Conditional(Exception):
@@ -83,7 +82,7 @@ MARK = "queued:bangor-me:daily"
 def dispatch_args(**k):
     return argparse.Namespace(**{"towns": "bangor-me", "commit": "c" * 40, "run": "R-1", "fetch": True, "deploy": True,
                                  "sources": "", "sample": True, "force": False, "batch": True, "allowance_share": "0.03",
-                                 "backlog_share": "0.006", "full_towns": "", "first": 3, "root": ROOT} | k)
+                                 "backlog_share": "0.006", "full_towns": "", "first": 3} | k)
 
 
 class FirstFetchesTest(unittest.TestCase):
@@ -94,13 +93,20 @@ class FirstFetchesTest(unittest.TestCase):
         d.image_waited = lambda *a, **k: None
         d.queue_state = lambda *a: None
         self.table, self.sqs, self.s3, self.sns = Table(), Sqs(), S3(), Sns()
+        # A town of its own, so no town's config in the repository changes what these test.
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name)
+        (self.root / "towns" / "bangor-me" / "config").mkdir(parents=True)
+        (self.root / "towns" / "bangor-me" / "config" / "town.toml").write_text(
+            '[runs]\ndaily = "aws"\n\n[town_data]\nmode = "store"\n\n[storage]\nprefix = "bangor-me"\n')
 
     def tearDown(self):
         for name, value in self.patches.items():
             setattr(d, name, value)
+        self.dir.cleanup()
 
     def first_item(self):
-        self.assertEqual(d.dispatch(dispatch_args(), self.sqs, self.table, None, env=ENV, now=1000), 0)
+        self.assertEqual(d.dispatch(dispatch_args(root=self.root), self.sqs, self.table, None, env=ENV, now=1000), 0)
         url, entry = self.sqs.sent.pop()
         self.assertEqual((url, entry["MessageGroupId"]), ("first", "bangor-me:daily"))
         return json.loads(entry["MessageBody"])
@@ -119,7 +125,7 @@ class FirstFetchesTest(unittest.TestCase):
 
     def test_dispatch_fails_for_a_town_still_queued(self):
         self.table.items[MARK] = {"run": "other", "until": 10 ** 10}
-        self.assertEqual(d.dispatch(dispatch_args(), self.sqs, self.table, None, env=ENV, now=1000), 1)
+        self.assertEqual(d.dispatch(dispatch_args(root=self.root), self.sqs, self.table, None, env=ENV, now=1000), 1)
         self.assertEqual(self.sqs.sent, [])
 
     def test_each_run_sends_the_next_with_the_mark_handed_over_until_the_runs_are_spent(self):
@@ -172,7 +178,29 @@ class FirstFetchesTest(unittest.TestCase):
         self.assertEqual(self.again(item, 40), "going")
         self.assertEqual(self.sqs.sent, [])
 
-    def test_an_error_ends_them_said_so_by_its_code_alone_and_lets_the_mark_go(self):
+    def test_a_retry_s_resend_keeps_the_commit_and_the_wait_for_the_collect(self):
+        item = self.first_item()
+        d.mark_queued(self.table, item, 1000)
+        self.again(item, 40, commit="f" * 40, after=2600)
+        first = json.loads(self.sqs.sent.pop()[1]["MessageBody"])
+        self.assertEqual((first["commit"], first["not_before"]), ("f" * 40, 2600))
+        self.assertEqual(self.again(item, 40, commit="f" * 40, after=2600), "going")
+        self.assertEqual(json.loads(self.sqs.sent.pop()[1]["MessageBody"]), first)
+
+    def test_a_retry_whose_run_ends_them_lets_the_handed_mark_go_and_writes_the_end(self):
+        item = self.first_item()
+        d.mark_queued(self.table, item, 1000)
+        self.again(item, 40)
+        self.sqs.sent.pop()
+        self.s3.objects.clear()
+        # Run 1's job tried again, and this time its run says done (nothing waiting): run 2 won't come.
+        self.assertEqual(self.again(item, 0), "done")
+        self.assertEqual(self.sqs.sent, [])
+        self.assertNotIn(MARK, self.table.items)
+        self.assertEqual(self.s3.objects["bangor-me/first-fetches.json"]["state"], "done")
+        self.assertEqual(self.sns.told[-1][1]["state"], "done")
+
+    def test_an_error_before_the_handover_ends_them_by_its_code_alone_and_leaves_the_mark_to_finish(self):
         item = self.first_item()
         d.mark_queued(self.table, item, 1000)
 
@@ -184,6 +212,25 @@ class FirstFetchesTest(unittest.TestCase):
         self.assertIn("AccessDeniedException", why)
         self.assertNotIn("arn:", why)
         self.assertNotIn("arn:", json.dumps(self.sns.told))
+        # The mark is still this run's: finish() lets it go.
+        self.assertEqual(self.table.items[MARK]["run"], item["run"])
+        d.finish(self.sqs, self.table, item, env=ENV, now=2000)
+        self.assertNotIn(MARK, self.table.items)
+
+    def test_an_error_after_the_handover_takes_the_mark_back(self):
+        item = self.first_item()
+        d.mark_queued(self.table, item, 1000)
+        send = d.send
+
+        def broken(*a):
+            raise Denied("no")
+        d.send = broken
+        try:
+            self.assertEqual(self.again(item, 40), "stopped")
+        finally:
+            d.send = send
+        self.assertNotIn(MARK, self.table.items)
+        self.assertNotIn("arn:", json.dumps(self.s3.objects))
 
     def test_a_send_that_fails_after_the_handover_takes_the_mark_back(self):
         item = self.first_item()
@@ -195,6 +242,7 @@ class FirstFetchesTest(unittest.TestCase):
         self.assertEqual(self.again(item, 40), "stopped")
         self.assertNotIn(MARK, self.table.items)
         self.assertNotIn("arn:", self.s3.objects["bangor-me/first-fetches.json"]["why"])
+        self.assertEqual(d.send(self.sqs, "first", [item]), {"bangor-me": "not sent: AccessDeniedException"})
 
     def test_with_no_queue_set_nothing_is_handed_over(self):
         item = self.first_item()

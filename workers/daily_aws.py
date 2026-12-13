@@ -227,10 +227,12 @@ def send(sqs, queue: str, items: list[dict]) -> dict[str, str]:
         try:
             answer = sqs.send_message_batch(QueueUrl=queue, Entries=entries)
         except Exception as e:  # botocore's errors: throttled, or the network
-            failed.update({item["town"]: f"not sent: {type(e).__name__}: {e}" for item in chunk})
+            # Its code alone: these lines are in the network workflow's public log, and an AWS error's text can name
+            # the account and its roles.
+            failed.update({item["town"]: f"not sent: {error_code(e)}" for item in chunk})
             continue
         for f in answer.get("Failed", []):
-            failed[chunk[int(f["Id"])]["town"]] = f"not sent: {f.get('Code')}: {f.get('Message')}"
+            failed[chunk[int(f["Id"])]["town"]] = f"not sent: {f.get('Code') or 'unknown'}"
     return failed
 
 
@@ -334,7 +336,7 @@ def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
             try:
                 (marked if mark_queued(table, new, now) else still).append(new)
             except Exception as e:  # botocore's errors: this town waits for the next run
-                failed[town] = f"not marked queued: {type(e).__name__}: {e}"
+                failed[town] = f"not marked queued: {error_code(e)}"
         not_sent = send(sqs, queue, marked)
         for new in marked:
             if new["town"] in not_sent:
@@ -461,6 +463,19 @@ def first_next(current: dict, waiting: int | None, failed: str, ok: bool) -> tup
         f"run {n} done, {'an unknown number' if waiting is None else waiting} waiting: run {n + 1} sent"
 
 
+def next_item(current: dict, waiting: int | None, failed: str, ok: bool, commit: str, after: float,
+              now: float) -> tuple[dict | None, str, str]:
+    """first_next()'s next item, at the commit given (if any), and not before `after` (a collect queued behind this
+    one: the next waits for it): the same for its first send and a retry's."""
+    nxt, state, why = first_next(current, waiting, failed, ok)
+    if nxt is not None:
+        if commit:
+            nxt["commit"] = commit
+        if after > now:
+            nxt["not_before"] = int(after)
+    return nxt, state, why
+
+
 def hand_over(table, current: dict, nxt: dict, now: float) -> bool:
     """The town's queued mark given to the next first item in one write: only while it's still the current item's
     (or, gone or run out, taken afresh as dispatch takes it). False if another send holds it."""
@@ -527,11 +542,16 @@ def again(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, 
             if later == n + 1:
                 # The mark is the next run's but its send may not have happened (the job stopped between the two):
                 # sent again, with the same dedup id, so a copy already on the queue is dropped or found done.
-                nxt, _, _ = first_next(current, waiting, failed, ok)
-                if nxt is not None and nxt["run"].endswith(f"~{later}"):
-                    if commit:
-                        nxt["commit"] = commit
-                    send(sqs, queue, [nxt])
+                nxt, _, _ = next_item(current, waiting, failed, ok, commit, after, now)
+                if nxt is None:
+                    # This retry ends them (its run decided otherwise): the mark handed to a run that won't come is
+                    # let go, and the end written and told as any.
+                    unmark(table, {"kind": current["kind"], "town": current["town"],
+                                   "run": f"{str(current['run']).split('~')[0]}~{later}"})
+                    return first_after(sqs, table, s3, sns, current, waiting, failed, ok, prefix, after, commit, env,
+                                       now, queue, handed)
+                if (not_sent := send(sqs, queue, [nxt]).get(current["town"])):
+                    print(f"First fetches of {current['town']}: run {later} sent again: {not_sent}", file=sys.stderr)
             print(f"First fetches of {current['town']}: run {later} was sent already (this job is a retry); nothing more.")
             return "going"
         return first_after(sqs, table, s3, sns, current, waiting, failed, ok, prefix, after, commit, env, now,
@@ -563,12 +583,8 @@ def error_code(e: Exception) -> str:
 
 def first_after(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, ok: bool, prefix: str,
                 after: float, commit: str, env, now: float, queue: str, handed: dict) -> str:
-    nxt, state, why = first_next(current, waiting, failed, ok)
+    nxt, state, why = next_item(current, waiting, failed, ok, commit, after, now)
     if nxt is not None:
-        if commit:
-            nxt["commit"] = commit
-        if after > now:
-            nxt["not_before"] = int(after)
         if not hand_over(table, current, nxt, now):
             nxt, state, why = None, "stopped", "another run of the town was queued: run the first fetches again after it"
         else:

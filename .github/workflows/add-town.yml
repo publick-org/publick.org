@@ -551,7 +551,7 @@ jobs:
             if ! out=$(aws s3 cp --only-show-errors "s3://$BUCKET/$PREFIX/$1" "$2" 2>&1); then
               if grep -qE "404|Not Found|NoSuchKey" <<< "$out"; then echo '{}' > "$2"; return 0; fi
               # Its code alone (AccessDenied, say): an AWS error's text can name the account and role.
-              echo "::error::$PREFIX/$1 couldn't be read from the town data bucket ($(grep -oE '\(([A-Za-z]+)\)' <<< "$out" | head -1 | tr -d '()' || true))."
+              echo "::error::$PREFIX/$1 couldn't be read from the town data bucket ($(grep -oE '\(([A-Za-z0-9]+)\)' <<< "$out" | head -1 | tr -d '()' | grep . || echo unknown))."
               return 1
             fi
           }
