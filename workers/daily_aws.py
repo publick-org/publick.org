@@ -36,6 +36,11 @@ and the commands its workers use.
               when they end: done, or stopped and why.
     ended     (a worker whose first item stopped before its run: its pull refused, its image wrong) `ended WHY`: the
               first fetches stopped, written and told as again does.
+    alerts    (a worker, after a run that published a town with address alerts) `alerts HOST [--record RUN_JSON]`:
+              posts to the site's /alerts/send with ALERTS_HOOK_SECRET, and with --record writes how it went in the
+              town's run record (alerts_send: sent, nothing, or failed and why), for the worker to push, where the
+              engine's daily alert reads it (pipeline/network.py's alerts_send_problem()). Exits 0 once that's
+              written, whatever the send's result; 1 if the record couldn't be written.
     gate      (the engine's PUBLICK_VENDOR_GATE) `gate acquire <vendor> <holder>` and `gate release <vendor> <holder>`:
               a turn at a vendor that limits how many towns read it at once (workers/vendor-limits.json, a vendor's
               name to its limit), held in the daily table until released or its lease runs out. A vendor with no
@@ -112,6 +117,11 @@ FIRST_STALLS = 2
 FIRST_STATUS = "first-fetches.json"
 # The least memory a town's config may ask its jobs to have, in MiB.
 MIN_MEMORY = 1024
+# A town's last address alerts send, in its run record (the engine's pipeline/network.py ALERTS_SEND), and how long
+# a send may take and how much of a failed one's answer is kept.
+ALERTS_SEND = "alerts_send"
+ALERTS_TIMEOUT = 120
+ALERTS_WHY = 200
 
 
 def on_aws(root: Path, town: str) -> bool:
@@ -610,6 +620,78 @@ def first_after(sqs, table, s3, sns, current: dict, waiting: int | None, failed:
     return state
 
 
+def send_alerts(host: str, secret: str, opener=None) -> dict:
+    """Post to the site's /alerts/send (the engine's worker/edge/forms.mjs, as worker/alerts.js): {"result": "sent" (some
+    readers emailed), "nothing" (nothing new for anyone, or a send already made today), or "failed", "why"}. A
+    failure is never raised: it's the result, with a short reason."""
+    import urllib.error
+    import urllib.request
+    if not secret:
+        return {"result": "failed", "why": "ALERTS_HOOK_SECRET isn't set"}
+    opener = opener or urllib.request.urlopen
+    request = urllib.request.Request(f"https://{host}/alerts/send", data=b"", method="POST",
+                                     headers={"Authorization": f"Bearer {secret}"})
+    try:
+        with opener(request, timeout=ALERTS_TIMEOUT) as answer:
+            code, body = answer.status, answer.read()
+    except urllib.error.HTTPError as e:
+        code, body = e.code, e.read()
+    except Exception as e:  # unreachable, or timed out: the result, never the job's
+        return {"result": "failed", "why": f"couldn't be reached ({type(e).__name__})"}
+    said = body.decode("utf-8", "replace").strip()
+    try:
+        answer = json.loads(said)
+    except ValueError:
+        answer = None
+    if code != 200 or not isinstance(answer, dict) or answer.get("ok") is not True:
+        return {"result": "failed", "why": f"HTTP {code}: {said[:ALERTS_WHY]}"}
+    sent = answer.get("sent")
+    if isinstance(sent, int) and sent > 0:
+        return {"result": "sent", "why": f"{sent} emailed"}
+    return {"result": "nothing", "why": str(answer.get("skipped") or "nothing new to send")}
+
+
+def record_send(path: Path, outcome: dict, at: str) -> dict:
+    """Write a send's outcome in the town's run record (ALERTS_SEND), with when it was tried, the last send that
+    didn't fail, and, for a failure, the first of the failures in a row: each kept from the record's last send (the
+    engine keeps it in each run's record). Returns what was written."""
+    record = json.loads(path.read_text(encoding="utf-8"))
+    last = record.get(ALERTS_SEND) if isinstance(record.get(ALERTS_SEND), dict) else {}
+    send = {"at": at, "result": outcome["result"], "why": str(outcome.get("why") or "")[:ALERTS_WHY]}
+    if outcome["result"] == "failed":
+        if last.get("last_ok_at"):
+            send["last_ok_at"] = last["last_ok_at"]
+        send["failed_since"] = (last.get("failed_since") or last.get("at") or at) if last.get("result") == "failed" else at
+    else:
+        send["last_ok_at"] = at
+    record[ALERTS_SEND] = send
+    # The engine's own suffix for a file being written (pipeline/files.py TEMP_SUFFIX), which the town data's push
+    # never saves, should this stop before it's replaced.
+    temp = path.with_name(path.name + ".partial")
+    temp.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    temp.replace(path)
+    return send
+
+
+def alerts(host: str, record: Path | None, env=os.environ, opener=None, at: str | None = None) -> int:
+    """The alerts command: the send, said in the job's log, and written in the run record if one is given."""
+    try:
+        outcome = send_alerts(host, env.get("ALERTS_HOOK_SECRET", ""), opener)
+    except Exception as e:  # a send that couldn't run is a failed send, recorded as one
+        outcome = {"result": "failed", "why": f"couldn't run ({type(e).__name__})"}
+    print(f"{host}: address alerts {outcome['result']}: {outcome['why']}")
+    if outcome["result"] == "failed":
+        print(f"::warning::Address alerts for {host} weren't sent: {outcome['why']}")
+    if record is None:
+        return 0
+    try:
+        record_send(record, outcome, at or datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    except (OSError, ValueError, AttributeError) as e:
+        print(f"::warning::{host}: the address alerts send couldn't be written in {record.name}: {e!r}")
+        return 1
+    return 0
+
+
 def limits() -> dict[str, int]:
     return json.loads(LIMITS.read_text()) if LIMITS.exists() else {}
 
@@ -707,6 +789,9 @@ def main() -> int:
     e = sub.add_parser("ended")
     e.add_argument("why")
     e.add_argument("--prefix", default="")
+    al = sub.add_parser("alerts")
+    al.add_argument("host", help="the town's site host ([site] domain)")
+    al.add_argument("--record", type=Path, help="the town's data/run.json, to write the send's outcome in")
     g = sub.add_parser("gate")
     g.add_argument("action", choices=("acquire", "release"))
     g.add_argument("vendor")
@@ -715,6 +800,8 @@ def main() -> int:
 
     if args.command == "gate":
         return gate(args.action, args.vendor, args.holder)
+    if args.command == "alerts":
+        return alerts(args.host, args.record)
     if args.command == "split":
         print(json.dumps(split(json.load(sys.stdin), args.root), separators=(",", ":")))
         return 0

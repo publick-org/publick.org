@@ -264,5 +264,117 @@ class FirstFetchesTest(unittest.TestCase):
         self.assertFalse([k for k in json.loads(entry["MessageBody"]) if k.startswith("first_")])
 
 
+class Answer:
+    def __init__(self, status, body):
+        self.status, self.body = status, body
+
+    def read(self):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def answering(status=200, body=b"", error=None):
+    """A stand-in for urllib's opener: the site's answer, or an error raised."""
+    asked = []
+
+    def opener(request, timeout=None):
+        asked.append(request)
+        if error:
+            raise error
+        if status != 200:
+            import urllib.error
+            raise urllib.error.HTTPError(request.full_url, status, "", {}, __import__("io").BytesIO(body))
+        return Answer(status, body)
+    opener.asked = asked
+    return opener
+
+
+class AlertsSend(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.record = Path(self.dir.name) / "run.json"
+        self.record.write_text(json.dumps({"finished_at": "2026-12-14T10:00:00+00:00", "deployed": True}))
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def send(self, opener, at, env=None):
+        import io
+        from contextlib import redirect_stdout
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = d.alerts("salem.example", self.record, env={"ALERTS_HOOK_SECRET": "s"} if env is None else env,
+                            opener=opener, at=at)
+        self.assertEqual(code, 0)
+        self.log = out.getvalue()
+        return json.loads(self.record.read_text())
+
+    def test_a_send_is_written_in_the_run_record_as_it_went(self):
+        opener = answering(body=b'{"ok": true, "sent": 3, "removed": 0, "mentions": 5}')
+        record = self.send(opener, "2026-12-14T10:05:00+00:00")
+        self.assertEqual(opener.asked[0].full_url, "https://salem.example/alerts/send")
+        self.assertEqual(opener.asked[0].get_header("Authorization"), "Bearer s")
+        self.assertEqual(record["deployed"], True)
+        self.assertEqual(record["alerts_send"], {"at": "2026-12-14T10:05:00+00:00", "result": "sent",
+                                                 "why": "3 emailed", "last_ok_at": "2026-12-14T10:05:00+00:00"})
+        for body in (b'{"ok": true, "sent": 0, "mentions": 0}', b'{"ok": true, "skipped": "sent today", "sent": 0}'):
+            record = self.send(answering(body=body), "2026-12-15T10:05:00+00:00")
+            self.assertEqual(record["alerts_send"]["result"], "nothing")
+        self.assertNotIn("::warning::", self.log)
+        self.assertEqual(sorted(p.name for p in Path(self.dir.name).iterdir()), ["run.json"])
+
+    def test_a_failed_send_is_written_with_why_and_since_when(self):
+        self.send(answering(body=b'{"ok": true, "sent": 1}'), "2026-12-13T10:05:00+00:00")
+        record = self.send(answering(502, b'{"ok": false, "sent": 1, "failed": 2}'), "2026-12-14T10:05:00+00:00")
+        self.assertEqual(record["alerts_send"], {
+            "at": "2026-12-14T10:05:00+00:00", "result": "failed", "why": 'HTTP 502: {"ok": false, "sent": 1, "failed": 2}',
+            "last_ok_at": "2026-12-13T10:05:00+00:00", "failed_since": "2026-12-14T10:05:00+00:00"})
+        self.assertIn("::warning::Address alerts for salem.example weren't sent", self.log)
+        # Failing again: since the first of them, and the last good send kept.
+        record = self.send(answering(error=OSError("no route")), "2026-12-15T10:05:00+00:00")
+        self.assertEqual(record["alerts_send"]["why"], "couldn't be reached (OSError)")
+        self.assertEqual(record["alerts_send"]["failed_since"], "2026-12-14T10:05:00+00:00")
+        self.assertEqual(record["alerts_send"]["last_ok_at"], "2026-12-13T10:05:00+00:00")
+        # A good send ends the failures.
+        record = self.send(answering(body=b'{"ok": true, "sent": 0}'), "2026-12-16T10:05:00+00:00")
+        self.assertNotIn("failed_since", record["alerts_send"])
+
+    def test_a_send_that_cant_be_made_is_a_failed_one(self):
+        opener = answering()
+        record = self.send(opener, "2026-12-14T10:05:00+00:00", env={})
+        self.assertEqual(record["alerts_send"]["why"], "ALERTS_HOOK_SECRET isn't set")
+        self.assertEqual(opener.asked, [])
+        # A 200 that isn't the forms' answer (a page, a route that changed) isn't a send.
+        record = self.send(answering(body=b"<html>not found</html>"), "2026-12-14T10:06:00+00:00")
+        self.assertEqual((record["alerts_send"]["result"], record["alerts_send"]["why"]),
+                         ("failed", "HTTP 200: <html>not found</html>"))
+
+        # Anything else that stops it is recorded too, rather than lost in the log.
+        def broken(request, timeout=None):
+            raise RuntimeError("boom")
+        record = self.send(broken, "2026-12-14T10:07:00+00:00")
+        self.assertEqual(record["alerts_send"]["why"], "couldn't be reached (RuntimeError)")
+
+    def test_without_a_record_the_send_is_said_alone(self):
+        import io
+        from contextlib import redirect_stdout
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(d.alerts("salem.example", None, env={"ALERTS_HOOK_SECRET": "s"},
+                                      opener=answering(body=b'{"ok": true, "sent": 1}')), 0)
+        self.assertNotIn("alerts_send", json.loads(self.record.read_text()))
+
+    def test_a_record_that_cant_be_read_is_said_and_fails(self):
+        import io
+        from contextlib import redirect_stdout
+        self.record.write_text("not json")
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(d.alerts("salem.example", self.record, env={}, at="2026-12-14T10:05:00+00:00"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
