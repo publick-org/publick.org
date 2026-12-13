@@ -49,7 +49,7 @@
       <p><code>publick.org (+https://publick.org)</code></p>
       <p>When we first look at a town, to see what it publishes, the requests name the helper that does it:</p>
       <p><code>Publick town helper (+https://publick.org; hello@publick.org)</code></p>
-      <p>The requests come from GitHub Actions, which runs Publick's updates. GitHub publishes the address ranges its Actions machines use, under <code>actions</code> in <a href="https://api.github.com/meta">api.github.com/meta</a>. Our code is public: <a href="https://github.com/publick-org/publick-engine">publick-engine</a> on GitHub.</p>
+      <p>Each town's daily update and its recordings run on Amazon Web Services (AWS), which publishes its address ranges in <a href="https://ip-ranges.amazonaws.com/ip-ranges.json">ip-ranges.amazonaws.com/ip-ranges.json</a>. A few requests, such as the first look at a new town, still come from GitHub Actions, whose ranges are under <code>actions</code> in <a href="https://api.github.com/meta">api.github.com/meta</a>. Our code is public: <a href="https://github.com/publick-org/publick-engine">publick-engine</a> on GitHub.</p>
 
       <h2>What we read</h2>
       <ul>
@@ -62,9 +62,10 @@
 
       <h2>How often, and how hard</h2>
       <ul>
-        <li>Each town is usually updated once a day, in the early morning, Eastern time (between 9:00 and 14:30 UTC). Meeting recordings are looked for a few more times a day.</li>
+        <li>Each town is usually updated once a day, in the early morning, Eastern time (starting between 9:00 and 14:00 UTC). Meeting recordings are looked for a few more times a day.</li>
         <li>We wait between requests to the same site: three seconds for most town websites, and never less than one.</li>
-        <li>If your server asks us to wait, with a <code>Retry-After</code> header, we wait that long.</li>
+        <li>If your robots.txt sets a <code>Crawl-delay</code>, we wait at least that long between requests to your site, up to a minute. We don't read its other rules: to ask us not to read something, write to us.</li>
+        <li>If your server asks us to wait, with a <code>Retry-After</code> header, we wait that long, up to five minutes. If it asks for longer, we don't ask your site again until the next update.</li>
         <li>A request that fails is tried at most three more times, 10, 30 and 90 seconds apart.</li>
       </ul>
 
