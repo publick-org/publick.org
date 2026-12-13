@@ -187,6 +187,13 @@ shows no ward map; a town with neither (Bangor) has no 311 section yet.
       `defaults/states/<st>.toml` (README, "Adding a town"), picked by
       `[town] state_abbr`. Leave it out, or set the town's own value where
       it differs.
+- [ ] **Where it runs**: `[runs] daily = "aws"` and `recordings = "aws"`,
+      with `[town_data] mode = "store"`, runs the town on AWS Batch with its
+      data in the town data bucket alone (workers/daily-town.sh,
+      workers/recordings-town.sh). Set from the start, its data is never in
+      git: its pull request's run builds it from an empty folder, with a
+      warning that the bucket has none of its data, and its first fetches
+      (step 7) start its data in the bucket.
 - [ ] **Colors** (`[site.colors]`): the most-used colors in the city
       website's stylesheet; each must reach 4.5:1 on white.
 - [ ] **City calendar** (`[meetings.civicplus]`, for a CivicPlus city): the
@@ -294,6 +301,14 @@ shows no ward map; a town with neither (Bangor) has no 311 section yet.
       `data/meetings/status.json`) stops it with an error naming them; run
       it again once the town's site answers. **Actions → Network →
       Run workflow** for the town, fetching, does one such run by hand.
+      For a town on AWS (step 5, "Where it runs"), the step starts the first
+      fetches and ends: they run on AWS Batch, one run after another, up to
+      `runs`, never while the daily runs have towns waiting, and their end
+      (done, or stopped and why) goes to the alerts topic. **Add a town →
+      Run workflow**, step `check`, says where they stand and checks the
+      agendas, from the town data bucket. Run the first fetches soon after
+      the merge: until they have run, the town's daily runs on AWS stop with
+      "no first fetch yet".
       No DNS change; the homepage lists the town under its state by itself.
       Its older documents get a small share of the summary budget each run;
       to summarize its first months in a day, set **catch_up** (a percent of

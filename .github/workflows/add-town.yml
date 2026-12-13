@@ -16,6 +16,14 @@
 #                   meeting sources stops it with an error, naming them. Then it fails if too few of the meetings
 #                   held lately have an agenda (the last run's record; the engine's pipeline/launch_check.py),
 #                   naming the boards with none.
+#                   A town set to `[runs] daily = "aws"` with its data in the town data bucket alone (`[town_data]
+#                   mode = "store"`) has its first fetches on AWS Batch: this step starts one Network run, which puts
+#                   the town on the first fetches' queue, and ends. Each run's worker sends the next, up to `runs`,
+#                   until nothing is left waiting (workers/daily_aws.py again); the queue starts none while the daily
+#                   runs have towns waiting. Where they stand is in the town data bucket, and their end goes to the
+#                   alerts topic.
+#   check           A town on AWS: where its first fetches stand (done, still going, or stopped and why) and its
+#                   agendas, from the town data bucket; fails unless they're done and its agendas pass.
 #
 # The pull request is opened with ENGINE_PR_TOKEN (engine.yml says what it is): one this workflow's own token
 # opened wouldn't start its checks. The Network runs are started with this workflow's own token, which a
@@ -28,7 +36,7 @@ on:
       step:
         description: Which step
         type: choice
-        options: [start, first fetches]
+        options: [start, first fetches, check]
         default: start
       town:
         description: The town's name, as its state writes it ("South Kingstown")
@@ -47,7 +55,7 @@ on:
         type: boolean
         default: false
       runs:
-        description: "first fetches: at most this many Network runs"
+        description: "first fetches: at most this many runs"
         type: string
         default: "4"
       catch_up:
@@ -217,7 +225,63 @@ jobs:
           path: .publick-engine
           sparse-checkout: pipeline
 
+      # Whether the town runs on AWS: its config on main says `[runs] daily = "aws"` and `[town_data] mode = "store"`
+      # (as workers/daily_aws.py split reads it), and its prefix in the town data bucket ([storage] prefix).
+      - name: Where the town runs
+        id: where
+        env:
+          TOWN: ${{ inputs.town }}
+          STATE: ${{ inputs.state }}
+        run: |
+          folder=$(python3 -c 'import re, sys; print(re.sub(r"[^a-z0-9]+", "-", sys.argv[1].lower()).strip("-") + "-" + sys.argv[2].lower())' "$TOWN" "$STATE")
+          git fetch -q --filter=blob:none origin main
+          configs=$(git ls-tree --name-only origin/main "towns/$folder/config/" | grep '\.toml$' || true)
+          if [ "$(grep -c . <<< "$configs")" != 1 ]; then
+            echo "::error::towns/$folder needs one config on main (towns/$folder/config/*.toml): merge its pull request first."
+            exit 1
+          fi
+          git show "origin/main:$configs" > "$RUNNER_TEMP/config.toml"
+          python3 - "$RUNNER_TEMP/config.toml" >> "$GITHUB_OUTPUT" <<'PY'
+          import sys, tomllib
+          config = tomllib.load(open(sys.argv[1], "rb"))
+          runs = config.get("runs") or {}
+          aws = isinstance(runs, dict) and runs.get("daily") == "aws" and (config.get("town_data") or {}).get("mode") == "store"
+          prefix = ((config.get("storage") or {}).get("prefix") or "").strip("/")
+          if aws and not prefix:
+              sys.exit("::error::The town is set to run on AWS, but its config has no [storage] prefix: its data in the bucket can't be found.")
+          print(f"aws={str(aws).lower()}")
+          print("prefix=" + (prefix if aws else ""))
+          PY
+          echo "folder=$folder" >> "$GITHUB_OUTPUT"
+          echo "On AWS: $(grep '^aws=' "$GITHUB_OUTPUT" | cut -d= -f2)"
+
+      # On AWS, one Network run starts them: its aws job puts the town's first item on the first fetches' queue, and
+      # each run's worker sends the next. Nothing here waits for them (a job on GitHub lasts six hours at most); the
+      # check step reads where they stand.
+      - name: Start the first fetches on AWS
+        if: steps.where.outputs.aws == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FOLDER: ${{ steps.where.outputs.folder }}
+          RUNS: ${{ inputs.runs }}
+          CATCH_UP: ${{ inputs.catch_up }}
+        run: |
+          if ! [[ "$RUNS" =~ ^[1-9][0-9]?$ ]]; then
+            echo "::error::runs is a number from 1 to 99, not '$RUNS'."
+            exit 1
+          fi
+          dispatched=$(gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/network.yml/dispatches" \
+            -f ref=main -f "inputs[towns]=$FOLDER" -f "inputs[fetch]=true" -f "inputs[first_fetches]=true" \
+            -f "inputs[first_runs]=$RUNS" -f "inputs[catch_up]=$CATCH_UP" \
+            -F return_run_details=true) || { echo "::error::The Network run couldn't be started."; exit 1; }
+          url=$(jq -r '.html_url // .run_url // empty' <<< "$dispatched" 2>/dev/null) || url=""
+          {
+            echo "- First fetches of $FOLDER started on AWS, at most $RUNS runs: ${url:-the Network run started now}."
+            echo "- Its aws job puts the town on the first fetches' queue. Each run sends the next until nothing is left waiting; their end goes to the alerts topic. **Add a town → check** says where they stand."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Fetch until nothing is waiting
+        if: steps.where.outputs.aws != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TOWN: ${{ inputs.town }}
@@ -370,6 +434,7 @@ jobs:
       # read: find where, or set the share lower in its config with a comment saying why. A count that failed
       # fails here; too few meetings held to tell is a warning. Python's standard library alone reads the record.
       - name: Agendas
+        if: steps.where.outputs.aws != 'true'
         env:
           TOWN: ${{ inputs.town }}
           STATE: ${{ inputs.state }}
@@ -405,4 +470,112 @@ jobs:
           for problem in agendas.get("problems") or []:
               print(problem if problem.startswith((" ", "Boards")) else f"::error::{problem}")
           sys.exit(0 if agendas["ok"] else 1)
+          PY
+
+  check:
+    if: ${{ inputs.step == 'check' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # The town data bucket's read role.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: engine-version
+
+      # Whether the town runs on AWS: its config on main says `[runs] daily = "aws"` and `[town_data] mode = "store"`
+      # (as workers/daily_aws.py split reads it), and its prefix in the town data bucket ([storage] prefix).
+      - name: Where the town runs
+        id: where
+        env:
+          TOWN: ${{ inputs.town }}
+          STATE: ${{ inputs.state }}
+        run: |
+          folder=$(python3 -c 'import re, sys; print(re.sub(r"[^a-z0-9]+", "-", sys.argv[1].lower()).strip("-") + "-" + sys.argv[2].lower())' "$TOWN" "$STATE")
+          git fetch -q --filter=blob:none origin main
+          configs=$(git ls-tree --name-only origin/main "towns/$folder/config/" | grep '\.toml$' || true)
+          if [ "$(grep -c . <<< "$configs")" != 1 ]; then
+            echo "::error::towns/$folder needs one config on main (towns/$folder/config/*.toml): merge its pull request first."
+            exit 1
+          fi
+          git show "origin/main:$configs" > "$RUNNER_TEMP/config.toml"
+          python3 - "$RUNNER_TEMP/config.toml" >> "$GITHUB_OUTPUT" <<'PY'
+          import sys, tomllib
+          config = tomllib.load(open(sys.argv[1], "rb"))
+          runs = config.get("runs") or {}
+          aws = isinstance(runs, dict) and runs.get("daily") == "aws" and (config.get("town_data") or {}).get("mode") == "store"
+          prefix = ((config.get("storage") or {}).get("prefix") or "").strip("/")
+          if aws and not prefix:
+              sys.exit("::error::The town is set to run on AWS, but its config has no [storage] prefix: its data in the bucket can't be found.")
+          print(f"aws={str(aws).lower()}")
+          print("prefix=" + (prefix if aws else ""))
+          PY
+          echo "folder=$folder" >> "$GITHUB_OUTPUT"
+          echo "On AWS: $(grep '^aws=' "$GITHUB_OUTPUT" | cut -d= -f2)"
+
+      - name: Town data read credentials
+        if: steps.where.outputs.aws == 'true'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.TOWN_DATA_READ_ROLE }}
+          role-session-name: add-town-check-${{ github.run_id }}
+          aws-region: ${{ secrets.TOWN_DATA_REGION }}
+          mask-aws-account-id: true
+
+      # Where the first fetches stand (<prefix>/first-fetches.json, workers/daily_aws.py) and the agendas of the town's
+      # last run's record (data/run.json, the engine's pipeline/launch_check.py), as the first fetches step checks a
+      # town in git.
+      - name: Where the first fetches stand
+        env:
+          ON_AWS: ${{ steps.where.outputs.aws }}
+          PREFIX: ${{ steps.where.outputs.prefix }}
+          BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
+        run: |
+          if [ "$ON_AWS" != true ]; then
+            echo "::error::check is for a town on AWS; a town in git has its first fetches' results in their own run."
+            exit 1
+          fi
+          aws s3 cp --only-show-errors "s3://$BUCKET/$PREFIX/first-fetches.json" "$RUNNER_TEMP/first.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/first.json"
+          aws s3 cp --only-show-errors "s3://$BUCKET/$PREFIX/data/run.json" "$RUNNER_TEMP/run.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/run.json"
+          python3 - "$RUNNER_TEMP/first.json" "$RUNNER_TEMP/run.json" <<'PY'
+          import json, os, sys
+          first = json.load(open(sys.argv[1], encoding="utf-8"))
+          agendas = json.load(open(sys.argv[2], encoding="utf-8")).get("agendas")
+          summary = open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8")
+          state = first.get("state")
+          if not state:
+              summary.write("- First fetches: none recorded yet (not started, or the first run hasn't ended)\n")
+              print("::warning::No first fetches recorded yet: started with Add a town → first fetches? Their first run may still be going.")
+              sys.exit(0)
+          summary.write(f"- First fetches: {state} after {first.get('runs')} runs, {first.get('at')}: {first.get('why')}\n")
+          if state == "going":
+              print(f"::notice::Still going: {first.get('why')}")
+              sys.exit(0)
+          ok = state == "done"
+          if not ok:
+              print(f"::error::The first fetches stopped: {first.get('why')}")
+          if not agendas:
+              summary.write("- Agendas: not recorded\n")
+              print("::error::The town's last run recorded no agenda count.")
+              sys.exit(1)
+          if agendas.get("error"):
+              summary.write(f"- Agendas: not counted ({agendas['error']})\n")
+              print(f"::error::The town's agendas couldn't be counted: {agendas['error']}")
+              sys.exit(1)
+          if not agendas.get("checked", True):
+              summary.write(f"- Agendas: not checked ({agendas.get('why', '')})\n")
+              print(f"::warning::The town's agendas weren't checked: {agendas.get('why', '')}.")
+              sys.exit(0 if ok else 1)
+          share = "none held" if agendas["share"] is None else f"{agendas['share']:.0%}"
+          line = (f"{agendas['with_agenda']} of {agendas['held']} meetings held from {agendas['since']} to "
+                  f"{agendas['until']} have an agenda ({share}; the town's least is {agendas['min_share']:.0%})")
+          print(line)
+          summary.write(f"- Agendas: {line}\n")
+          for problem in agendas.get("problems") or []:
+              print(problem if problem.startswith((" ", "Boards")) else f"::error::{problem}")
+          sys.exit(0 if ok and agendas["ok"] else 1)
           PY

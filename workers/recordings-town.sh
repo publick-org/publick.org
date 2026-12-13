@@ -14,8 +14,9 @@
 # and a half, half an hour before Batch's timeout, so its push is inside the lock; a SIGTERM (Batch's timeout, or
 # a Spot instance's two-minute notice, with the ECS agent's draining on) stops it the same way.
 #
-# A town keeps its data in the bucket before it's set to "aws" (its daily run made the recordings writer's manifest
-# while the town was in "both"): a pull with no manifest fails rather than start the town's recordings from empty.
+# A pull with no recordings manifest starts the town's recordings from empty only if the bucket has none of its
+# recordings files and no deleted manifest of theirs (the engine's town_data pull): a town kept in "store" from the
+# start, before its first recording. Otherwise it fails rather than start them over.
 #
 # Given by the job: TOWN (the town's folder), NETWORK_COMMIT, HOURS (the time it may spend; a recording that
 # wouldn't fit waits), and, from a person through recordings.yml, FIND_ONLY ("true"), AGAIN and REDO

@@ -35,9 +35,13 @@ export AWS_DEFAULT_REGION="${TOWN_DATA_REGION:-${AWS_DEFAULT_REGION:-}}"
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 aws_py() { python3 "$root/workers/daily_aws.py" "$@"; }
-# The item is over: deleted, with the town's queued mark, and the job ends with this status.
+# The item is over: deleted, with the town's queued mark, and the job ends with this status. A first item's first
+# fetches end with it, unless the item already decided whether they go on (first_decided).
+PREFIX=""
+first_decided=""
 give_up() {
   echo "$1" >&2
+  if [ "${KIND:-}" = first ] && [ -z "$first_decided" ]; then aws_py ended "$1" --prefix "$PREFIX" || true; fi
   aws_py finish || true
   exit "${2:-1}"
 }
@@ -46,7 +50,7 @@ if ! fields=$(python3 - <<'PY'
 import json, os, re, shlex
 item = json.loads(os.environ["ITEM"])
 town, kind = item.get("town", ""), item.get("kind", "")
-if not re.fullmatch(r"[a-z0-9-]+", town) or kind not in ("daily", "collect", "publish"):
+if not re.fullmatch(r"[a-z0-9-]+", town) or kind not in ("daily", "collect", "publish", "first"):
     raise SystemExit(f"Not an item this script runs: {item!r}")
 sources = item.get("sources") or ""
 if not re.fullmatch(r"[a-z0-9,]*", sources):
@@ -61,7 +65,8 @@ values = {"FOLDER": town, "KIND": kind, "NETWORK_COMMIT": item.get("commit", "")
           "FETCH": "1" if item.get("fetch") else "", "DEPLOY": "1" if item.get("deploy") else "",
           "SAMPLE": "1" if item.get("sample") else "", "FORCE": "1" if item.get("force") else "",
           "BATCH": "1" if item.get("batch") else "", "ALLOWANCE_SHARE": str(item.get("allowance_share") or ""),
-          "BACKLOG_SHARE": str(item.get("backlog_share") or ""), "ATTEMPT": str(attempt)}
+          "BACKLOG_SHARE": str(item.get("backlog_share") or ""), "ATTEMPT": str(attempt),
+          "FIRST": "1" if kind == "first" else ""}
 print("\n".join(f"{k}={shlex.quote(v)}" for k, v in values.items()))
 PY
 ); then
@@ -122,6 +127,14 @@ checked=$?
 set -e
 [ "$checked" = 3 ] && give_up "Not set to AWS." 0
 [ "$checked" = 0 ] || give_up "The town's config couldn't be read. Not run."
+# The town's prefix in the town data bucket, where its first fetches' state is kept.
+PREFIX=$(python -c 'from pipeline import town_data; from pipeline.config import DEFAULT_TOWN, load_config
+print(town_data.prefix(load_config(DEFAULT_TOWN)))') || PREFIX=""
+# The engine says why a pull may not start from empty (why_not_empty) from the release that lets --first start only a
+# store with none of the town's daily data. An older engine's --first would start over a town that lost its manifest.
+safe_first=""
+python -c 'from pipeline import town_data; town_data.why_not_empty' 2>/dev/null && safe_first=1
+[ -n "$FIRST" ] && [ -z "$safe_first" ] && give_up "The image's engine ($PUBLICK_ENGINE_VERSION) has no safe --first (town_data.why_not_empty): a town's first fetches wait for one that does. Not run."
 
 # The item stays hidden while the run goes on.
 python3 "$root/workers/daily_aws.py" keep &
@@ -140,7 +153,16 @@ if ! out=$(town_data lock --hours "$(python3 -c "print($HOURS + 1)")" 2>&1); the
 fi
 echo "$out"
 trap 'kill "$keeper" 2>/dev/null || true; town_data unlock || echo "The town data lock was not let go; it runs out at its time."' EXIT
-town_data pull || give_up "$TOWN's data couldn't be pulled; not run."
+# A first item may start the town's data from an empty store (the engine allows it only while the store has none of the
+# town's daily data). Any other run refuses a missing manifest; for a town that never had its first fetches, the
+# engine says so ("--first for a town's first run"), and so does this.
+pulled="/tmp/town-data-pull.log"
+if ! town_data pull ${FIRST:+--first} 2>&1 | tee "$pulled"; then
+  if [ -z "$FIRST" ] && [ -n "$safe_first" ] && grep -q -- "--first for a town's first run" "$pulled"; then
+    give_up "$TOWN has no first fetch yet: run Add a town's first fetches (add-town.yml) for it. Not run."
+  fi
+  give_up "$TOWN's data couldn't be pulled; not run."
+fi
 
 # The run as the towns job gives it (network.yml), with the vendors' turns taken through the gate.
 export PUBLICK_VENDOR_GATE="python3 $root/workers/daily_aws.py gate"
@@ -153,7 +175,7 @@ args=(--root "$root" --towns "$FOLDER" --reports /tmp/reports)
 [ -n "$DEPLOY" ] && args+=(--deploy)
 last_collect=$(python3 -c "import sys; sys.path.insert(0, '$root/workers'); import daily_aws; print(daily_aws.COLLECT_ATTEMPTS)")
 case "$KIND" in
-  daily)
+  daily | first)
     [ -n "$FETCH" ] && args+=(--fetch)
     [ -n "$SOURCES" ] && [ "$SOURCES" != all ] && args+=(--sources "$SOURCES")
     [ -n "$FORCE" ] && args+=(--force)
@@ -187,8 +209,32 @@ stopped() {
 out_of_time() {
   echo "Out of time: saving what the run finished."
   stop_run
-  town_data push || true
+  if town_data push; then first_again; fi
   give_up "$TOWN's run took longer than $HOURS hours; the next day's run goes on from what it saved." 124
+}
+# After a first item's run and push: whether the town's first fetches go on (daily_aws.py again), from what its
+# readers left waiting (the engine's pipeline.waiting), unknown unless the minutes reader's status is this run's and
+# complete, and the meeting sources the run couldn't fetch. A collect queued behind this item runs before the next.
+started=$(date +%s)
+first_again() {
+  [ -n "$FIRST" ] || return 0
+  local waiting failed after=0
+  waiting=$(python - "$data" "$started" <<'PY' 2>/dev/null
+import json, subprocess, sys
+from datetime import datetime
+status = json.load(open(f"{sys.argv[1]}/meetings/minutes_status.json", encoding="utf-8"))
+if datetime.fromisoformat(status["updated_at"]).timestamp() < int(sys.argv[2]) or status.get("complete") is False:
+    sys.exit(1)
+count = subprocess.run([sys.executable, "-m", "pipeline.waiting", "--data", sys.argv[1]], capture_output=True,
+                       text=True, check=True).stdout.strip()
+print(int(count))
+PY
+) || waiting=""
+  failed=$(python -c 'import json, sys; print(", ".join(json.load(open(sys.argv[1])).get("failed_calendars") or []))' \
+    "$data/meetings/status.json" 2>/dev/null) || failed=""
+  if [ -n "${followed:-}" ]; then after=$(( $(date +%s) + 2 * 1800 )); fi
+  aws_py again --waiting "$waiting" --failed "$failed" --after "$after" --prefix "$PREFIX" || true
+  first_decided=1
 }
 trap stopped TERM
 trap out_of_time USR1
@@ -205,6 +251,7 @@ followed=""
 if [ "$KIND" != publish ] && [ -n "$BATCH" ] && [ -f "$data/summary-batch.json" ]; then
   if aws_py follow "$data/summary-batch.json"; then followed=1; else status=1; fi
 fi
+first_again
 
 aws_py finish
 
