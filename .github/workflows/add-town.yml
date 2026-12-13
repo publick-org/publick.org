@@ -23,7 +23,8 @@
 #                   runs have towns waiting. Where they stand is in the town data bucket, and their end goes to the
 #                   alerts topic.
 #   check           A town on AWS: where its first fetches stand (done, still going, or stopped and why) and its
-#                   agendas, from the town data bucket; fails unless they're done and its agendas pass.
+#                   agendas, from the town data bucket; fails when they stopped, or are done and its agendas don't
+#                   pass (still going, or not started, is a notice). Run on main: the bucket's role trusts it alone.
 #
 # The pull request is opened with ENGINE_PR_TOKEN (engine.yml says what it is): one this workflow's own token
 # opened wouldn't start its checks. The Network runs are started with this workflow's own token, which a
@@ -517,6 +518,12 @@ jobs:
           echo "folder=$folder" >> "$GITHUB_OUTPUT"
           echo "On AWS: $(grep '^aws=' "$GITHUB_OUTPUT" | cut -d= -f2)"
 
+      - name: Run on main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::check reads the town data bucket with a role that trusts main's runs alone: run it on main."
+          exit 1
+
       - name: Town data read credentials
         if: steps.where.outputs.aws == 'true'
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -539,8 +546,17 @@ jobs:
             echo "::error::check is for a town on AWS; a town in git has its first fetches' results in their own run."
             exit 1
           fi
-          aws s3 cp --only-show-errors "s3://$BUCKET/$PREFIX/first-fetches.json" "$RUNNER_TEMP/first.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/first.json"
-          aws s3 cp --only-show-errors "s3://$BUCKET/$PREFIX/data/run.json" "$RUNNER_TEMP/run.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/run.json"
+          # A file the bucket doesn't have is {}; any other error (no access, no bucket) fails, saying so.
+          get() {
+            local out
+            if ! out=$(aws s3 cp --only-show-errors "s3://$BUCKET/$PREFIX/$1" "$2" 2>&1); then
+              if grep -qE "404|Not Found|NoSuchKey" <<< "$out"; then echo '{}' > "$2"; return 0; fi
+              echo "::error::$PREFIX/$1 couldn't be read from the town data bucket: $out"
+              return 1
+            fi
+          }
+          get first-fetches.json "$RUNNER_TEMP/first.json"
+          get data/run.json "$RUNNER_TEMP/run.json"
           python3 - "$RUNNER_TEMP/first.json" "$RUNNER_TEMP/run.json" <<'PY'
           import json, os, sys
           first = json.load(open(sys.argv[1], encoding="utf-8"))

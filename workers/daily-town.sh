@@ -24,8 +24,8 @@
 #
 # Given by the job: ITEM (workers/daily_aws.py), RECEIPT_HANDLE and QUEUE_URL (the feeder's), AWS_BATCH_JOB_ID
 # (the same on each attempt, so an attempt retried after its instance was stopped takes back its own lock),
-# TOWN_DATA_BUCKET, TOWN_DATA_REGION, DAILY_QUEUE_URL and DAILY_TABLE; the keys the towns job gives a run come from
-# the job's secrets.
+# TOWN_DATA_BUCKET, TOWN_DATA_REGION, DAILY_QUEUE_URL and DAILY_TABLE, and for a town's first fetches FIRST_QUEUE_URL
+# and ALERTS_TOPIC_ARN (daily_aws.py again); the keys the towns job gives a run come from the job's secrets.
 set -euo pipefail
 
 : "${ITEM:?}" "${RECEIPT_HANDLE:?}" "${QUEUE_URL:?}" "${AWS_BATCH_JOB_ID:?}" "${TOWN_DATA_BUCKET:?}"
@@ -66,7 +66,7 @@ values = {"FOLDER": town, "KIND": kind, "NETWORK_COMMIT": item.get("commit", "")
           "SAMPLE": "1" if item.get("sample") else "", "FORCE": "1" if item.get("force") else "",
           "BATCH": "1" if item.get("batch") else "", "ALLOWANCE_SHARE": str(item.get("allowance_share") or ""),
           "BACKLOG_SHARE": str(item.get("backlog_share") or ""), "ATTEMPT": str(attempt),
-          "FIRST": "1" if kind == "first" else ""}
+          "FIRST": "1" if kind == "first" else "", "PREFIX": str(item.get("prefix") or "")}
 print("\n".join(f"{k}={shlex.quote(v)}" for k, v in values.items()))
 PY
 ); then
@@ -79,7 +79,8 @@ set +e
 aws_py ran
 seen=$?
 set -e
-[ "$seen" = 4 ] && give_up "Already run; finished again with this handle." 0
+# (A first item's chain went on from that run: this isn't its end.)
+[ "$seen" = 4 ] && { first_decided=1; give_up "Already run; finished again with this handle." 0; }
 
 [ "$(git -C "$root" rev-parse HEAD)" = "$NETWORK_COMMIT" ] || give_up "The checkout isn't at $NETWORK_COMMIT."
 # Files people write once, at setup, stay in git (the engine's town_data.IN_GIT); the rest comes from the bucket.
@@ -128,7 +129,8 @@ set -e
 [ "$checked" = 3 ] && give_up "Not set to AWS." 0
 [ "$checked" = 0 ] || give_up "The town's config couldn't be read. Not run."
 # The town's prefix in the town data bucket, where its first fetches' state is kept.
-PREFIX=$(python -c 'from pipeline import town_data; from pipeline.config import DEFAULT_TOWN, load_config
+# (A first item names it, from dispatch, so a stop before here is written there too.)
+[ -n "$PREFIX" ] || PREFIX=$(python -c 'from pipeline import town_data; from pipeline.config import DEFAULT_TOWN, load_config
 print(town_data.prefix(load_config(DEFAULT_TOWN)))') || PREFIX=""
 # The engine says why a pull may not start from empty (why_not_empty) from the release that lets --first start only a
 # store with none of the town's daily data. An older engine's --first would start over a town that lost its manifest.
@@ -148,7 +150,13 @@ town_data() {
 if ! out=$(town_data lock --hours "$(python3 -c "print($HOURS + 1)")" 2>&1); then
   echo "$out"
   kill "$keeper" 2>/dev/null || true
-  # Another run of the town (one on GitHub, or by hand) has it, or a job killed outright left its lock to run out.
+  # Another run of the town (one on GitHub, or by hand) has it, or a job killed outright left its lock to run out. A
+  # first item is held for a later receive, rather than end the town's first fetches: its lock runs out by then.
+  if [ -n "$FIRST" ]; then
+    aws_py hold || echo "The item couldn't be held; the queue gives it again." >&2
+    echo "$TOWN's $writer data is locked; the first fetches' item is tried again later." >&2
+    exit 75
+  fi
   give_up "$TOWN's $writer data is locked; not run."
 fi
 echo "$out"
@@ -210,15 +218,17 @@ out_of_time() {
   echo "Out of time: saving what the run finished."
   stop_run
   if town_data push; then first_again; fi
-  give_up "$TOWN's run took longer than $HOURS hours; the next day's run goes on from what it saved." 124
+  give_up "$TOWN's run took longer than $HOURS hours; ${FIRST:+its first fetches' next run}${FIRST:-the next day's run} goes on from what it saved." 124
 }
 # After a first item's run and push: whether the town's first fetches go on (daily_aws.py again), from what its
 # readers left waiting (the engine's pipeline.waiting), unknown unless the minutes reader's status is this run's and
-# complete, and the meeting sources the run couldn't fetch. A collect queued behind this item runs before the next.
+# complete, and from a run that ended well; and the meeting sources the run couldn't fetch. The next run is main's
+# latest commit (a config fixed since runs fixed), and waits for a collect queued behind this item to be due. If the
+# next can't be decided or sent, the first fetches end, said so.
 started=$(date +%s)
 first_again() {
   [ -n "$FIRST" ] || return 0
-  local waiting failed after=0
+  local waiting failed after=0 head=""
   waiting=$(python - "$data" "$started" <<'PY' 2>/dev/null
 import json, subprocess, sys
 from datetime import datetime
@@ -232,8 +242,16 @@ PY
 ) || waiting=""
   failed=$(python -c 'import json, sys; print(", ".join(json.load(open(sys.argv[1])).get("failed_calendars") or []))' \
     "$data/meetings/status.json" 2>/dev/null) || failed=""
-  if [ -n "${followed:-}" ]; then after=$(( $(date +%s) + 2 * 1800 )); fi
-  aws_py again --waiting "$waiting" --failed "$failed" --after "$after" --prefix "$PREFIX" || true
+  [ "${status:-0}" = 0 ] || waiting=""
+  if [ -n "${followed:-}" ]; then
+    after=$(python3 -c "import sys, time; sys.path.insert(0, '$root/workers'); import daily_aws; print(int(time.time() + 2 * daily_aws.BATCH_WAIT))")
+  fi
+  if git -C "$root" fetch -q --filter=tree:0 --depth=1 origin main 2>/dev/null; then
+    head=$(git -C "$root" rev-parse FETCH_HEAD)
+  fi
+  if ! aws_py again --waiting "$waiting" --failed "$failed" --after "$after" --prefix "$PREFIX" ${head:+--commit "$head"}; then
+    aws_py ended "run $(python3 -c 'import json, os; print(json.loads(os.environ["ITEM"]).get("first_run", 1))') ended, but whether the first fetches go on couldn't be decided (daily_aws.py again failed)" --prefix "$PREFIX" || true
+  fi
   first_decided=1
 }
 trap stopped TERM

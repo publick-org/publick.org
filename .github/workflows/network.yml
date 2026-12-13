@@ -1306,6 +1306,7 @@ jobs:
           SOURCES: ${{ needs.plan.outputs.sources }}
           FULL_TOWNS: ${{ needs.plan.outputs.full_towns }}
           FORCE: ${{ needs.plan.outputs.fetch == 'true' && github.event_name == 'workflow_dispatch' && inputs.force && 'true' || '' }}
+          FIRST_FETCHES: ${{ github.event_name == 'workflow_dispatch' && inputs.first_fetches && 'true' || '' }}
           FIRST_RUNS: ${{ github.event_name == 'workflow_dispatch' && inputs.first_fetches && inputs.first_runs || '' }}
           FIRST_QUEUE_URL: ${{ secrets.FIRST_QUEUE_URL }}
           ALLOWANCE_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.allowance_share || 'a') || '' }}
@@ -1322,6 +1323,10 @@ jobs:
           [ "$DEPLOY" = true ] && args+=(--deploy)
           [ "$SAMPLE" = true ] && args+=(--sample)
           [ -n "$FORCE" ] && args+=(--force)
+          if [ -n "$FIRST_FETCHES" ] && [ -z "$FIRST_RUNS" ]; then
+            echo "::error::A town's first fetches need first_runs, the most runs they take: not sent."
+            exit 1
+          fi
           if [ -n "$FIRST_RUNS" ]; then
             if ! [[ "$FIRST_RUNS" =~ ^[1-9][0-9]?$ ]]; then
               echo "::error::first_runs is a number from 1 to 99, not '$FIRST_RUNS'."

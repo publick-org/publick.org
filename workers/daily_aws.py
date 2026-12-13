@@ -174,9 +174,18 @@ def group(kind: str, town: str) -> str:
     return f"{town}:{'publish' if kind == 'publish' else 'daily'}"
 
 
+def prefix_of(root: Path, town: str) -> str:
+    """The town's prefix in the town data bucket ([storage] prefix), from its own config; "" if it has none."""
+    import tomllib
+    for path in sorted((root / "towns" / town / "config").glob("*.toml")):
+        storage = tomllib.loads(path.read_text()).get("storage") or {}
+        return str(storage.get("prefix") or "").strip("/") if isinstance(storage, dict) else ""
+    return ""
+
+
 def item_for(town: str, args, kind: str, memory: int | None = None) -> dict:
     full = set((args.full_towns or "").split())
-    first = {"first_run": 1, "first_left": args.first} if kind == "first" else {}
+    first = {"first_run": 1, "first_left": args.first, "prefix": prefix_of(args.root, town)} if kind == "first" else {}
     return ({"memory": memory} if memory else {}) | first | {
         "kind": kind, "town": town, "commit": args.commit, "run": args.run,
         "fetch": args.fetch, "deploy": args.deploy, "sources": args.sources or "",
@@ -480,13 +489,47 @@ def first_told(sns, topic: str, status: dict) -> None:
         print(f"::warning::the first fetches' end couldn't be told ({type(e).__name__})")
 
 
+def handed_on(table, current: dict) -> int | None:
+    """The later run of the town's first fetches the queued mark is already this chain's, if it is (this item's job
+    tried again after its run sent the next): None if it isn't."""
+    mark = table.get_item(Key={"key": f"queued:{group(current['kind'], current['town'])}"},
+                          ConsistentRead=True).get("Item") or {}
+    base, _, k = str(mark.get("run", "")).partition("~")
+    n = int(current.get("first_run", 1))
+    if base == str(current["run"]).split("~")[0] and k.isdigit() and int(k) > n:
+        return int(k)
+    return None
+
+
 def again(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, ok: bool, prefix: str,
-          after: float = 0, env=os.environ, now=None) -> str:
+          after: float = 0, commit: str = "", env=os.environ, now=None) -> str:
     """After a first item's run: the next item sent with the mark, or the first fetches' end written and told. Returns
-    the state. after: the earliest the next item may run (a collect queued behind this one: the next waits for it)."""
+    the state. after: the earliest the next item may run (a collect queued behind this one: the next waits for it);
+    commit: the network's commit the next runs at (main's latest), if given. Any error ends them, said so."""
     now = now or time.time()
+    try:
+        if (later := handed_on(table, current)) is not None:
+            print(f"First fetches of {current['town']}: run {later} was sent already (this job is a retry); nothing more.")
+            return "going"
+        return first_after(sqs, table, s3, sns, current, waiting, failed, ok, prefix, after, commit, env, now)
+    except Exception as e:  # botocore's errors: the first fetches end, written and told, rather than stop unsaid
+        status = {"town": current["town"], "state": "stopped", "runs": int(current.get("first_run", 1)),
+                  "why": f"run {current.get('first_run', 1)} ended, but the next couldn't be sent: {type(e).__name__}: {e}",
+                  "waiting": waiting, "run": str(current["run"]).split("~")[0],
+                  "at": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds")}
+        if prefix:
+            first_status(s3, env.get("TOWN_DATA_BUCKET", ""), prefix, status)
+        first_told(sns, env.get("ALERTS_TOPIC_ARN", ""), status)
+        print(f"::error::First fetches of {current['town']}: {status['why']}")
+        return "stopped"
+
+
+def first_after(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, ok: bool, prefix: str,
+                after: float, commit: str, env, now: float) -> str:
     nxt, state, why = first_next(current, waiting, failed, ok)
     if nxt is not None:
+        if commit:
+            nxt["commit"] = commit
         if after > now:
             nxt["not_before"] = int(after)
         if not hand_over(table, current, nxt, now):
@@ -601,6 +644,7 @@ def main() -> int:
     a.add_argument("--not-saved", action="store_true", help="the run's data wasn't saved")
     a.add_argument("--after", type=float, default=0, help="the earliest the next item may run (epoch seconds)")
     a.add_argument("--prefix", default="", help="the town's prefix in the town data bucket")
+    a.add_argument("--commit", default="", help="the network's commit the next run is at (main's latest)")
     e = sub.add_parser("ended")
     e.add_argument("why")
     e.add_argument("--prefix", default="")
@@ -649,7 +693,8 @@ def main() -> int:
             first_told(sns, os.environ.get("ALERTS_TOPIC_ARN", ""), status)
             return 0
         waiting = int(args.waiting) if args.waiting.isdigit() else None
-        again(sqs, daily_table(), s3, sns, current, waiting, args.failed, not args.not_saved, args.prefix, args.after)
+        again(sqs, daily_table(), s3, sns, current, waiting, args.failed, not args.not_saved, args.prefix, args.after,
+              args.commit)
     elif args.command == "follow":
         batch_id = str(json.loads(args.batch_file.read_text()).get("id") or "")
         why = follow(sqs, item(), batch_id, time.time()) if batch_id else "the batch file names no batch"
