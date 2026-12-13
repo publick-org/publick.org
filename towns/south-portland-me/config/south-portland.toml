@@ -1,0 +1,369 @@
+# Site configuration for South Portland, Maine. Everything town-specific lives
+# here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Started on 2026-12-13 by the engine's helper (python -m pipeline.new_town),
+# from Lewiston's config.
+# The City Council and the city's boards and committees post their meetings,
+# agendas, and minutes on the city's Diligent Community portal
+# (southportland-gov.community.diligentoneplatform.com, "Agendas & Minutes" on
+# the city's homepage), read as [diligent_meetings], as Portland's Board of
+# Public Education's is: a meeting is listed there before its agenda is
+# published. The council's agendas are Word documents the portal prints to PDF;
+# its minutes are text PDFs. The Board of Education posts its agendas, meeting
+# packets, and minutes (titled "Summary", under "Approved Minutes") as Google
+# Drive files linked from a table on the South Portland School Department's
+# School Board page (Apptegy), read as [page_meetings]: a meeting is listed
+# once its agenda or packet is posted there. Its
+# committees (Finance, Policy, Buildings & Grounds) post theirs in Google Drive
+# folders the engine doesn't read yet, so they're left out. South Portland
+# Community Television (SPC-TV) records the council's, the Board of
+# Education's, and several boards' meetings on its TelVue player ([recordings]).
+# The city takes requests through its own Citizen Request Portal, which
+# publishes no data (no 311 section).
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "South Portland Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "South Portland "
+domain = "south-portland-me.publick.org"
+tagline = "Public data on how South Portland, Maine decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to city government in South Portland, Maine"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "south-portland-me@publick.org"
+user_agent = "south-portland-me.publick.org (+https://south-portland-me.publick.org/about/)"
+
+# From the city website's stylesheets (www.southportland.gov): its teal
+# (#007864, 52 uses) as primary and its dark teal (#00313c, 89 uses) as
+# primary_dark, the header and footer colors; its rust (#bd472a, 30 uses) as
+# the accent; primary_soft a light tint of primary. Each passes every pair in
+# the engine's site/color-pairs.toml (python -m pipeline.contrast; on white,
+# 5.4, 14.0, 5.1 to 1).
+[site.colors]
+primary = "#007864"
+primary_dark = "#00313c"
+primary_soft = "#e6f2f0"
+accent = "#bd472a"
+
+[town]
+name = "South Portland"
+state_abbr = "ME"
+official_site = "https://www.southportland.gov"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "When the City Council, the Board of Education, and the city's boards and committees meet, with agendas, and minutes from January 2026 on."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "South Portland Public Schools' graduation rate, absenteeism, state test results, and spending per pupil, with the state's."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "City budget"
+nav = "Budget"
+summary = "The city's tax rate and what the property tax raises, compared with Maine's other towns, and the average single-family tax bill."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The City Council, its mayor, and the Board of Education, by office and by district, and how to reach them."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "south-portland-me"
+
+# Public meetings, from the city's Diligent Community portal
+# ([diligent_meetings] below) and the school department's website.
+[meetings]
+calendar_url = "https://southportland-gov.community.diligentoneplatform.com/Portal/"
+archive_url = "https://southportland-gov.community.diligentoneplatform.com/Portal/"
+archive_name = "city's Diligent Community portal"
+governing_body = "City Council"
+# The home page always shows these in full, with the governing body.
+main_boards = ["Board of Education", "Planning Board"]
+
+[meetings.aliases]
+# Names the engine doesn't fix itself (python -m pipeline.listings): none are
+# needed in the current listings.
+
+# The city's boards on its Diligent Community portal, every public body the
+# city posts there. A meeting's board is the longest name below found in the
+# meeting's name ("CITY COUNCIL WORKSHOP (HYBRID)", "Planning Board Meeting
+# (In-Person and Remote, i.e. HYBRID)"), else its meeting type's. The portal
+# files some meetings under another body's type (the Willard Beach Paid Parking
+# Working Group's under "Dogs and Public Spaces Advisory Committee"), so names
+# come first. The Mahoney City Center Committee's subcommittees are named "M3C
+# ..." on the portal. The Economic Development Committee's business awards
+# celebration isn't a meeting.
+[diligent_meetings]
+page_url = "https://southportland-gov.community.diligentoneplatform.com/Portal/"
+source_name = "City of South Portland"
+since = "2026-01-01"
+exclude_pattern = '\bAwards Celebration\b'
+
+[diligent_meetings.bodies]
+"City Council" = "City Council"
+"Planning Board" = "Planning Board"
+"Board of Appeals" = "Board of Appeals"
+"Board of Assessment Review" = "Board of Assessment Review"
+"Board of Health" = "Board of Health"
+"Civil Service Commission" = "Civil Service Commission"
+"Conservation Commission" = "Conservation Commission"
+"Human Rights Commission" = "Human Rights Commission"
+"Affordable Housing Committee" = "Affordable Housing Committee"
+"Age Friendly South Portland" = "Age Friendly South Portland"
+"Bicycle-Pedestrian Advisory Committee" = "Bicycle-Pedestrian Advisory Committee"
+"Community Development Advisory Committee" = "Community Development Advisory Committee"
+"Comprehensive Plan Committee" = "Comprehensive Plan Committee"
+"Economic Development Committee" = "Economic Development Committee"
+"Historic Preservation Committee" = "Historic Preservation Committee"
+"Landcare Management Advisory Committee" = "Landcare Management Advisory Committee"
+"Library Advisory Board" = "Library Advisory Board"
+"Mahoney City Center Committee" = "Mahoney City Center Committee"
+"M3C Communications Subcommittee" = "Mahoney City Center Committee Communications Subcommittee"
+"M3C Communication Meeting" = "Mahoney City Center Committee Communications Subcommittee"
+"M3C Funding Subcommittee" = "Mahoney City Center Committee Funding Subcommittee"
+"Mahoney City Center Funding Subcommittee" = "Mahoney City Center Committee Funding Subcommittee"
+"M3C Guiding Principles Subcommittee" = "Mahoney City Center Committee Guiding Principles Subcommittee"
+"M3C Meeting" = "Mahoney City Center Committee"
+"Open Space Acquisition Committee" = "Open Space Acquisition Committee"
+"Public Arts Committee" = "Public Arts Committee"
+"Transit Advisory Committee" = "Transit Advisory Committee"
+"Waste Reduction Committee" = "Waste Reduction Committee"
+"Willard Beach Paid Parking Working Group" = "Willard Beach Paid Parking Working Group"
+"Dogs and Public Spaces Advisory Committee" = "Dogs and Public Spaces Advisory Committee"
+"Willard Beach Master Plan Committee" = "Willard Beach Master Plan Committee"
+
+# The Board of Education's meetings, from the "Board Activities" table on the
+# South Portland School Department's School Board page (Apptegy): a row a
+# meeting, its first column the meeting's name and date ("Regular Meeting:
+# Monday, November 9, 2026"), then its agenda or meeting packet ("November
+# Meeting Packet", "Workshop Agenda"), its recording, its slides, and its
+# minutes, which the board titles "Summary" ("October Meeting Summary") under
+# the column "Approved Minutes". All are Google Drive files. The page also has
+# older school years' lists, whose links name no year ("September 16 - Regular
+# Meeting"): links whose label isn't one of the table's kinds are left out, so
+# they aren't taken for the meeting of the last date written above them (a
+# committee's next date). The joint inauguration with the City Council is the
+# board's too.
+[page_meetings]
+page_url = "https://www.spsdme.org/page/school-board"
+source_name = "South Portland School Department"
+since = "2026-01-01"
+body = "Board of Education"
+name_columns = ["Meeting Date"]
+agenda_pattern = '\bagenda\b|\bpacket\b'
+minutes_pattern = '\bminutes\b|\bsummary\b'
+exclude_pattern = '^(?!.*\b(?:agenda|packet|recording|slides|summary|minutes)\b)'
+
+[page_meetings.bodies]
+"School Board Inauguration" = "Board of Education"
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "south-portland-me"
+
+# The town's data folder is kept in the town data bucket alone, not in git:
+# each run pulls it from the bucket and saves it there (the engine's
+# pipeline/town_data.py; .github/scripts/town-data.sh). Its README.md and
+# static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
+[runs]
+recordings = "aws"
+daily = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history.
+[summaries]
+since = "2026-09-01"
+
+# The meetings below, transcribed from their recordings for a summary the day
+# after, until the minutes come (the engine's pipeline/recordings.py).
+[recordings]
+since = "2026-12-13"
+
+# South Portland Community Television's TelVue player, which the city's
+# homepage and its City Council page link ("Watch Council Meetings & More"): a
+# playlist a body, each recording titled with the board and the date ("South
+# Portland City Council - December 8 2026", "South Portland Board of Education
+# - November 9 2026"). Read: the City Council (4006), the Board of Education
+# (4004), the Planning Board (4007), the Mahoney City Center Committee (11296),
+# the Board of Appeals (4005), the Board of Assessment Review (4014), the
+# Comprehensive Plan Committee (10187), and the Economic Development Committee
+# (4010). The station's other playlists are departments' programs, not
+# meetings. The same recordings are also on its Vimeo channel.
+[[recordings.sources]]
+platform = "telvue"
+player = "NzN-Z2CpIDNbXMWB16nIzGKjRlHJozGq"
+playlists = [4006, 4004, 4007, 11296, 4005, 4014, 10187, 4010]
+boards = "listed"
+
+# The council's City Council page ("How to Participate" and "City Council
+# Standing Rules").
+[participation."City Council"]
+comment = "Anyone may speak for up to three minutes on each agenda item, including workshop items. At business meetings there are also two Citizens Discussion periods for any item on or off the agenda; each three-minute comment must be on a different topic. Meetings and workshops are at 6:30 p.m. in the City Hall Council Chambers unless noted."
+written = "Councilors can be emailed together at citycouncil@southportland.gov, or written to care of the City Clerk, 25 Cottage Road, South Portland, ME 04106. Because of their number, emails and letters may not be read into the record during public comment."
+source_title = "City Council (City of South Portland)"
+source_url = "https://www.southportland.gov/411/City-Council"
+video_title = "SPC-TV, live on Spectrum channel 2 and on its TelVue player"
+video_url = "https://videoplayer.telvue.com/player/NzN-Z2CpIDNbXMWB16nIzGKjRlHJozGq"
+
+# No [[glossary]] of the city's own: the state's and the network's terms cover
+# its agendas so far.
+
+# Schools: the Department of Education's ESSA Dashboard, where the district is
+# "South Portland Public Schools" (the South Portland School Department).
+[schools]
+doe_district = "South Portland Public Schools"
+district_name = "South Portland Public Schools"
+
+# Tax rate, property tax, and the city's budget (pipeline/states/me/), from
+# Maine Revenue Services' figures, where the city is "SOUTH PORTLAND"; the
+# average single-family bill is calculated from them and the Maine GeoLibrary's
+# parcel table, where South Portland is GEOCODE 05220 and codes its
+# single-family homes 1010, "SINGLE FAM" in the city's assessing database
+# (gis.vgsi.com/southportlandme). The city's own budget books are in its
+# Archive Center (Municipal Budgets).
+[finance]
+mrs_municipality = "South Portland"
+megis_geocode = "05220"
+single_family_use = ["1010"]
+budget_documents_url = "https://www.southportland.gov/Archive.aspx?AMID=46"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids).
+[housing]
+bps_place = "71990"
+census_geo = "16000US2371990"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CT2371990000000, South Portland city, ME). City rates are not seasonally
+# adjusted; the state series is shown for context.
+[labor]
+local_series = "LAUCT237199000000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (city's Diligent Community portal)", file = "meetings/diligent_status.json", max_days = 2 },
+  { label = "Board of Education meetings (school department website)", file = "meetings/page_status.json", max_days = 2 },
+]
+
+# The city's Report a Concern page leads to its Citizen Request Portal
+# (arcweb.southportland.org/CitizenRequestPortal). SeeClickFix has no place
+# named for South Portland.
+[absences]
+311 = "The city takes requests through its own Citizen Request Portal, which publishes no data on them."
+
+# Who represents you (the Officials page). Kept by hand from official city and
+# school websites; checked is the date the list was last checked against them.
+# Only city- and school-issued email addresses (the school department's page
+# also lists members' own phone numbers, which are left out). Each of the five
+# districts elects a councilor and a Board of Education member, and each body
+# has two at-large seats (the City Council page; the board's Members of the
+# Board page). The district file is
+# data/static/south-portland-districts-2020.geojson: the five council districts
+# from the city's own GIS (its Council Districts layer, boundary date October
+# 5, 2020), with each district's 2020 population from the census blocks.
+[officials]
+checked = "2026-12-13"
+# The City Council page: "Elections are held in November", for staggered
+# three-year terms; the November 3, 2026 election was the Tuesday after the
+# first Monday. The next is November 2, 2027, for the seats whose terms end in
+# December 2027.
+next_election = "2027-11-02"
+wards_file = "south-portland-districts-2020.geojson"
+wards_publisher = "the City of South Portland"
+wards_year = 2020
+wards_url = "https://services5.arcgis.com/OpN4013XQ19WlWn4/arcgis/rest/services/Council_Districts/FeatureServer/1"
+
+# Members and seats as the City Council page and the city's news of December
+# 10, 2026 ("2026/27 City Council and Board of Education") list them; email
+# addresses and terms from each councilor's entry in the city's staff
+# directory. The City Clerk's official results of November 3, 2026 re-elected
+# Carter Scott (District One) and Elyse Tipton (District Five) and elected
+# Ellen Clancy (District Two), each for three years, so their terms end in
+# December 2029 (the directory still gives the old end for the first two). The
+# council chooses the mayor from among its members.
+[[officials.bodies]]
+name = "City Council"
+url = "https://www.southportland.gov/411/City-Council"
+note = "Seven councilors elected for staggered three-year terms: one from each of the five districts and two at-large. The council chooses the mayor from among its members."
+members = [
+  { name = "Carter Scott", seat = "District 1", ward = 1, term_ends = "2029-12", email = "cscott@southportland.gov" },
+  { name = "Ellen Clancy", seat = "District 2", ward = 2, term_ends = "2029-12", email = "eclancy@southportland.gov" },
+  { name = "Misha C. Pride", seat = "District 3", ward = 3, term_ends = "2027-12", email = "mpride@southportland.gov" },
+  { name = "Jessica L. Walker", seat = "District 4", ward = 4, term_ends = "2027-12", email = "jwalker@southportland.gov" },
+  { name = "Elyse Tipton", seat = "District 5", ward = 5, term_ends = "2029-12", email = "etipton@southportland.gov" },
+  { name = "Richard T. Matthews", seat = "At-large", role = "Mayor", term_ends = "2028-12", email = "rmatthews@southportland.gov" },
+  { name = "Natalie West", seat = "At-large", term_ends = "2028-12", email = "nwest@southportland.gov" },
+]
+
+# Members, officers, seats and email addresses as the school department's
+# Members of the Board page and the city's news of December 10, 2026 list
+# them; terms from that page. The City Clerk's official results of November 3,
+# 2026 elected Eleni Richardson and Stephanie Edwards at-large, and Carlton
+# Parsons to District Five for the unexpired term ending in December 2027 (the
+# ballot); the board's page gives 2029 for Parsons, so his term's end is left
+# out. Its two student representatives don't vote and aren't listed.
+[[officials.bodies]]
+name = "Board of Education"
+url = "https://www.spsdme.org/page/members-of-the-board"
+note = "Seven members elected for three-year terms: one from each of the five districts and two at-large."
+members = [
+  { name = "Daniel Feller", seat = "District 1", ward = 1, term_ends = "2028-12", email = "fellerda@spsdme.org" },
+  { name = "Tyler Smith", seat = "District 2", ward = 2, role = "Board Vice Chair", term_ends = "2028-12", email = "smithty@spsdme.org" },
+  { name = "Rosemarie DeAngelis", seat = "District 3", ward = 3, term_ends = "2027-12", email = "deangero@spsdme.org" },
+  { name = "George Risch", seat = "District 4", ward = 4, term_ends = "2027-12", email = "rischge@spsdme.org" },
+  { name = "Carl Parsons", seat = "District 5", ward = 5, email = "parsonca@spsdme.org" },
+  { name = "Eleni Richardson", seat = "At-large", role = "Board Chair", term_ends = "2029-12", email = "richarel@spsdme.org" },
+  { name = "Stephanie Edwards", seat = "At-large", term_ends = "2029-12", email = "edwardste@spsdme.org" },
+]
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]
