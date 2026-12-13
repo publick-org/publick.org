@@ -28,12 +28,16 @@ on:
       - scripts/data_readmes.py
       - scripts/test_data_readmes.py
       - .github/workflows/data-readme.yml
+      # The script reads the engine's town_data and data_readme: a new engine is tested with it.
+      - engine-version
   push:
     branches: [main]
     paths:
       - scripts/data_readmes.py
       - scripts/test_data_readmes.py
       - .github/workflows/data-readme.yml
+      # The script reads the engine's town_data and data_readme: a new engine is tested with it.
+      - engine-version
 
 permissions:
   contents: read
@@ -133,8 +137,11 @@ jobs:
           TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
           DIFFS: ${{ runner.temp }}/readme-diffs.txt
         run: |
-          status=0
-          python scripts/data_readmes.py --write --diffs "$DIFFS" | tee "$RUNNER_TEMP/readme-check.txt" || status=${PIPESTATUS[0]}
+          # The script's own status, not tee's (a step's shell has no pipefail).
+          set +e
+          python scripts/data_readmes.py --write --diffs "$DIFFS" | tee "$RUNNER_TEMP/readme-check.txt"
+          status=${PIPESTATUS[0]}
+          set -e
           echo "status=$status" >> "$GITHUB_OUTPUT"
           written=$(sed -n 's|^Wrote towns/\([^/]*\)/data/README.md$|\1|p' "$RUNNER_TEMP/readme-check.txt" | paste -sd ' ' -)
           echo "written=$written" >> "$GITHUB_OUTPUT"
@@ -167,8 +174,11 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git switch -C "$BRANCH"
-          for town in $WRITTEN; do git add "towns/$town/data/README.md"; done
-          git commit -qm "Write the data READMEs of $(wc -w <<< "$WRITTEN") towns with pipeline/data_readme.py"
+          # $WRITTEN is town folders, space-separated, unquoted on purpose.
+          # shellcheck disable=SC2086
+          git add -- $(printf 'towns/%s/data/README.md ' $WRITTEN)
+          count=$(wc -w <<< "$WRITTEN")
+          git commit -qm "Write data READMEs with pipeline/data_readme.py ($count)"
           # Pushed only when it changes what the branch has, so an open pull request's checks aren't started over.
           if git fetch -q --depth=1 origin "$BRANCH" 2>/dev/null \
               && [ "$(git rev-parse FETCH_HEAD^{tree})" = "$(git rev-parse HEAD^{tree})" ] \
@@ -177,7 +187,13 @@ jobs:
             exit 0
           fi
           git push -f origin "$BRANCH"
-          list=$(printf -- '- `towns/%s/data/README.md`\n' $WRITTEN)
+          # A pull request's description holds 65,536 characters: the towns are listed while they're few.
+          if [ "$count" -le 200 ]; then
+            # shellcheck disable=SC2086
+            list=$(printf -- '- `towns/%s/data/README.md`\n' $WRITTEN)
+          else
+            list="$count towns' READMEs: the commit has each."
+          fi
           body="Each town's \`data/README.md\` as the engine's \`pipeline/data_readme.py\` ($engine) writes it, from the town's config and the files its data folder has in the town data bucket: missing, or written by the tool and since changed.
 
           $list

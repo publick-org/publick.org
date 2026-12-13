@@ -9,10 +9,13 @@ import hashlib
 import io
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -117,6 +120,25 @@ class DataReadmes(unittest.TestCase):
         self.assertEqual(status, 0, out)
         self.assertIn("1 ok", out)
 
+    def test_many_towns_at_once(self):
+        # Each town's thread at once, with a bucket slow to answer: the report stays on stdout, every town's.
+        towns = self.root / "towns"
+        for i in range(24):
+            shutil.copytree(towns / TOWN, towns / f"copy{i}-ma")
+        client = self.bucket(self.FILES)
+        slow = client.get_object
+        client.get_object = lambda **kw: (time.sleep(random.random() / 50), slow(**kw))[1]
+        real = sys.stdout
+        status, out = self.run_main(client, "--write")
+        self.assertIs(sys.stdout, real)
+        self.assertEqual(out.count("\nWrote towns/"), 25)
+        self.assertIn("25 missing", out)
+
+    def test_file_listed_by_another_writer(self):
+        # A recordings file the daily manifest still lists (moved between writers), as a pull takes it.
+        client = self.bucket({**self.FILES, "meetings/recordings.json": b"{}"})
+        self.assertIn("`meetings/recordings.json`", self.check(client)["text"])
+
     def test_reads_names_not_files(self):
         client = self.bucket(self.FILES)
         self.check(client)
@@ -159,7 +181,7 @@ class DataReadmes(unittest.TestCase):
     def test_bucket_not_read(self):
         status, out = self.run_main(Bucket(error=Denied()))
         self.assertEqual(status, 1)
-        self.assertIn(f"::error::{TOWN}: its data folder's files couldn't be listed", out)
+        self.assertIn(f"::error::{TOWN}: its README couldn't be checked", out)
 
     def test_town_in_git(self):
         text = self.config_file.read_text()

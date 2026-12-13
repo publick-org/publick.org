@@ -59,11 +59,13 @@ def store_names(store: town_data.Store) -> tuple[set[str], dict] | None:
     daily = manifests["daily"]
     if daily is None or town_data.unfinished(daily) or town_data.LAST not in (daily.get("files") or {}):
         return None
+    # As town_data.pull() takes them: each file the store keeps, from its owner's manifest where that lists it,
+    # else from another's (a file an engine moved to another writer, before that writer has saved).
     entries = {}
     for writer, manifest in manifests.items():
         for name, entry in ((manifest or {}).get("files") or {}).items():
-            if town_data.owned(name, writer):
-                entries.setdefault(name, entry)
+            if town_data.kept_here(name) and (name not in entries or town_data.owner(name) == writer):
+                entries[name] = entry
     return set(entries), entries
 
 
@@ -93,7 +95,9 @@ def folder_of(names: set[str], into: Path, static: Path) -> None:
 
 
 def expected(root: Path, folder: str, config: dict, client) -> str | None:
-    """What data_readme would write for the town, or None if a "store" town has no finished run yet."""
+    """What data_readme would write for the town, or None if a "store" town has no finished run yet. Its table is
+    made from which files the folder has, and the contents of place.json alone (data_readme.rows()): if the engine
+    comes to read another file's contents, read it here as place.json is."""
     data = root / network.TOWNS / folder / "data"
     store_only = (config.get("town_data") or {}).get("mode") == "store"
     with tempfile.TemporaryDirectory() as tmp:
@@ -123,11 +127,9 @@ def check(root: Path, folder: str, config: dict | str, client) -> dict:
     if isinstance(config, str):
         return {"town": folder, "state": "failed", "why": f"its config couldn't be read: {config}"}
     try:
-        # town_data's warnings are on stdout, where this command's report is: here, stderr.
-        with redirect_stdout(sys.stderr):
-            text = expected(root, folder, config, client)
-    except (town_data.TownDataError, subprocess.CalledProcessError, SystemExit, OSError, ValueError, KeyError) as e:
-        return {"town": folder, "state": "failed", "why": str(e) or type(e).__name__}
+        text = expected(root, folder, config, client)
+    except (Exception, SystemExit) as e:  # one town's failure is its own, never the others'
+        return {"town": folder, "state": "failed", "why": f"{type(e).__name__}: {e}"}
     if text is None:
         return {"town": folder, "state": "not_run"}
     if not readme.exists():
@@ -166,20 +168,22 @@ def main() -> int:
                              "listed.")
         client = town_data.make_client()
 
-    with ThreadPoolExecutor(town_data.AT_ONCE) as pool:
+    # town_data's warnings are on stdout, where this command's report is: here, stderr. Around the pool, not in
+    # each town's thread, since redirect_stdout swaps sys.stdout for the whole process.
+    with redirect_stdout(sys.stderr), ThreadPoolExecutor(town_data.AT_ONCE) as pool:
         results = list(pool.map(lambda f: check(root, f, configs[f], client), folders))
 
     counts: dict[str, int] = {}
-    diffs = []
+    # The differences to act on first, then those of READMEs written by hand.
+    diffs: dict[bool, list[str]] = {True: [], False: []}
     for r in results:
         counts[r["state"]] = counts.get(r["state"], 0) + 1
         town, state = r["town"], r["state"]
         if state == "failed":
-            print(f"::error::{town}: its data folder's files couldn't be listed, so its README wasn't checked: "
-                  f"{r['why']}")
+            print(f"::error::{town}: its README couldn't be checked: {r['why']}")
         elif state == "not_run":
-            print(f"::notice::{town}: no finished run in the town data bucket yet, so its README can't be written; "
-                  "it is once the first run has saved.")
+            print(f"::notice::{town}: the town data bucket has no finished daily run of it (no daily manifest "
+                  "listing data/run.json), so its README can't be worked out yet.")
         elif state == "missing":
             print(f"::error::{town}: no data/README.md.")
         elif state == "drift":
@@ -188,14 +192,14 @@ def main() -> int:
             print(f"::notice::{town}: data/README.md was written by hand and differs from what "
                   "pipeline/data_readme.py writes for it; it's left as it is.")
         if r.get("diff"):
-            diffs.append(r["diff"])
+            diffs[state == "drift"].append(r["diff"])
         if args.write and state in ("missing", "drift"):
             path = root / network.TOWNS / town / "data" / data_readme.FILE
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(r["text"], encoding="utf-8")
             print(f"Wrote towns/{town}/data/README.md")
     if args.diffs:
-        args.diffs.write_text("".join(diffs), encoding="utf-8")
+        args.diffs.write_text("".join(diffs[True] + diffs[False]), encoding="utf-8")
     print(", ".join(f"{n} {state}" for state, n in sorted(counts.items())) or "No towns.")
     return 1 if any(r["state"] in ("failed", "missing", "drift") for r in results) else 0
 
