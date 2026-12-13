@@ -330,6 +330,24 @@ platform = "youtube"
 channel = "UCeKi5Rwk6gS_3mfIUPa3F_A"
 boards = "listed"
 
+# The same channel, for the titles that name a board as the city doesn't:
+# "Brockton Board Of Appeals December 8, 2026", "Brockton Special License
+# Board December 3, 2026", and the School Committee's subcommittees without
+# "Committee" ("Brockton School Finance SubCommittee December 1, 2026",
+# "Brockton School Security Transport SubCommittee October 20, 2026",
+# "Brockton School Building Naming SubCommittee October 6, 2026"). A video is
+# kept once, whichever source finds it.
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCeKi5Rwk6gS_3mfIUPa3F_A"
+
+[recordings.sources.boards]
+"Zoning Board of Appeals" = '\bBoard of Appeals?\b'
+"License Commission" = '\bLicense Board\b'
+"School Committee Finance Subcommittee" = '\bSchool Finance Sub-?committee\b'
+"School Committee Security, Safety and Transportation Subcommittee" = '\bSchool Security\b.*\bTransport'
+"School Committee Building Naming Subcommittee" = '\bBuilding Naming Sub-?committee\b'
+
 # School district figures from the state's education data portal (DESE).
 [schools]
 district_code = "00440000"
