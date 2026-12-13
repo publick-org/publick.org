@@ -250,6 +250,7 @@ since = "2026-01-01"
 board = "School Committee"
 committees = [
   "School Committee Non-Certified Negotiations Subcommittee",
+  "School Committee Certified Negotiations Subcommittee",
   "School Committee Finance Subcommittee",
   "School Committee Bid Review Subcommittee",
   "School Committee Accounts Review Subcommittee",
@@ -269,13 +270,18 @@ committees = [
 "Mental Health & Wellbeing" = "School Committee Mental Health and Well Being Subcommittee"
 
 # The School Committee's minutes, linked from the district's School Committee
-# page under "Meeting Minutes" ("SC Minutes October 20, 2026"), a school year
-# at a time; earlier years are in its archive.
+# page under "Meeting Minutes" ("SC Minutes October 20, 2026"), the current
+# school year's, and from its Agenda/Minutes Archive's page of the year before
+# (other_pages; "SC Minutes June 2, 2026"), some of them Word files. A new
+# school year's archive page is added each July. The year's meeting schedule,
+# linked on the same page, isn't a meeting.
 [page_meetings]
-page_url = "https://www.bpsma.org/apps/pages/index.jsp?uREC_ID=4408287&type=d"
+page_url = "https://www.bpsma.org/apps/pages/index.jsp?uREC_ID=4408287&type=d&pREC_ID=2636982"
+other_pages = ["https://www.bpsma.org/apps/pages/index.jsp?uREC_ID=4410775&type=d&pREC_ID=2753897"]
 source_name = "Brockton Public Schools"
-since = "2026-07-01"
+since = "2026-01-01"
 body = "School Committee"
+exclude_pattern = 'Schedule'
 
 # Agenda and minutes PDFs live in the network's documents bucket, not in git
 # (see pipeline/documents.py for its keys or credentials).
