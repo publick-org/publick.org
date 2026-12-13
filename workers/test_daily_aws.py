@@ -501,14 +501,27 @@ class VendorGate(unittest.TestCase):
         # Its job's keeper renews it every KEEP_EVERY: past the lease, it's still held.
         for _ in range(6):
             self.clock.t += d.KEEP_EVERY
-            self.assertEqual(d.renew(self.table, "job-1", clock=self.clock), 1)
+            self.assertEqual(d.renew(self.table, "job-1", clock=self.clock, alive=lambda h: True), 1)
         self.assertFalse(self.take("b", "job-2"))
         # The job is killed: no more renewals, and the turn is free within the lease, not hours.
         self.clock.t += d.LEASE_SECONDS - d.GATE_WAIT + 1
         self.assertTrue(self.take("b", "job-2"))
         self.assertLess(d.LEASE_SECONDS, 3600)
         # Another job's keeper renews nothing of it.
+        self.assertEqual(d.renew(self.table, "job-1", clock=self.clock, alive=lambda h: True), 0)
+
+    def test_a_dead_process_turn_isnt_renewed(self):
+        import os
+        import socket
+        here = socket.gethostname()
+        self.assertTrue(d.running(f"{here}:{os.getpid()}:abc"))
+        self.assertFalse(d.running(f"other-machine:{os.getpid()}:abc"))
+        self.assertFalse(d.running(f"{here}:999999999:abc"))
+        # A step killed at its timeout left its turn: its job's keeper doesn't keep it up.
+        self.assertTrue(self.take(f"{here}:999999999:abc", "job-1"))
         self.assertEqual(d.renew(self.table, "job-1", clock=self.clock), 0)
+        self.clock.t += d.LEASE_SECONDS + 1
+        self.assertTrue(self.take("b", "job-2"))
 
     def test_release_lets_the_next_town_in(self):
         self.assertTrue(self.take("a", "job-1"))
@@ -546,6 +559,8 @@ class PutOff(unittest.TestCase):
         self.assertEqual((nxt["kind"], nxt["steps"], nxt["busy_attempt"], nxt["not_before"]),
                          ("daily", ["Fetch Open Meetings portal meetings"], 1, 1000 + d.BUSY_WAIT[0]))
         self.assertTrue(nxt["deploy"] and nxt["fetch"])
+        # No summaries batch of its own: the run it follows collects the day's.
+        self.assertNotIn("batch", nxt)
         # Its own id: not taken for the item it follows, nor for its own later attempts.
         self.assertNotEqual(nxt["_dedup"], d.dedup(self.item))
         nxt.pop("_dedup")

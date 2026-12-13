@@ -285,7 +285,7 @@ town_data push || give_up "$TOWN's run finished but its data couldn't be pushed.
 
 # Summaries sent as a batch are collected once it's due: a collect, behind this item in the town's group.
 followed=""
-if [ "$KIND" != publish ] && [ -n "$BATCH" ] && [ -f "$data/summary-batch.json" ]; then
+if [ "$KIND" != publish ] && [ -n "$BATCH" ] && [ "${#STEPS[@]}" = 0 ] && [ -f "$data/summary-batch.json" ]; then
   if aws_py follow "$data/summary-batch.json"; then followed=1; else status=1; fi
 fi
 first_again

@@ -44,7 +44,7 @@ and the commands its workers use.
     gate      (the engine's PUBLICK_VENDOR_GATE) `gate acquire <vendor> <holder>` and `gate release <vendor> <holder>`:
               a turn at a vendor that limits how many towns read it at once (workers/vendor-limits.json, a vendor's
               name to its limit), held in the daily table until released or its lease runs out (LEASE_SECONDS,
-              renewed by keep while the job that took it runs: AWS_BATCH_JOB_ID). A vendor with no limit of its own
+              renewed by keep while the job that took it runs, AWS_BATCH_JOB_ID, and its process too). A vendor with no limit of its own
               is limited only by how many towns run at once: nothing is asked.
     busy      (a worker, after a daily item's run) `busy REPORT`: the steps of the run's update (the town's report)
               that found their vendor's turns all taken, put on the queue as the town's daily item for those steps
@@ -88,6 +88,7 @@ import json
 import math
 import os
 import random
+import socket
 import sys
 import time
 from datetime import datetime, timezone
@@ -103,7 +104,8 @@ IMAGE_EVERY = 30
 # How long an item stays hidden after each keep: past the next keep, so a worker that stops keeping it (killed)
 # gives it back soon after.
 KEEP_SECONDS = 1800
-KEEP_EVERY = 600
+# Every 5 minutes: the vendor turns a job holds (renew()) outlast three missed renewals of their LEASE_SECONDS.
+KEEP_EVERY = 300
 # How long a stopped worker's item stays hidden for Batch's next attempt: a Spot instance's replacement can wait.
 HOLD_SECONDS = 3 * 3600
 # How long a finished item's record is kept: longer than the queue keeps an item (4 days).
@@ -822,8 +824,26 @@ def release(table, vendor: str, holder: str, clock=time.time, tries: int = 5) ->
             return
 
 
-def renew(table, job: str, clock=time.time, tries: int = 5) -> int:
-    """Each turn the job holds, at each vendor given a limit, renewed for LEASE_SECONDS from now; how many."""
+def running(holder: str, host: str | None = None) -> bool:
+    """Whether a holder (the engine's VendorGate: "<host>:<pid>:<id>") is a process still running on this machine.
+    A step's process killed at its timeout never gives its turn back (atexit isn't run), and a job's earlier attempt
+    (the same job id, after a Spot interruption) ran on another machine: neither is renewed."""
+    name, _, rest = holder.partition(":")
+    pid = rest.partition(":")[0]
+    if name != (host or socket.gethostname()) or not pid.isdigit():
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def renew(table, job: str, clock=time.time, tries: int = 5, alive=running) -> int:
+    """Each turn the job holds, at each vendor given a limit, whose process still runs, renewed for LEASE_SECONDS
+    from now; how many."""
     renewed = 0
     for vendor in limits():
         key = f"vendor:{vendor}"
@@ -831,7 +851,7 @@ def renew(table, job: str, clock=time.time, tries: int = 5) -> int:
             now = clock()
             found = table.get_item(Key={"key": key}, ConsistentRead=True).get("Item") or {}
             holders, jobs = live(found, now)
-            mine = [h for h, j in jobs.items() if j == job]
+            mine = [h for h, j in jobs.items() if j == job and alive(h)]
             if not mine:
                 break
             holders.update({h: int(now + LEASE_SECONDS) for h in mine})
@@ -853,8 +873,10 @@ def defer(sqs, current: dict, steps: list[str], now: float, env=os.environ, wait
     attempt = int(current.get("busy_attempt", 0)) + 1
     if attempt > BUSY_ATTEMPTS:
         return f"its vendor's turns were all taken {BUSY_ATTEMPTS} times after the first"
+    # Not a batch of its own (the run it follows sent the day's, and collects it), nor a share of the summaries'
+    # allowance: it fetches, and its documents are summarized by the town's next full run.
     keep_ = {k: v for k, v in current.items() if not k.startswith("first_") and k not in
-             ("moved", "attempt", "batch_id", "not_before", "prefix")}
+             ("moved", "attempt", "batch_id", "not_before", "prefix", "batch", "allowance_share", "backlog_share")}
     nxt = keep_ | {"kind": "daily", "fetch": True, "steps": steps, "busy_attempt": attempt,
                    "not_before": int(now + wait(*BUSY_WAIT))}
     return send(sqs, env["DAILY_QUEUE_URL"], [nxt]).get(current["town"])
