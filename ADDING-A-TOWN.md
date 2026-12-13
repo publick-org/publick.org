@@ -296,14 +296,17 @@ shows no ward map; a town with neither (Bangor) has no 311 section yet.
       60 minutes (a run's most) and the town's meetings readers have nothing
       left waiting for a later run (the engine's `python -m pipeline.waiting`:
       a reader that saves so many documents a run, newest first, can fill one
-      with agendas), or `runs` runs have. A run that couldn't
+      with agendas), or `runs` runs have. Leave `runs` empty for as many
+      as the town's backlog needs: once two runs in a row have counted what
+      they left, the drop between them is what a run reads, and what's left
+      at that pace, rounded up, is the runs left (99 in all at most). A run that couldn't
       fetch one of the town's meeting sources (`failed_calendars` in its
       `data/meetings/status.json`) stops it with an error naming them; run
       it again once the town's site answers. **Actions → Network →
       Run workflow** for the town, fetching, does one such run by hand.
       For a town on AWS (step 5, "Where it runs"), the step starts the first
       fetches and ends: they run on AWS Batch, one run after another, up to
-      `runs`, a few towns at a time in a share of the daily runs' slots, and their end
+      `runs` (or the backlog's number), a few towns at a time in a share of the daily runs' slots, and their end
       (done, or stopped and why) goes to the alerts topic. **Add a town →
       Run workflow**, step `check`, says where they stand and checks the
       agendas, from the town data bucket. Run the first fetches soon after

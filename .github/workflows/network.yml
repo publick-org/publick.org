@@ -148,9 +148,9 @@ on:
         type: boolean
         default: false
       first_runs:
-        description: "For a new town's first fetches on AWS: the most runs they take (add-town.yml's runs)"
+        description: "For a new town's first fetches on AWS: the most runs they take (add-town.yml's runs; empty: as many as the town's backlog needs)"
         type: string
-        default: "4"
+        default: ""
       catch_up:
         description: "For a new town's first runs: the percent of the month's summary budget its older documents may use in this run (empty for the usual share). Capped by the town's share of what's left of the month's budget and its own limit per run"
         type: string
@@ -1252,7 +1252,7 @@ jobs:
   # town's run record, which the home job reads: this run's, for a job done before it, else the next run's. It
   # doesn't wait for the jobs; a town still queued or running from an earlier run isn't sent again. A town's first
   # fetches (first_fetches) are one item on the first fetches' queue (FIRST_QUEUE_URL), whose worker sends the next
-  # until nothing is left waiting or first_runs have run; they fail when the town is still queued or running. Without
+  # until nothing is left waiting or first_runs (empty: as many as its backlog needs) have run; they fail when the town is still queued or running. Without
   # DAILY_ROLE it fails: a town set to "aws" isn't run.
   aws:
     needs: [plan, states, budget]
@@ -1325,16 +1325,13 @@ jobs:
           [ "$DEPLOY" = true ] && args+=(--deploy)
           [ "$SAMPLE" = true ] && args+=(--sample)
           [ -n "$FORCE" ] && args+=(--force)
-          if [ -n "$FIRST_FETCHES" ] && [ -z "$FIRST_RUNS" ]; then
-            echo "::error::A town's first fetches need first_runs, the most runs they take: not sent."
-            exit 1
-          fi
-          if [ -n "$FIRST_RUNS" ]; then
-            if ! [[ "$FIRST_RUNS" =~ ^[1-9][0-9]?$ ]]; then
-              echo "::error::first_runs is a number from 1 to 99, not '$FIRST_RUNS'."
+          # A town's first fetches: at most first_runs runs, or, with it empty, as many as its backlog needs.
+          if [ -n "$FIRST_FETCHES" ]; then
+            if [ -n "$FIRST_RUNS" ] && ! [[ "$FIRST_RUNS" =~ ^[1-9][0-9]?$ ]]; then
+              echo "::error::first_runs is a number from 1 to 99, or empty for as many as the town's backlog needs, not '$FIRST_RUNS'."
               exit 1
             fi
-            args+=(--first "$FIRST_RUNS")
+            args+=(--first "${FIRST_RUNS:-backlog}")
           fi
           [ "$FETCH" = true ] && [ "$SOURCES" != all ] && args+=(--sources "$SOURCES")
           if [ -n "$ALLOWANCE_SHARE" ]; then
