@@ -61,6 +61,22 @@ except ImportError:  # An engine from before run_record(): its run.json alone, w
     def run_record(root: Path, name: str) -> dict:
         path = root / "towns" / name / "data" / "run.json"
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+try:
+    # Whether a town's site has been put up (the engine's launch gate), and the towns whose record the town data bucket
+    # couldn't give.
+    from pipeline.network import launched, unread_records
+except ImportError:  # An engine from before the launch gate: every town with a folder is up.
+    launched = unread_records = None
+
+
+def is_launched(root: Path, name: str, record: dict) -> bool:
+    """Whether the town is listed: launched by its run record (a town not yet launched has no site), or its record
+    couldn't be read (it's listed as it was), or the engine has no launch gate."""
+    if launched is None:
+        return True
+    return name in unread_records(root) or launched(record)
+
+
 # Each town's meetings of the last four weeks with a recording found, from its run record ("recording_share").
 from pipeline import recording_share
 from zoneinfo import ZoneInfo
@@ -116,12 +132,16 @@ def load_towns(root: Path) -> list[dict]:
         configs = list((folder / "config").glob("*.toml")) if folder.is_dir() else []
         if len(configs) != 1:
             continue
+        record = run_record(root, folder.name)
+        # A town not yet launched has no site to report on.
+        if not is_launched(root, folder.name, record):
+            continue
         config = read_config(configs[0], root)
         towns.append({"folder": folder.name, "name": config["site"]["name"],
                       "url": f"https://{config['site']['domain']}", "domain": config["site"]["domain"],
                       "place": f"{config['town']['name']}, {config['town']['state']}",
                       "tz": ZoneInfo(config["site"].get("timezone", "America/New_York")),
-                      "record": run_record(root, folder.name) or None})
+                      "record": record or None})
     return towns
 
 

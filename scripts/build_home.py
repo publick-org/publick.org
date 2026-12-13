@@ -12,7 +12,8 @@ the homepage then names only SHOWN_PER_STATE of its towns, the most populous
 item, "+ 4 more", leads to the page. Once the network has INDEX_AT
 towns or more, the homepage lists only the states, each with how many towns
 and a link to its page, and every state has a page. Only live towns are
-named: a town appears once it has a folder.
+named: a town appears once it has a folder and its site has been put up (its run record, the engine's launch
+gate: a town is published once its data passes the launch check).
 
 The counts at the top (towns, boards followed, meetings in the next 7 days)
 come from each town's data/run.json, written by its daily run, never from its
@@ -71,6 +72,20 @@ except ImportError:  # An engine from before run_record(): its run.json alone, w
     def run_record(root: Path, name: str) -> dict:
         path = root / "towns" / name / "data" / "run.json"
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+try:
+    # Whether a town's site has been put up (the engine's launch gate), and the towns whose record the town data bucket
+    # couldn't give.
+    from pipeline.network import launched, unread_records
+except ImportError:  # An engine from before the launch gate: every town with a folder is up.
+    launched = unread_records = None
+
+
+def is_launched(root: Path, name: str, record: dict) -> bool:
+    """Whether the town is listed: launched by its run record (a town not yet launched has no site), or its record
+    couldn't be read (it's listed as it was), or the engine has no launch gate."""
+    if launched is None:
+        return True
+    return name in unread_records(root) or launched(record)
 
 ROOT = Path(__file__).resolve().parent.parent
 # A state with this many live towns gets its own page.
@@ -93,6 +108,8 @@ def live_towns(root: Path) -> list[dict]:
         config = read_config(configs[0], root)
         site, town = config["site"], config["town"]
         run = run_record(root, folder.name)
+        if not is_launched(root, folder.name, run):
+            continue
         towns.append({"name": site["name"], "domain": site["domain"], "url": f"https://{site['domain']}",
                       "town": town["name"], "state": town["state"], "state_abbr": town["state_abbr"].lower(),
                       "activity": run.get("activity"), "population": population(config, folder),
