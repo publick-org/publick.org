@@ -90,7 +90,7 @@
       <ul>
         <li>The server sees only the tool calls your assistant makes: the town, the words to search for, the dates. It never sees your conversation.</li>
         <li>It keeps nothing about the questions it's asked. A tool call's arguments are never logged.</li>
-        <li>For each request it logs one line: which towns it was for (every town, one state or one town), the kind of request, the tool's name, the name the app that sent it gives for itself (such as Claude-User), without its version or anything else, whether it succeeded, and how long it took. A request that fails also logs the error. It doesn't log your IP address. These lines are kept for 30 days.</li>
+        <li>For each request it logs one line: which towns it was for (every town, one state or one town), the kind of request, the tool's name, which app sent it (the short name it gives itself, such as Claude-User), whether it succeeded, and how long it took. The app's name is used only to count how the server is used. A request that fails also logs the error. It doesn't log your IP address. These lines are kept for 30 days.</li>
         <li>It makes no calls to AI models, and sends nothing about your requests to anyone else.</li>
       </ul>
       <p>What your assistant does with the answers is up to the assistant and its own privacy policy.</p>
