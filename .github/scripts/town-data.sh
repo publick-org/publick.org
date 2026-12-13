@@ -19,8 +19,9 @@
 # hour, so it must follow the timeout), TOWN_DATA_COMPARE, a folder for each "both" town's comparison of its folder
 # with the bucket (pull --compare), and TOWN_DATA_UPDATE (below). read needs only credentials that can read; given
 # TOWN_DATA_NO_ROLE=true (a pull request's run that has no role to ask for: Dependabot's, a fork's), it skips a
-# "store" town with a warning rather than block it as an error. read pulls a "store" town with no daily manifest (a new
-# town before its first fetch; or a lost manifest, or a wrong prefix) as an empty folder, with a warning.
+# "store" town with a warning rather than block it as an error. read pulls a "store" town with no daily manifest and
+# none of its data in the bucket (a new town before its first fetch; or a wrong prefix) as an empty folder, with a
+# warning.
 #
 # "both": git's copy is the one runs use, so a failure here is a warning, and the town's run and commit go on. A
 # town's daily and recordings runs are one at a time (network.yml's and recordings.yml's concurrency), so a job's
@@ -223,9 +224,9 @@ case "$command" in
         echo "::warning::$folder keeps its data in the town data bucket alone, and this run has no role for it (a Dependabot or fork pull request's), so it isn't built."
       elif [ -n "$why" ]; then
         block "$folder" "$why"
-      # --first: a town with no daily manifest is pulled as an empty folder, and built as a new town in git is.
-      # That's a new town before its first fetch, but also a lost manifest or a wrong [storage] prefix, so an empty
-      # pull is a warning naming the town. Nothing here saves to the bucket.
+      # --first: a town with no daily manifest and none of its data in the bucket is pulled as an empty folder, and
+      # built as a new town in git is. That's a new town before its first fetch, but also a wrong [storage] prefix,
+      # so an empty pull is a warning naming the town. Nothing here saves to the bucket.
       elif ! out=$(town_data "$folder" 900 pull --first); then
         echo "$out"
         block "$folder" "its data couldn't be pulled"
