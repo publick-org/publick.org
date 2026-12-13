@@ -1,0 +1,352 @@
+# Site configuration for Fall River, Massachusetts. Everything town-specific
+# lives here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Started on 2026-12-13 by the engine's helper (python -m pipeline.new_town),
+# from Westford's config.
+# The city's meetings, agendas, and minutes are on its Revize website: its
+# calendar of official meetings, and the Agendas & Minutes pages that the City
+# Council and a few boards keep. The School Committee's agendas are on the
+# same calendar. The city takes service requests through forms on its
+# website, which publish nothing, so the site has no 311 section.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Fall River Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Fall River "
+domain = "fall-river-ma.publick.org"
+tagline = "Public data on how Fall River, Massachusetts decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to city government in Fall River, Massachusetts"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "fall-river-ma@publick.org"
+user_agent = "fall-river-ma.publick.org (+https://fall-river-ma.publick.org/about/)"
+
+# From the city website's stylesheets (www.fallriverma.gov): its most used
+# color (10 uses), and a darker shade of it; primary_soft a light tint of
+# primary. Each passes every pair in the engine's site/color-pairs.toml
+# (python -m pipeline.contrast; on white, 11.0, 15.1 to 1).
+# Checked against the city's own layout stylesheet (_assets_/css/layout.css),
+# where #113d6b is also its most used color after white, beside the navy of
+# its header (#002036) and footer (#1f375f).
+[site.colors]
+primary = "#113d6b"
+primary_dark = "#0b2744"
+primary_soft = "#e7ecf0"
+
+[town]
+name = "Fall River"
+state_abbr = "MA"
+official_site = "https://www.fallriverma.gov"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "When the City Council, its committees, the School Committee, and the city's boards and commissions meet, with agendas, and minutes from July 2026 on."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Graduation, attendance, and MCAS results compared with the state."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "City budget"
+nav = "Budget"
+summary = "Where general fund money comes from and how it is spent, reserves, and the property tax limit."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, affordable housing, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The mayor, City Council, and School Committee, and how to reach them."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "fall-river-ma"
+
+# Public meetings, from the city's website (Revize): its calendar of official
+# meetings and the boards' Agendas & Minutes pages.
+[meetings]
+governing_body = "City Council"
+calendar_url = "https://www.fallriverma.gov/calendar.php"
+archive_url = "https://www.fallriverma.gov/government/city_council/city_council_agendas.php"
+archive_name = "city's website"
+# The boards whose calendar events are meetings, as the events' titles name them. [revize_calendar_meetings.bodies]
+# maps other names in the titles to a board, the bodies not listed here among them.
+boards = [
+  "City Council",
+  "City Council Committee on Finance",
+  "City Council Committee on Health and Environmental Affairs",
+  "City Council Committee on Ordinances and Legislation",
+  "City Council Committee on Public Safety",
+  "City Council Committee on Regulations",
+  "Board of Assessors",
+  "Board of Elections",
+  "Board of Health",
+  "Commission on Disability",
+  "Community Development Agency",
+  "Conservation Commission",
+  "Council on Aging",
+  "Cultural Council",
+  "Historical Commission",
+  "Licensing Board",
+  "Planning Board",
+  "Retirement Board",
+  "School Committee",
+  "Sewer Commission",
+  "Tax Increment Financing Board",
+  "Traffic Board",
+  "Watuppa Water Board",
+  "Zoning Board of Appeals",
+]
+
+# The boards' "Agendas & Minutes" pages: the City Council's and the few boards that keep one.
+[revize_meetings]
+site_url = "https://www.fallriverma.gov"
+source_name = "City of Fall River"
+since = "2026-07-01"
+
+[revize_meetings.boards]
+"City Council" = "government/city_council/city_council_agendas.php"
+"Community Preservation Committee" = "government/boards___commissions/community_preservation_committee/index.php"
+"Commission on Disability" = "government/boards___commissions/disability_commission/index.php"
+"Retirement Board" = "government/boards___commissions/retirement_board.php"
+# Charter Commission's page lists rows only to 2017: left out.
+
+# The site's calendar: its "Official Meetings" calendar, every board's meetings and their agendas, the School
+# Committee's too (its agendas only: its minutes aren't posted there). Left out: other bodies' events (regional,
+# county, state, the vocational district, a charter school) and notices that aren't a board's meeting (dangerous
+# dog hearings, a playground's public hearing, state agencies' notices of filing).
+[revize_calendar_meetings]
+site_url = "https://www.fallriverma.gov"
+source_name = "City of Fall River"
+since = "2026-07-01"
+webspace = "fallriver"
+server = "cms2.revize.com"
+calendars = ["Official Meetings"]
+exclude_pattern = 'Vocational|Diman|Southcoast Food Policy|SRPEDD|SPREDD|Bristol County|Southcoast Public Health|Metropolitan Planning|Joint Transportation|Taunton River|Atlantis|DPU|Department of Transportation|Development Finance|\bDog\b|Playground|Conservation District|Notice of Filing'
+
+[revize_calendar_meetings.bodies]   # names in the events' titles, and the board each is
+"Library Trustees" = "Board of Library Trustees"
+"Library Board of Trustees" = "Board of Library Trustees"
+"Park Commission" = "Board of Park Commissioners"
+"Park Commissions" = "Board of Park Commissioners"
+"Park Commissioners" = "Board of Park Commissioners"
+"School Transportation Committee" = "City Council Ad-Hoc School Transportation Committee"
+"Committee on Real Estate" = "City Council Committee on Real Estate, Facilities and Housing"
+"Committee on Public Works" = "City Council Committee on Public Works and Transportation"
+"Committee on Economic Development" = "City Council Committee on Economic Development and Tourism"
+"Community Preservation" = "Community Preservation Committee"
+"Housing Authority" = "Fall River Housing Authority"
+"Redevelopment Authority" = "Fall River Redevelopment Authority"
+"Policy Subcommittee" = "School Committee Policy Subcommittee"
+"Public Schools Regular Meeting" = "School Committee"
+"Superintendent Search Committee" = "School Committee Superintendent Search Committee"
+"Election Commissioners" = "Board of Elections"
+"Public Schools Finance" = "School Committee Finance Subcommittee"
+"Facilities and Operations" = "School Committee Facilities and Operations Subcommittee"
+"Technology Subcommittee" = "School Committee Technology Subcommittee"
+"Instructional Subcommittee" = "School Committee Instructional Subcommittee"
+"Evaluation Subcommittee" = "School Committee Evaluation Subcommittee"
+"Grievance Subcommittee" = "School Committee Grievance Subcommittee"
+"Special Education" = "School Committee Special Education, Alternative Education and Early Childhood Subcommittee"
+"Parent & Community Outreach Subcommittee" = "School Committee Parent & Community Outreach Subcommittee"
+"Traffic Commission" = "Traffic Board"
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "fall-river-ma"
+
+# The town's data folder is kept in the town data bucket alone, not in git: each run pulls it
+# from the bucket and saves it there (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+# Its README.md and static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
+[runs]
+daily = "aws"
+recordings = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history.
+[summaries]
+since = "2026-09-01"
+
+# Meetings transcribed from their recordings for a summary the day after,
+# until the minutes come (the engine's pipeline/recordings.py). The meetings'
+# agendas say all meetings are on Fall River Government TV's YouTube channel,
+# titled "11.18.2026 Fall River School Committee" or "11.24.2026 City Council -
+# Public Works & Transportation".
+[recordings]
+since = "2026-12-13"
+
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCl5hiccLAnRfSZHVug8R-_A"
+boards = "listed"
+
+# The City Council's "Citizens Input Time" resolution (adopted 1983, amended
+# 2012 and 2017), linked from the city's home page; the council's and its
+# committees' agendas open with "Citizen Input".
+[participation."City Council"]
+comment = "City Council and council committee meetings open with Citizen Input. Under the council's Citizens Input Time rules, each resident may speak for up to three minutes on a matter of city government, after signing in with the City Clerk. Residents with disabilities who can't attend can send their comments by email or mail to be read aloud."
+source_title = "Citizens Input Time resolution (Fall River City Council)"
+source_url = "https://www.fallriverma.gov/Document Center/Goverment/City Council/Amended-resolution-for-person-with-disabilities-and-Citizens-Input.pdf"
+video_title = "Fall River Government TV on YouTube"
+video_url = "https://www.youtube.com/@fallrivergovernmenttv"
+
+# The School Committee's agendas, on the city's calendar: "Citizens' Input" is
+# an item of each regular meeting; the meeting is carried live on Comcast
+# channel 96 and FRED-TV's Facebook page, and all meetings are on Fall River
+# Government TV's YouTube channel.
+[participation."School Committee"]
+comment = "Each regular School Committee meeting has a Citizens' Input item on its agenda. Meetings are carried live on Comcast channel 96 in Fall River and on Fall River Educational Television (FRED-TV) on Facebook."
+source_title = "School Committee agendas (City of Fall River calendar)"
+source_url = "https://www.fallriverma.gov/calendar.php"
+video_title = "Fall River Government TV on YouTube"
+video_url = "https://www.youtube.com/@fallrivergovernmenttv"
+
+# School district figures from the state's education data portal (DESE).
+[schools]
+district_code = "00950000"
+district_name = "Fall River Public Schools"
+
+# Tax bill and budget figures (Mass. Division of Local Services). Some DLS
+# reports take the name, others the DOR code.
+[finance]
+dls_municipality = "Fall River"
+dls_code = "95"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids), and the state's
+# Subsidized Housing Inventory PDF (the town's name as the PDF lists it).
+[housing]
+bps_place = "23000"
+census_geo = "16000US2523000"
+shi_name = "Fall River"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CT2523000000000, Fall River city, MA). City rates are not seasonally
+# adjusted; the state series is shown for context.
+[labor]
+local_series = "LAUCT252300000000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (city calendar)", file = "meetings/revize_calendar_status.json", max_days = 2 },
+  { label = "Agendas and minutes (city website)", file = "meetings/revize_status.json", max_days = 2 },
+]
+
+# The About page's "What this site doesn't cover": why there's no 311 section.
+# The city's "Request" page lists forms (streetlight outages and mark-outs,
+# graffiti removal, public records), whose requests aren't published.
+# SeeClickFix has a place named Fall River (place 9871); the city's website
+# doesn't link it.
+[absences]
+311 = "The city takes requests through forms on its own website, which have no public data."
+
+# Who represents you (the Officials page). Kept by hand from official city and
+# school websites; checked is the date the list was last checked against them.
+# Only city- and school-issued email addresses, and the mayor's office phone.
+[officials]
+checked = "2026-12-13"
+# The next regular municipal election: the Tuesday after the first Monday of
+# November in an odd-numbered year (2025's was November 4).
+next_election = "2027-11-02"
+# The ward file is data/static/fall-river-precincts-2022.geojson (MassGIS).
+wards_file = "fall-river-precincts-2022.geojson"
+wards_publisher = "MassGIS"
+wards_year = "2022"
+wards_url = "https://gis.data.mass.gov/maps/aec5130790814ace94438d3bcf23cf9a"
+
+# Elected on November 4, 2025 (the Elections Department's results, posted as
+# unofficial; the city's 2026 Elected Officials list names the same people).
+# The office's phone and email address from the Mayor's Office page, which
+# says the mayor chairs the School Committee.
+[[officials.bodies]]
+name = "Mayor"
+url = "https://www.fallriverma.gov/government/mayors_office/index.php"
+note = "Elected citywide for two years. Chairs the School Committee."
+members = [
+  { name = "Paul E. Coogan", seat = "Citywide", term_ends = "2028-01", email = "mayor@fallriverma.gov", phone = "(508) 324-2600" },
+]
+
+# Elected on November 4, 2025 (the same results); names, the President and
+# Vice President as the council's page gives them, email addresses from the
+# city's 2026 Elected Officials list (three councilors list only personal
+# addresses, which are left out).
+[[officials.bodies]]
+name = "City Council"
+url = "https://www.fallriverma.gov/government/city_council/current_council.php"
+note = "Nine councilors elected citywide for two years."
+members = [
+  { name = "Cliff A. Ponte", seat = "At-large", role = "President", term_ends = "2028-01", email = "cponte@fallriverma.gov" },
+  { name = "Michelle M. Dionne", seat = "At-large", role = "Vice President", term_ends = "2028-01", email = "mdionne@fallriverma.gov" },
+  { name = "Shawn E. Cadime", seat = "At-large", term_ends = "2028-01" },
+  { name = "Joseph D. Camara", seat = "At-large", term_ends = "2028-01", email = "jcamara@fallriverma.gov" },
+  { name = "Michael G. Canuel", seat = "At-large", term_ends = "2028-01", email = "mcanuel@fallriverma.gov" },
+  { name = "Paul B. Hart", seat = "At-large", term_ends = "2028-01", email = "phart@fallriverma.gov" },
+  { name = "Christopher M. Peckham, Sr.", seat = "At-large", term_ends = "2028-01", email = "cpeckham@fallriverma.gov" },
+  { name = "Linda M. Pereira", seat = "At-large", term_ends = "2028-01" },
+  { name = "Andrew J. Raposo", seat = "At-large", term_ends = "2028-01" },
+]
+
+# Elected on November 4, 2025 (the same results); names and email addresses
+# from the city's 2026 Elected Officials list. Its address for Emanuel Moniz
+# ends "fallriverschoos.org", so none is given for him.
+[[officials.bodies]]
+name = "School Committee"
+url = "https://www.fallriverma.gov/Document Center/Goverment/City Council/2026 Elected Officials and Email List - Updated 10-19-26.pdf"
+note = "Six members elected citywide for two years, and the mayor as chair."
+members = [
+  { name = "Paul E. Coogan", seat = "Mayor", role = "Chair", term_ends = "2028-01", email = "mayor@fallriverma.gov" },
+  { name = "Kevin Aguiar", seat = "At-large", term_ends = "2028-01", email = "kaguiar@fallriverschools.org" },
+  { name = "Collin R. Dias", seat = "At-large", term_ends = "2028-01", email = "cdias@fallriverschools.org" },
+  { name = "Thomas Khoury", seat = "At-large", term_ends = "2028-01", email = "tkhoury@fallriverschools.org" },
+  { name = "Emanuel Moniz", seat = "At-large", term_ends = "2028-01" },
+  { name = "Ana C. Riley", seat = "At-large", term_ends = "2028-01", email = "ariley@fallriverschools.org" },
+  { name = "Shanell J. Stewart", seat = "At-large", term_ends = "2028-01", email = "sstewart@fallriverschools.org" },
+]
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]
