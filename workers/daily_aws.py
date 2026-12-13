@@ -104,7 +104,7 @@ IMAGE_EVERY = 30
 # How long an item stays hidden after each keep: past the next keep, so a worker that stops keeping it (killed)
 # gives it back soon after.
 KEEP_SECONDS = 1800
-# Every 5 minutes: the vendor turns a job holds (renew()) outlast three missed renewals of their LEASE_SECONDS.
+# Every 5 minutes: the vendor turns a job holds (renew()) outlast two missed renewals of their LEASE_SECONDS.
 KEEP_EVERY = 300
 # How long a stopped worker's item stays hidden for Batch's next attempt: a Spot instance's replacement can wait.
 HOLD_SECONDS = 3 * 3600
