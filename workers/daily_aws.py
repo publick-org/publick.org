@@ -29,23 +29,39 @@ and the commands its workers use.
     follow    (a worker) Puts the item that follows on the queue: a collect of the town's summaries batch, due
               BATCH_WAIT later, in the town's group, behind this one. Its attempts count from 1 again for a new
               batch (one the last collect sent, such as its translations).
+    again     (a worker, after a town's first fetch item, kind first) Decides from what the town's readers left waiting
+              whether its first fetches go on, and if so puts the next first item on the first fetches' queue
+              (FIRST_QUEUE_URL), handing the town's queued mark over to it in one conditional write. Writes where they
+              stand to the town data bucket (<prefix>/first-fetches.json), and tells ALERTS_TOPIC_ARN (SNS), if set,
+              when they end: done, or stopped and why.
+    ended     (a worker whose first item stopped before its run: its pull refused, its image wrong) `ended WHY`: the
+              first fetches stopped, written and told as again does.
     gate      (the engine's PUBLICK_VENDOR_GATE) `gate acquire <vendor> <holder>` and `gate release <vendor> <holder>`:
               a turn at a vendor that limits how many towns read it at once (workers/vendor-limits.json, a vendor's
               name to its limit), held in the daily table until released or its lease runs out. A vendor with no
               limit of its own is limited only by how many towns run at once: nothing is asked.
 
-The item, a JSON object: kind (daily, collect, publish), town (its folder), commit (this repository's, on main, whose
+The item, a JSON object: kind (daily, collect, publish, first), town (its folder), commit (this repository's, on main, whose
 workers/ the job runs), run (the workflow run that sent it), and the run's options: fetch, deploy, sources, sample,
 force, batch (summaries sent as a batch), allowance_share and backlog_share (the budget job's), attempt and
 batch_id (a collect's); moved, set by a worker that runs it at a later commit than it was sent at; memory, the
-MiB its town's config asks its jobs to have ([runs] memory), which a collect or a moved item keeps.
+MiB its town's config asks its jobs to have ([runs] memory), which a collect or a moved item keeps. A first item (a
+town's first fetches, add-town.yml) is a daily run whose pull may start from an empty store (the engine's town_data
+pull --first), on its own queue, whose jobs take a share of the daily runs' slots (the feeder's), with the job
+definition's memory, and
+carries first_run (1 for the first), first_left (the runs left, this one counted) and first_waiting (what the run
+before left waiting); it shares the town's daily group and queued mark.
 
 Run dispatch with AWS credentials that may send to the queue, read its attributes, write the daily table, and
 describe the images:
 
     python workers/daily_aws.py dispatch --towns lowell-ma,salem-ma --commit SHA --run RUN [--fetch] [--deploy]
         [--sources meetings] [--sample] [--full-towns "a b"] [--force] [--batch] [--allowance-share N]
-        [--backlog-share N]
+        [--backlog-share N] [--first RUNS]
+
+--first RUNS (network.yml's first_fetches, for one town): the town's first fetches, at most RUNS runs: one first item
+on FIRST_QUEUE_URL, whose worker sends the next. A town still queued or running isn't sent, and that fails the
+dispatch.
 """
 
 from __future__ import annotations
@@ -57,6 +73,7 @@ import os
 import random
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 SEND_AT_ONCE = 10
@@ -87,6 +104,12 @@ QUEUED_HOURS = 30
 LEASE_SECONDS = 3 * 3600
 GATE_WAIT = 15 * 60
 LIMITS = Path(__file__).with_name("vendor-limits.json")
+# A town's first fetches: the most runs a dispatch may ask for, and how many runs in a row may leave as much waiting as
+# the run before before they stop (a reader that isn't reading what it counts).
+FIRST_MOST_RUNS = 99
+FIRST_STALLS = 2
+# Where a town's first fetches stand, under its prefix in the town data bucket.
+FIRST_STATUS = "first-fetches.json"
 # The least memory a town's config may ask its jobs to have, in MiB.
 MIN_MEMORY = 1024
 
@@ -152,13 +175,34 @@ def group(kind: str, town: str) -> str:
     return f"{town}:{'publish' if kind == 'publish' else 'daily'}"
 
 
+def prefix_of(root: Path, town: str) -> str:
+    """The town's prefix in the town data bucket ([storage] prefix), from its own config; "" if it has none."""
+    import tomllib
+    for path in sorted((root / "towns" / town / "config").glob("*.toml")):
+        storage = tomllib.loads(path.read_text()).get("storage") or {}
+        return str(storage.get("prefix") or "").strip("/") if isinstance(storage, dict) else ""
+    return ""
+
+
+def share_of(share: str, runs: int) -> str:
+    """A share of the month's summary budget (the budget job's), spread over a town's first fetches' runs, so that
+    all of them together never spend more than the dispatch's one run was given: "" stays "" (no share)."""
+    if not share or runs <= 1:
+        return share
+    return f"{float(share) / runs:.10f}".rstrip("0").rstrip(".")
+
+
 def item_for(town: str, args, kind: str, memory: int | None = None) -> dict:
     full = set((args.full_towns or "").split())
-    return ({"memory": memory} if memory else {}) | {
+    first = {"first_run": 1, "first_left": args.first, "prefix": prefix_of(args.root, town)} if kind == "first" else {}
+    runs = args.first if kind == "first" else 1
+    return ({"memory": memory} if memory else {}) | first | {
         "kind": kind, "town": town, "commit": args.commit, "run": args.run,
         "fetch": args.fetch, "deploy": args.deploy, "sources": args.sources or "",
         "sample": args.sample or bool(full and town not in full), "force": args.force, "batch": args.batch,
-        "allowance_share": args.allowance_share or "", "backlog_share": args.backlog_share or "",
+        # A first item's shares, each run's: the dispatch's spread over the runs it asks for (first_next keeps them).
+        "allowance_share": share_of(args.allowance_share or "", runs),
+        "backlog_share": share_of(args.backlog_share or "", runs),
     }
 
 
@@ -167,7 +211,8 @@ def dedup(item: dict) -> str:
     a later commit."""
     batch = hashlib.sha256(item["batch_id"].encode()).hexdigest()[:10] + "-" if item.get("batch_id") else ""
     moved_to = "m" if item.get("moved") else ""
-    return f"{item['run']}-{item['kind']}-{batch}{item.get('attempt', 0)}{moved_to}-{item['town']}"[:128]
+    run = f"f{item['first_run']}" if item.get("first_run") else ""
+    return f"{item['run']}-{item['kind']}-{batch}{item.get('attempt', 0)}{moved_to}{run}-{item['town']}"[:128]
 
 
 def send(sqs, queue: str, items: list[dict]) -> dict[str, str]:
@@ -182,10 +227,12 @@ def send(sqs, queue: str, items: list[dict]) -> dict[str, str]:
         try:
             answer = sqs.send_message_batch(QueueUrl=queue, Entries=entries)
         except Exception as e:  # botocore's errors: throttled, or the network
-            failed.update({item["town"]: f"not sent: {type(e).__name__}: {e}" for item in chunk})
+            # Its code alone: these lines are in the network workflow's public log, and an AWS error's text can name
+            # the account and its roles.
+            failed.update({item["town"]: f"not sent: {error_code(e)}" for item in chunk})
             continue
         for f in answer.get("Failed", []):
-            failed[chunk[int(f["Id"])]["town"]] = f"not sent: {f.get('Code')}: {f.get('Message')}"
+            failed[chunk[int(f["Id"])]["town"]] = f"not sent: {f.get('Code') or 'unknown'}"
     return failed
 
 
@@ -272,9 +319,14 @@ def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
         print(f"::error::Not run on AWS: {why}. The Engine image workflow builds it when engine-version moves; "
               f"these towns wait for the next run: {', '.join(towns)}")
         return 1
-    kind = "daily" if args.fetch or not args.deploy else "publish"
+    first = bool(getattr(args, "first", 0))
+    if first and not (args.fetch and 1 <= args.first <= FIRST_MOST_RUNS and env.get("FIRST_QUEUE_URL")):
+        print(f"::error::A town's first fetches fetch, in 1 to {FIRST_MOST_RUNS} runs, on the first fetches' queue "
+              f"(FIRST_QUEUE_URL): not sent: {', '.join(towns)}")
+        return 1
+    kind = "first" if first else "daily" if args.fetch or not args.deploy else "publish"
     now = now or time.time()
-    queue = env["DAILY_QUEUE_URL"]
+    queue = env["FIRST_QUEUE_URL"] if first else env["DAILY_QUEUE_URL"]
     items, still, failed = [], [], {}
     # A chunk at a time, marked then sent, so a job stopped between the two leaves at most a chunk marked unsent.
     for i in range(0, len(towns), SEND_AT_ONCE):
@@ -284,7 +336,7 @@ def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
             try:
                 (marked if mark_queued(table, new, now) else still).append(new)
             except Exception as e:  # botocore's errors: this town waits for the next run
-                failed[town] = f"not marked queued: {type(e).__name__}: {e}"
+                failed[town] = f"not marked queued: {error_code(e)}"
         not_sent = send(sqs, queue, marked)
         for new in marked:
             if new["town"] in not_sent:
@@ -294,11 +346,16 @@ def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
                     pass
         failed.update(not_sent)
         items += marked
-    if still:
+    if still and first:
+        # The first fetches follow their own items: behind another run of the town (a daily item, which can't start
+        # its data from empty), they'd wait for nothing. Sent again once that run is done.
+        for i in still:
+            failed[i["town"]] = "its first fetches weren't sent: a run of the town is still queued or running"
+    elif still:
         print(f"::notice::Still queued or running from an earlier run, so not sent again: "
               f"{', '.join(i['town'] for i in still)}")
     sent = [i["town"] for i in items if i["town"] not in failed]
-    print(f"Sent {len(sent)} towns to the daily queue: {', '.join(sent) or 'none'}")
+    print(f"Sent {len(sent)} towns to the {'first fetches' if first else 'daily'} queue: {', '.join(sent) or 'none'}")
     for town, why in failed.items():
         print(f"::error::{town}: its daily run on AWS: {why}")
     queue_state(sqs, queue)
@@ -373,9 +430,184 @@ def follow(sqs, current: dict, batch_id: str, now: float, env=os.environ) -> str
     attempt = int(current.get("attempt", 0)) + 1 if same else 1
     if attempt > COLLECT_ATTEMPTS:
         return f"the summaries batch wasn't collected after {COLLECT_ATTEMPTS} tries"
-    nxt = {**current, "kind": "collect", "attempt": attempt, "batch_id": batch_id, "not_before": int(now + BATCH_WAIT)}
+    # A collect is the daily queue's, as any: a first item's carries none of its first fetches' count.
+    nxt = {k: v for k, v in current.items() if not k.startswith("first_")} | {"kind": "collect", "attempt": attempt, "batch_id": batch_id, "not_before": int(now + BATCH_WAIT)}
     failed = send(sqs, env["DAILY_QUEUE_URL"], [nxt])
     return failed.get(current["town"])
+
+
+def first_next(current: dict, waiting: int | None, failed: str, ok: bool) -> tuple[dict | None, str, str]:
+    """After a first item's run: (the next first item or None, the state: going, done or stopped, and why). waiting:
+    what the town's readers left for a later run (None if it couldn't be read: the run stopped short of counting, or
+    a source didn't answer); failed: the meeting sources the run couldn't fetch; ok: whether the run's data was
+    saved."""
+    n, left = int(current.get("first_run", 1)), int(current.get("first_left", 1)) - 1
+    if not ok:
+        return None, "stopped", f"run {n} didn't save the town's data"
+    if failed:
+        return None, "stopped", f"run {n} couldn't fetch meetings from: {failed}"
+    if waiting == 0:
+        return None, "done", f"nothing left waiting after {n} runs"
+    before = current.get("first_waiting")
+    stalls = int(current.get("first_stalls", 0)) + 1 if waiting is not None and before is not None and waiting >= before \
+        else 0
+    if stalls >= FIRST_STALLS:
+        return None, "stopped", (f"{FIRST_STALLS} runs in a row, the last run {n}, each left as much waiting as the run "
+                                 f"before ({waiting}): a reader isn't reading what it counts")
+    if left < 1:
+        return None, "stopped", (f"after {n} runs, the most asked for, "
+                                 f"{'an unknown number' if waiting is None else waiting} still waiting")
+    keep = {k: v for k, v in current.items() if k not in ("moved", "attempt", "batch_id", "not_before")}
+    return keep | {"run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1, "first_left": left,
+                   "first_waiting": waiting if waiting is not None else before, "first_stalls": stalls}, "going", \
+        f"run {n} done, {'an unknown number' if waiting is None else waiting} waiting: run {n + 1} sent"
+
+
+def next_item(current: dict, waiting: int | None, failed: str, ok: bool, commit: str, after: float,
+              now: float) -> tuple[dict | None, str, str]:
+    """first_next()'s next item, at the commit given (if any), and not before `after` (a collect queued behind this
+    one: the next waits for it): the same for its first send and a retry's."""
+    nxt, state, why = first_next(current, waiting, failed, ok)
+    if nxt is not None:
+        if commit:
+            nxt["commit"] = commit
+        if after > now:
+            nxt["not_before"] = int(after)
+    return nxt, state, why
+
+
+def hand_over(table, current: dict, nxt: dict, now: float) -> bool:
+    """The town's queued mark given to the next first item in one write: only while it's still the current item's
+    (or, gone or run out, taken afresh as dispatch takes it). False if another send holds it."""
+    until = int(now + QUEUED_HOURS * 3600)
+    try:
+        table.update_item(Key={"key": f"queued:{group(current['kind'], current['town'])}"},
+                          UpdateExpression="SET #r = :new, #u = :until, #e = :expires",
+                          ConditionExpression="#r = :run",
+                          ExpressionAttributeNames={"#r": "run", "#u": "until", "#e": "expires"},
+                          ExpressionAttributeValues={":new": nxt["run"], ":until": until, ":expires": until + 86400,
+                                                     ":run": current["run"]})
+        return True
+    except Exception as e:
+        if not conditional_failed(e):
+            raise
+    return mark_queued(table, nxt, now)
+
+
+def first_status(s3, bucket: str, prefix: str, status: dict) -> None:
+    """Where the town's first fetches stand, in the town data bucket: never fatal to the run."""
+    try:
+        s3.put_object(Bucket=bucket, Key=f"{prefix}/{FIRST_STATUS}", ContentType="application/json",
+                      Body=(json.dumps(status, indent=1, sort_keys=True) + "\n").encode())
+    except Exception as e:  # botocore's errors
+        print(f"::warning::where the first fetches stand couldn't be saved ({type(e).__name__})")
+
+
+def first_told(sns, topic: str, status: dict) -> None:
+    """The end of a town's first fetches, told to the alerts topic (SNS), if there is one."""
+    if not topic:
+        print("::notice::ALERTS_TOPIC_ARN isn't set: the first fetches' end is in the bucket alone.")
+        return
+    word = "done" if status["state"] == "done" else "stopped"
+    try:
+        sns.publish(TopicArn=topic, Subject=f"First fetches of {status['town']}: {word}"[:100],
+                    Message=json.dumps(status, indent=1, sort_keys=True))
+    except Exception as e:  # botocore's errors
+        print(f"::warning::the first fetches' end couldn't be told ({type(e).__name__})")
+
+
+def handed_on(table, current: dict) -> int | None:
+    """The later run of the town's first fetches the queued mark is already this chain's, if it is (this item's job
+    tried again after its run sent the next): None if it isn't."""
+    mark = table.get_item(Key={"key": f"queued:{group(current['kind'], current['town'])}"},
+                          ConsistentRead=True).get("Item") or {}
+    base, _, k = str(mark.get("run", "")).partition("~")
+    n = int(current.get("first_run", 1))
+    if base == str(current["run"]).split("~")[0] and k.isdigit() and int(k) > n:
+        return int(k)
+    return None
+
+
+def again(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, ok: bool, prefix: str,
+          after: float = 0, commit: str = "", env=os.environ, now=None) -> str:
+    """After a first item's run: the next item sent with the mark, or the first fetches' end written and told. Returns
+    the state. after: the earliest the next item may run (a collect queued behind this one: the next waits for it);
+    commit: the network's commit the next runs at (main's latest), if given. Any error ends them, said so."""
+    now = now or time.time()
+    handed: dict = {}
+    try:
+        queue = env["FIRST_QUEUE_URL"]  # read before the mark is handed over, so a missing one hands nothing over
+        n = int(current.get("first_run", 1))
+        if (later := handed_on(table, current)) is not None:
+            if later == n + 1:
+                # The mark is the next run's but its send may not have happened (the job stopped between the two):
+                # sent again, with the same dedup id, so a copy already on the queue is dropped or found done.
+                nxt, _, _ = next_item(current, waiting, failed, ok, commit, after, now)
+                if nxt is None:
+                    # This retry ends them (its run decided otherwise): the mark handed to a run that won't come is
+                    # let go, and the end written and told as any.
+                    unmark(table, {"kind": current["kind"], "town": current["town"],
+                                   "run": f"{str(current['run']).split('~')[0]}~{later}"})
+                    return first_after(sqs, table, s3, sns, current, waiting, failed, ok, prefix, after, commit, env,
+                                       now, queue, handed)
+                if (not_sent := send(sqs, queue, [nxt]).get(current["town"])):
+                    print(f"First fetches of {current['town']}: run {later} sent again: {not_sent}", file=sys.stderr)
+            print(f"First fetches of {current['town']}: run {later} was sent already (this job is a retry); nothing more.")
+            return "going"
+        return first_after(sqs, table, s3, sns, current, waiting, failed, ok, prefix, after, commit, env, now,
+                           queue, handed)
+    except Exception as e:  # botocore's errors: the first fetches end, written and told, rather than stop unsaid
+        if handed.get("nxt") is not None and not handed.get("sent"):
+            try:
+                unmark(table, handed["nxt"])  # handed over to a run never sent: let the town be sent again
+            except Exception:  # the mark runs out by itself
+                pass
+        # The error's own text (which can name accounts and roles) goes to the job's log alone; what's written and
+        # told, which public logs and issues show, has only its code.
+        print(f"First fetches of {current['town']}: {type(e).__name__}: {e}", file=sys.stderr)
+        status = {"town": current["town"], "state": "stopped", "runs": int(current.get("first_run", 1)),
+                  "why": f"run {current.get('first_run', 1)} ended, but the next couldn't be sent ({error_code(e)})",
+                  "waiting": waiting, "run": str(current["run"]).split("~")[0],
+                  "at": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds")}
+        if prefix:
+            first_status(s3, env.get("TOWN_DATA_BUCKET", ""), prefix, status)
+        first_told(sns, env.get("ALERTS_TOPIC_ARN", ""), status)
+        print(f"::error::First fetches of {current['town']}: {status['why']}")
+        return "stopped"
+
+
+def error_code(e: Exception) -> str:
+    """An AWS error's code (AccessDeniedException, ThrottlingException), or its class's name: never its message."""
+    return str((getattr(e, "response", None) or {}).get("Error", {}).get("Code") or type(e).__name__)
+
+
+def first_after(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, ok: bool, prefix: str,
+                after: float, commit: str, env, now: float, queue: str, handed: dict) -> str:
+    nxt, state, why = next_item(current, waiting, failed, ok, commit, after, now)
+    if nxt is not None:
+        if not hand_over(table, current, nxt, now):
+            nxt, state, why = None, "stopped", "another run of the town was queued: run the first fetches again after it"
+        else:
+            handed["nxt"] = nxt
+            if (not_sent := send(sqs, queue, [nxt]).get(current["town"])):
+                try:
+                    unmark(table, nxt)
+                except Exception:  # the mark runs out by itself
+                    pass
+                # Its text to the job's log alone (it can name accounts); written and told: that it wasn't.
+                print(f"First fetches of {current['town']}: run {nxt['first_run']} {not_sent}", file=sys.stderr)
+                nxt, state, why = None, "stopped", f"run {current.get('first_run', 1) + 1} couldn't be sent"
+            else:
+                handed["sent"] = True
+    status = {"town": current["town"], "state": state, "why": why, "runs": int(current.get("first_run", 1)),
+              "waiting": waiting, "run": str(current["run"]).split("~")[0],
+              "at": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds")}
+    if prefix:
+        first_status(s3, env.get("TOWN_DATA_BUCKET", ""), prefix, status)
+    print(f"First fetches of {current['town']}: {state}: {why}")
+    if state != "going":
+        first_told(sns, env.get("ALERTS_TOPIC_ARN", ""), status)
+    return state
 
 
 def limits() -> dict[str, int]:
@@ -455,6 +687,8 @@ def main() -> int:
     d.add_argument("--allowance-share", default="")
     d.add_argument("--backlog-share", default="")
     d.add_argument("--root", type=Path, default=Path.cwd(), help="the network repository, for the towns' configs")
+    d.add_argument("--first", type=int, default=0, metavar="RUNS",
+                   help="the towns' first fetches, at most RUNS runs (one town: add-town.yml's)")
     for name in ("keep", "hold", "ran", "finish"):
         sub.add_parser(name)
     m = sub.add_parser("moved")
@@ -463,6 +697,16 @@ def main() -> int:
     f.add_argument("batch_file", type=Path, help="the town's data/summary-batch.json")
     s = sub.add_parser("split")
     s.add_argument("--root", type=Path, default=Path.cwd())
+    a = sub.add_parser("again")
+    a.add_argument("--waiting", default="", help="what the town's readers left waiting (pipeline.waiting); empty if unknown")
+    a.add_argument("--failed", default="", help="the meeting sources the run couldn't fetch")
+    a.add_argument("--not-saved", action="store_true", help="the run's data wasn't saved")
+    a.add_argument("--after", type=float, default=0, help="the earliest the next item may run (epoch seconds)")
+    a.add_argument("--prefix", default="", help="the town's prefix in the town data bucket")
+    a.add_argument("--commit", default="", help="the network's commit the next run is at (main's latest)")
+    e = sub.add_parser("ended")
+    e.add_argument("why")
+    e.add_argument("--prefix", default="")
     g = sub.add_parser("gate")
     g.add_argument("action", choices=("acquire", "release"))
     g.add_argument("vendor")
@@ -494,6 +738,22 @@ def main() -> int:
             print(f"{item()['town']}: not run at {args.commit}: {why}", file=sys.stderr)
             return 1
         print(json.dumps(new, sort_keys=True))
+    elif args.command in ("again", "ended"):
+        current = item()
+        if current.get("kind") != "first":
+            return 0
+        s3, sns = boto3.client("s3", config=config), boto3.client("sns", config=config)
+        if args.command == "ended":
+            status = {"town": current["town"], "state": "stopped", "why": args.why,
+                      "runs": int(current.get("first_run", 1)), "run": str(current["run"]).split("~")[0],
+                      "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            if args.prefix:
+                first_status(s3, os.environ.get("TOWN_DATA_BUCKET", ""), args.prefix, status)
+            first_told(sns, os.environ.get("ALERTS_TOPIC_ARN", ""), status)
+            return 0
+        waiting = int(args.waiting) if args.waiting.isdigit() else None
+        again(sqs, daily_table(), s3, sns, current, waiting, args.failed, not args.not_saved, args.prefix, args.after,
+              args.commit)
     elif args.command == "follow":
         batch_id = str(json.loads(args.batch_file.read_text()).get("id") or "")
         why = follow(sqs, item(), batch_id, time.time()) if batch_id else "the batch file names no batch"
