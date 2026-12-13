@@ -127,17 +127,18 @@ exclude_categories = ["Community Event", "Police"]
 # Events in a board's category that aren't its meetings. A title that names no
 # meeting, hearing, session or body: the Library's talks and receptions, early
 # voting under the Elections Commission, the Inaugural Ceremony under the City
-# Council. And by name: the schools' councils, filed under School Committee
+# Council. And by name: each school's council, filed under School Committee
 # ("George School Council Meeting"); the MassHealth Panel Series, under Health
-# and Human Services; community meetings about a plan or a design (the
-# Planning Department's "Community Meeting – Annual Action Plan 2026", "D.W.
-# Field Park Public Design Review Meeting"); and the Plymouth Norfolk 5 Shared
-# Services Arrangement's meetings ("Plymouth Norfolk 5 Meeting"), the only
-# events under Board of Health in 2026: its agendas name it "Plymouth Norfolk 5
-# SSA", a board of the municipalities that share its staff, with Brockton the
-# lead municipality, not a city board, as Fitchburg's config leaves out the
-# Montachusett Public Health Network.
-exclude_pattern = '^(?!.*\b(?:meeting|hearing|session|workshop|council|committee|commission|board|authority)\b)|School Council|Panel Series|Community Meeting|Design Review|Plymouth Norfolk'
+# and Human Services; the Women's Commission's "Coffee & Connections"; the
+# community meetings about a plan or a design (the Planning Department's
+# "Community Meeting – Annual Action Plan 2026", "D.W. Field Park Public Design
+# Review Meeting"); and the Plymouth Norfolk 5 Shared Services Arrangement's
+# meetings ("Plymouth Norfolk 5 Meeting"), the only events under Board of
+# Health in 2026: its agendas name it "Plymouth Norfolk 5 SSA", a board of the
+# municipalities that share its staff, with Brockton the lead municipality, not
+# a city board, as Fitchburg's config leaves out the Montachusett Public Health
+# Network.
+exclude_pattern = '^(?!.*\b(?:meetings?|hearings?|sessions?|workshops?|council|(?:sub)?committee|commission|board|authority|trustees)\b)|School Council|Panel Series|Coffee & Connections|Community Meeting –|Public Design Review|Plymouth Norfolk'
 # The city moves a meeting by moving its event, and marks it "– Rescheduled"
 # at its new date (the Redevelopment Authority's meeting of 2026-11-04 has
 # that day's agenda).
@@ -151,15 +152,17 @@ rescheduled = "held"
 # "Health and Human Services" the Advisory Council on Health's, and "Diversity
 # Commission" the Commission on Human Rights, Diversity, Equity and
 # Inclusion's, each as the city's Boards & Commissions page names it.
-# "Cultural Affairs and Tourism" is named as its events are ("CULTURAL AFFAIRS
-# AND TOURISM MEETING"), and once held the Cultural Council's, by its title. Left out: "Local", "Public
-# Hearing" (notices of the City Council's hearings, held at its meetings),
-# "Public Schools", "Mayor's Office", "Veterans", "Fire", "Fuller Craft
-# Museum" and the other categories of events, and "Ad Hoc Committee" and
-# "City Clerk's Office Function Committee", with no event since 2025. Some
-# boards' categories had no event in 2026 (Board of Health, Stormwater
-# Authority, Board of Assessors, Diversity Commission, the Central Plymouth
-# County Water District Commission): they're kept, for when they post.
+# "Cultural Affairs and Tourism" is named as its events and recordings are
+# ("CULTURAL AFFAIRS AND TOURISM MEETING", "Brockton Cultural Affairs &
+# Tourism 11/13/2026"), and once held the Cultural Council's, by its title.
+# Left out: "Local", "Public Hearing" (notices of the City Council's hearings,
+# held at its meetings), "Public Schools", "Mayor's Office", "Veterans",
+# "Fire", "Fuller Craft Museum" and the other categories of events, and "Ad
+# Hoc Committee" and "City Clerk's Office Function Committee", with no event
+# since 2025. Some boards had no meeting of their own on the calendar in 2026
+# (Board of Health, Stormwater Authority, Board of Assessors, Diversity
+# Commission, the Central Plymouth County Water District Commission): they're
+# kept, for when they post.
 [wordpress_meetings.categories]
 "City Council" = "City Council"
 "Finance Committee" = "City Council Finance Committee"
@@ -197,15 +200,27 @@ rescheduled = "held"
 "Central Plymouth County Water District Commission" = "Central Plymouth County Water District Commission"
 
 # Words in event and document titles, each mapped to its board; the longest
-# found wins. The School Committee's category holds its subcommittees' meetings
-# too, by their initials ("School NCN Subcommittee Meeting", "School FUP
-# Subcommittee Meeting"), as the district's School Committee page names them,
-# and the Brockton High School Building Committee's ("BHS School Building
-# Committee Meeting") and the School Improvement Council's. Documents name
-# some of them otherwise ("School Building Committee – Meeting Minutes",
-# "School Accounts – Meeting Agenda").
+# found wins. The School Committee's category holds its subcommittees'
+# meetings too, some named by their initials ("School NCN Subcommittee
+# Meeting", "School FUP Subcommittee Meeting"; the district's feed and page
+# give their full names), and the Brockton High School Building Committee's
+# ("BHS School Building Committee Meeting") and the School Improvement
+# Council's ("School Improvement Council Meeting", which names no school; each
+# school's own council is left out above). Documents name some boards
+# otherwise ("School Building Committee – Meeting Minutes", "School Accounts –
+# Meeting Agenda"), or as their category does ("Parks Commission", "IT
+# Board"), for a document that links no event.
 [wordpress_meetings.bodies]
 "Standing Committee on Finance" = "City Council Finance Committee"
+"Finance Committee" = "City Council Finance Committee"
+"Ordinance Committee" = "City Council Ordinance Committee"
+"Accounts Committee" = "City Council Accounts Committee"
+"Public Safety Committee" = "City Council Public Safety Committee"
+"Beautification Committee" = "City Council Beautification Committee"
+"Parks Commission" = "Parks and Recreation Commission"
+"Park Commission" = "Parks and Recreation Commission"
+"IT Board" = "Information Technology Board"
+"Redevelopment Authority" = "Brockton Redevelopment Authority"
 "Traffic Commission SubCommittee" = "Traffic Commission Subcommittee"
 "COA" = "Council on Aging"
 "BHA" = "Brockton Housing Authority"
@@ -220,6 +235,7 @@ rescheduled = "held"
 "Accounts Review Subcommittee" = "School Committee Accounts Review Subcommittee"
 "School Accounts" = "School Committee Accounts Review Subcommittee"
 "Non-Certified Negotiations" = "School Committee Non-Certified Negotiations Subcommittee"
+"Certified Negotiations" = "School Committee Certified Negotiations Subcommittee"
 "Extra-Curricular Activities Subcommittee" = "School Committee Athletics, Arts, Music and Extra-Curricular Activities Subcommittee"
 "SST Subcommittee" = "School Committee Security, Safety and Transportation Subcommittee"
 "Mental Health & Well Being Subcommittee" = "School Committee Mental Health and Well Being Subcommittee"
@@ -321,8 +337,8 @@ since = "2026-12-13"
 # the City Council's page and the district's School Committee page link: the
 # council and its committees, the School Committee and its subcommittees, and
 # the Planning Board, Zoning Board of Appeals, Conservation Commission, License
-# Commission and Cultural Affairs and Tourism Commission, among sports and
-# community events. Titles name the board and the date ("Brockton City Council
+# Commission and Cultural Affairs and Tourism, among sports and community
+# events. Titles name the board and the date ("Brockton City Council
 # Meeting November 23, 2026", "Brockton School Finance SubCommittee December
 # 1, 2026").
 [[recordings.sources]]
@@ -344,9 +360,9 @@ channel = "UCeKi5Rwk6gS_3mfIUPa3F_A"
 [recordings.sources.boards]
 "Zoning Board of Appeals" = '\bBoard of Appeals?\b'
 "License Commission" = '\bLicense Board\b'
-"School Committee Finance Subcommittee" = '\bSchool Finance Sub-?committee\b'
+"School Committee Finance Subcommittee" = '\bSchool Finance Sub-? ?committee\b'
 "School Committee Security, Safety and Transportation Subcommittee" = '\bSchool Security\b.*\bTransport'
-"School Committee Building Naming Subcommittee" = '\bBuilding Naming Sub-?committee\b'
+"School Committee Building Naming Subcommittee" = '\bBuilding Naming Sub-? ?committee\b'
 
 # School district figures from the state's education data portal (DESE).
 [schools]
