@@ -443,5 +443,16 @@ class AlertsSend(unittest.TestCase):
             self.assertEqual(d.alerts("salem.example", self.record, env={}, at="2026-12-14T10:05:00+00:00"), 1)
 
 
+class VendorLimits(unittest.TestCase):
+    def test_limits_are_named_as_the_engine_asks(self):
+        # The engine asks the gate by its vendor's or host's name, lower case, anything but letters, digits and dots
+        # made a hyphen (pipeline/http.py gate_slug): a key written otherwise would never be asked for.
+        for vendor, limit in d.limits().items():
+            self.assertRegex(vendor, r"^[a-z0-9.]+(-[a-z0-9.]+)*$")
+            self.assertTrue(isinstance(limit, int) and limit >= 1, vendor)
+        # The Open Meetings portal's reader has no vendor of its own: its turns are the host's, one town at a time.
+        self.assertEqual(d.limits().get("opengov.sos.ri.gov"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
