@@ -307,8 +307,8 @@ shows no ward map; a town with neither (Bangor) has no 311 section yet.
       (done, or stopped and why) goes to the alerts topic. **Add a town →
       Run workflow**, step `check`, says where they stand and checks the
       agendas, from the town data bucket. Run the first fetches soon after
-      the merge: until they have run, the town's daily runs on AWS stop with
-      "no first fetch yet".
+      the merge: until they have run, the daily runs leave the town out
+      (a daily run of it would stop with "no first fetch yet").
       No DNS change; the homepage lists the town under its state by itself.
       Its older documents get a small share of the summary budget each run;
       to summarize its first months in a day, set **catch_up** (a percent of
