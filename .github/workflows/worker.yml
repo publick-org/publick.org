@@ -4,9 +4,10 @@
 #
 # Run by hand (Run workflow), it deploys both. By itself, on a push, it deploys
 # only the scheduler: when engine-version moves to an engine whose scheduler
-# changed, wrangler.scheduler.toml changes (a new Cron Trigger), or a town's
-# config, defaults/ or scripts/digest_towns.py does (the digest's towns, below),
-# since the last run that succeeded. The sites
+# changed, wrangler.scheduler.toml changes (a new Cron Trigger), this workflow
+# does (how the scheduler is deployed), or a town's config, defaults/ or
+# scripts/digest_towns.py does (the digest's towns, below), since the last run
+# that succeeded. The sites
 # Worker serves every site, so a mistake in it takes them all down at once: it
 # is deployed only by hand. When engine-version moves to
 # an engine whose sites Worker changed, the push opens an issue, "Deploy the
@@ -44,8 +45,8 @@ name: Worker
 on:
   push:
     branches: [main]
-    paths: [engine-version, wrangler.scheduler.toml, .github/workflows/recordings.yml, "towns/*/config/*.toml", "defaults/**",
-            scripts/digest_towns.py]
+    paths: [engine-version, wrangler.scheduler.toml, .github/workflows/worker.yml, .github/workflows/recordings.yml,
+            "towns/*/config/*.toml", "defaults/**", scripts/digest_towns.py]
   workflow_dispatch:
 
 permissions:
@@ -104,10 +105,10 @@ jobs:
           # Each Worker's files in the engine's worker/ (digest.js is in both).
           scheduler_files=(worker/scheduler-index.js worker/scheduler.js worker/digest.js worker/search.js worker/package.json)
           sites_files=(worker/index.js worker/sites.js worker/digest.js worker/package.json)
-          # The scheduler's config here, the recordings workflow whose schedule it repeats, and what the digest's
-          # towns are made from.
-          scheduler_config=(wrangler.scheduler.toml .github/workflows/recordings.yml 'towns/*/config/*.toml' defaults
-                            scripts/digest_towns.py)
+          # The scheduler's config here, this workflow (how it's deployed), the recordings workflow whose schedule
+          # it repeats, and what the digest's towns are made from.
+          scheduler_config=(wrangler.scheduler.toml .github/workflows/worker.yml .github/workflows/recordings.yml
+                            'towns/*/config/*.toml' defaults scripts/digest_towns.py)
           scheduler=true; sites=true; sites_changed=false; old=""
           if [ "$EVENT" = push ]; then
             sites=false

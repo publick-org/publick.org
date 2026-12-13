@@ -51,8 +51,9 @@ scripts/digest_towns.py       Lists the towns whose weekly digest is emailed, fr
 .github/workflows/evaluate.yml Runs the engine's minutes or translation prompt against the real model before a prompt change
                               ships, or the minutes as a batch at each effort, to measure the Batches API (by hand)
 .github/workflows/worker.yml  Deploys the Workers: the scheduler by itself when engine-version moves to an engine whose
-                              scheduler changed, or wrangler.scheduler.toml, a town's config, or defaults/ changes (its
-                              digest's towns are made from them); the sites Worker only by hand (an
+                              scheduler changed, or wrangler.scheduler.toml, this workflow, recordings.yml, a town's
+                              config, defaults/ or scripts/digest_towns.py changes (its digest's towns are made from
+                              them); the sites Worker only by hand (an
                               engine whose sites Worker changed opens an issue asking for it)
 ```
 
