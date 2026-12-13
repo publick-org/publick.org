@@ -61,6 +61,10 @@ for share in ("allowance_share", "backlog_share"):
 attempt = item.get("attempt", 0)
 if not isinstance(attempt, int):
     raise SystemExit(f"Not an attempt: {attempt!r}")
+# A daily item put off for some steps alone (daily_aws.py busy): the engine's update steps, by name.
+steps = item.get("steps") or []
+if not (isinstance(steps, list) and all(isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9 ,'()/-]{1,80}", n) for n in steps)):
+    raise SystemExit(f"Not a list of steps: {steps!r}")
 values = {"FOLDER": town, "KIND": kind, "NETWORK_COMMIT": item.get("commit", ""), "SOURCES": sources,
           "FETCH": "1" if item.get("fetch") else "", "DEPLOY": "1" if item.get("deploy") else "",
           "SAMPLE": "1" if item.get("sample") else "", "FORCE": "1" if item.get("force") else "",
@@ -68,6 +72,7 @@ values = {"FOLDER": town, "KIND": kind, "NETWORK_COMMIT": item.get("commit", "")
           "BACKLOG_SHARE": str(item.get("backlog_share") or ""), "ATTEMPT": str(attempt),
           "FIRST": "1" if kind == "first" else "", "PREFIX": str(item.get("prefix") or "")}
 print("\n".join(f"{k}={shlex.quote(v)}" for k, v in values.items()))
+print("STEPS=(" + " ".join(shlex.quote(n) for n in steps) + ")")
 PY
 ); then
   give_up "The item can't be read."
@@ -192,6 +197,7 @@ case "$KIND" in
   daily | first)
     [ -n "$FETCH" ] && args+=(--fetch)
     [ -n "$SOURCES" ] && [ "$SOURCES" != all ] && args+=(--sources "$SOURCES")
+    for name in "${STEPS[@]}"; do args+=(--step "$name"); done
     [ -n "$FORCE" ] && args+=(--force)
     [ -n "$SAMPLE" ] && args+=(--sample-checks)
     ;;
@@ -283,6 +289,13 @@ if [ "$KIND" != publish ] && [ -n "$BATCH" ] && [ -f "$data/summary-batch.json" 
   if aws_py follow "$data/summary-batch.json"; then followed=1; else status=1; fi
 fi
 first_again
+
+# A daily run's steps that found their vendor's turns all taken (other towns reading it) are put off to later the same
+# day, those steps alone, in the town's group (daily_aws.py busy), rather than failing for the day. A first item's
+# next run reads them again anyway.
+if [ "$KIND" = daily ] && [ "${status:-0}" != 124 ]; then
+  aws_py busy "/tmp/reports/$FOLDER.json" || echo "::warning::$TOWN's steps put off by a busy vendor weren't queued again; the next day's run reads them." >&2
+fi
 
 aws_py finish
 

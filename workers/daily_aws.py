@@ -43,8 +43,13 @@ and the commands its workers use.
               written, whatever the send's result; 1 if the record couldn't be written.
     gate      (the engine's PUBLICK_VENDOR_GATE) `gate acquire <vendor> <holder>` and `gate release <vendor> <holder>`:
               a turn at a vendor that limits how many towns read it at once (workers/vendor-limits.json, a vendor's
-              name to its limit), held in the daily table until released or its lease runs out. A vendor with no
-              limit of its own is limited only by how many towns run at once: nothing is asked.
+              name to its limit), held in the daily table until released or its lease runs out (LEASE_SECONDS,
+              renewed by keep while the job that took it runs: AWS_BATCH_JOB_ID). A vendor with no limit of its own
+              is limited only by how many towns run at once: nothing is asked.
+    busy      (a worker, after a daily item's run) `busy REPORT`: the steps of the run's update (the town's report)
+              that found their vendor's turns all taken, put on the queue as the town's daily item for those steps
+              alone, BUSY_WAIT later (defer()), so a step that waits behind other towns runs later that day rather
+              than failing it.
 
 The item, a JSON object: kind (daily, collect, publish, first), town (its folder), commit (this repository's, on main, whose
 workers/ the job runs), run (the workflow run that sent it), and the run's options: fetch, deploy, sources, sample,
@@ -111,10 +116,17 @@ COLLECT_ATTEMPTS = 8
 # sent (an item that went to the dead-letter queue): past the queue's four days would be too long, a day too short
 # for a backlog.
 QUEUED_HOURS = 30
-# A turn at a vendor: given back by the process at its end, or let go when its lease runs out (a process killed
-# before it gave it back), past the longest step's timeout. A wait for one gives up before the engine's 20 minutes.
-LEASE_SECONDS = 3 * 3600
+# A turn at a vendor: given back by the process at its end, or let go when its lease runs out. The lease is short,
+# and kept up while the job runs by its keeper (keep(), every KEEP_EVERY), which renews each turn its job holds: a job
+# killed outright (a Spot interruption, Batch's timeout) stops renewing, and its turn is free within LEASE_SECONDS,
+# not hours. A wait for one gives up before the engine's 20 minutes.
+LEASE_SECONDS = 20 * 60
 GATE_WAIT = 15 * 60
+# A step that found every turn at its vendor taken (the engine's error_kind vendor_busy) isn't failed for the day: the
+# town's run is put off, that step alone (the engine's --step), BUSY_WAIT later, at random within it so towns put off
+# together come back apart, at most BUSY_ATTEMPTS times.
+BUSY_WAIT = (20 * 60, 45 * 60)
+BUSY_ATTEMPTS = 8
 LIMITS = Path(__file__).with_name("vendor-limits.json")
 # A town's first fetches: the most runs a dispatch may ask for, and how many runs in a row may leave as much waiting as
 # the run before before they stop (a reader that isn't reading what it counts).
@@ -261,7 +273,8 @@ def dedup(item: dict) -> str:
     batch = hashlib.sha256(item["batch_id"].encode()).hexdigest()[:10] + "-" if item.get("batch_id") else ""
     moved_to = "m" if item.get("moved") else ""
     run = f"f{item['first_run']}" if item.get("first_run") else ""
-    return f"{item['run']}-{item['kind']}-{batch}{item.get('attempt', 0)}{moved_to}{run}-{item['town']}"[:128]
+    busy = f"b{item['busy_attempt']}" if item.get("busy_attempt") else ""
+    return f"{item['run']}-{item['kind']}-{batch}{item.get('attempt', 0)}{moved_to}{run}{busy}-{item['town']}"[:128]
 
 
 def send(sqs, queue: str, items: list[dict]) -> dict[str, str]:
@@ -415,7 +428,7 @@ def item() -> dict:
     return json.loads(os.environ["ITEM"])
 
 
-def keep(sqs, env=os.environ, sleep=time.sleep, rounds: int | None = None) -> None:
+def keep(sqs, env=os.environ, sleep=time.sleep, rounds: int | None = None, table=None) -> None:
     n = 0
     while rounds is None or n < rounds:
         try:
@@ -423,6 +436,11 @@ def keep(sqs, env=os.environ, sleep=time.sleep, rounds: int | None = None) -> No
                                           VisibilityTimeout=KEEP_SECONDS)
         except Exception as e:  # past SQS's 12 hours, or the network: the run goes on; the feeder won't start a
             print(f"::warning::the item couldn't be kept hidden ({type(e).__name__})")  # second job while it runs
+        if table is not None and env.get("AWS_BATCH_JOB_ID"):
+            try:
+                renew(table, env["AWS_BATCH_JOB_ID"])
+            except Exception as e:  # the turn runs out at its lease, and the step's next request is refused then
+                print(f"::warning::the job's vendor turns couldn't be renewed ({type(e).__name__})")
         n += 1
         sleep(KEEP_EVERY)
 
@@ -763,18 +781,29 @@ def limits() -> dict[str, int]:
     return json.loads(LIMITS.read_text()) if LIMITS.exists() else {}
 
 
-def acquire(table, vendor: str, holder: str, limit: int, clock=time.time, sleep=time.sleep) -> bool:
+def live(found: dict, now: float) -> tuple[dict[str, int], dict[str, str]]:
+    """A vendor item's holders whose lease hasn't run out, and the job each was taken by."""
+    holders = {h: int(e) for h, e in (found.get("holders") or {}).items() if int(e) > now}
+    return holders, {h: j for h, j in (found.get("jobs") or {}).items() if h in holders}
+
+
+def acquire(table, vendor: str, holder: str, limit: int, clock=time.time, sleep=time.sleep,
+            job: str | None = None) -> bool:
     """A turn at the vendor, waiting up to GATE_WAIT for one; True once taken. The vendor's item holds each holder's
-    lease's end and a version, so two workers that read it at once can't both take its last turn."""
+    lease's end, the job that took it (renew()), and a version, so two workers that read it at once can't both take
+    its last turn."""
+    job = os.environ.get("AWS_BATCH_JOB_ID", "") if job is None else job
     deadline = clock() + GATE_WAIT
     key = f"vendor:{vendor}"
     while True:
         now = clock()
         found = table.get_item(Key={"key": key}, ConsistentRead=True).get("Item") or {}
-        holders = {h: int(e) for h, e in (found.get("holders") or {}).items() if int(e) > now}
+        holders, jobs = live(found, now)
         if holder in holders or len(holders) < limit:
             holders[holder] = int(now + LEASE_SECONDS)
-            if write(table, key, holders, found.get("version")):
+            if job:
+                jobs[holder] = job
+            if write(table, key, holders, found.get("version"), jobs):
                 return True
             continue  # another worker wrote first: read again
         if now >= deadline:
@@ -786,16 +815,56 @@ def release(table, vendor: str, holder: str, clock=time.time, tries: int = 5) ->
     key = f"vendor:{vendor}"
     for _ in range(tries):
         found = table.get_item(Key={"key": key}, ConsistentRead=True).get("Item") or {}
-        holders = {h: int(e) for h, e in (found.get("holders") or {}).items() if h != holder and int(e) > clock()}
-        if write(table, key, holders, found.get("version")):
+        holders, jobs = live(found, clock())
+        holders.pop(holder, None)
+        jobs.pop(holder, None)
+        if write(table, key, holders, found.get("version"), jobs):
             return
 
 
-def write(table, key: str, holders: dict[str, int], version) -> bool:
+def renew(table, job: str, clock=time.time, tries: int = 5) -> int:
+    """Each turn the job holds, at each vendor given a limit, renewed for LEASE_SECONDS from now; how many."""
+    renewed = 0
+    for vendor in limits():
+        key = f"vendor:{vendor}"
+        for _ in range(tries):
+            now = clock()
+            found = table.get_item(Key={"key": key}, ConsistentRead=True).get("Item") or {}
+            holders, jobs = live(found, now)
+            mine = [h for h, j in jobs.items() if j == job]
+            if not mine:
+                break
+            holders.update({h: int(now + LEASE_SECONDS) for h in mine})
+            if write(table, key, holders, found.get("version"), jobs):
+                renewed += len(mine)
+                break
+    return renewed
+
+
+def busy_steps(report: dict) -> list[str]:
+    """The steps of a town run's update that found every turn at their vendor taken."""
+    return [s["name"] for s in ((report.get("update") or {}).get("steps") or [])
+            if s.get("error_kind") == "vendor_busy"]
+
+
+def defer(sqs, current: dict, steps: list[str], now: float, env=os.environ, wait=random.uniform) -> str | None:
+    """The town's daily item for `steps` alone, on the queue in the town's group, BUSY_WAIT later; why not, else
+    None. Its attempts count on from the item it follows."""
+    attempt = int(current.get("busy_attempt", 0)) + 1
+    if attempt > BUSY_ATTEMPTS:
+        return f"its vendor's turns were all taken {BUSY_ATTEMPTS} times after the first"
+    keep_ = {k: v for k, v in current.items() if not k.startswith("first_") and k not in
+             ("moved", "attempt", "batch_id", "not_before", "prefix")}
+    nxt = keep_ | {"kind": "daily", "fetch": True, "steps": steps, "busy_attempt": attempt,
+                   "not_before": int(now + wait(*BUSY_WAIT))}
+    return send(sqs, env["DAILY_QUEUE_URL"], [nxt]).get(current["town"])
+
+
+def write(table, key: str, holders: dict[str, int], version, jobs: dict[str, str] | None = None) -> bool:
     """The vendor's holders, if no one wrote since `version` was read; False if someone did."""
     try:
         table.put_item(
-            Item={"key": key, "holders": holders, "version": int(version or 0) + 1},
+            Item={"key": key, "holders": holders, "version": int(version or 0) + 1, **({"jobs": jobs} if jobs else {})},
             ConditionExpression="attribute_not_exists(#k)" + (" OR version = :v" if version is not None else ""),
             ExpressionAttributeNames={"#k": "key"},
             **({"ExpressionAttributeValues": {":v": version}} if version is not None else {}))
@@ -841,6 +910,8 @@ def main() -> int:
                         f"backlog needs, at most {FIRST_MOST_RUNS} (one town: add-town.yml's)")
     for name in ("keep", "hold", "ran", "finish"):
         sub.add_parser(name)
+    b = sub.add_parser("busy")
+    b.add_argument("report", type=Path, help="the town's run report (pipeline.network run --reports)")
     m = sub.add_parser("moved")
     m.add_argument("commit", help="a later commit on main that pins the image's engine")
     f = sub.add_parser("follow")
@@ -880,7 +951,20 @@ def main() -> int:
     if args.command == "dispatch":
         return dispatch(args, sqs, daily_table(), boto3.client("ecr", config=config))
     if args.command == "keep":
-        keep(sqs)
+        keep(sqs, table=daily_table() if os.environ.get("DAILY_TABLE") else None)
+    elif args.command == "busy":
+        current = item()
+        try:
+            steps = busy_steps(json.loads(args.report.read_text()))
+        except (OSError, ValueError):
+            steps = []  # no report: a run that stopped short, with nothing to put off
+        if not steps or current.get("kind") != "daily":
+            return 0
+        why = defer(sqs, current, steps, time.time())
+        if why:
+            print(f"::warning::{current['town']}: {', '.join(steps)} not put off for later: {why}")
+            return 1
+        print(f"{current['town']}: {', '.join(steps)} put off for later (their vendor's turns were all taken)")
     elif args.command == "hold":
         hold(sqs)
     elif args.command == "ran":

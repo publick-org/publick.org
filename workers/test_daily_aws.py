@@ -454,5 +454,108 @@ class VendorLimits(unittest.TestCase):
         self.assertEqual(d.limits().get("opengov.sos.ri.gov"), 1)
 
 
+class VendorTable:
+    """The daily table's vendor items, written only over the version last read, as DynamoDB's condition does."""
+
+    def __init__(self):
+        self.items = {}
+
+    def get_item(self, Key, ConsistentRead=True):
+        return {"Item": json.loads(json.dumps(self.items[Key["key"]]))} if Key["key"] in self.items else {}
+
+    def put_item(self, Item, ConditionExpression=None, ExpressionAttributeNames=None, ExpressionAttributeValues=None):
+        current = self.items.get(Item["key"])
+        if current is not None and (ExpressionAttributeValues or {}).get(":v") != current["version"]:
+            raise Conditional()
+        self.items[Item["key"]] = json.loads(json.dumps(Item))
+
+
+class Clock:
+    def __init__(self, t=1_000_000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, seconds):
+        self.t += seconds
+
+
+class VendorGate(unittest.TestCase):
+    def setUp(self):
+        self.table, self.clock = VendorTable(), Clock()
+        self.conditional = d.conditional_failed
+        d.conditional_failed = lambda e: isinstance(e, Conditional)
+        self.limits = d.limits
+        d.limits = lambda: {"opengov.sos.ri.gov": 1}
+
+    def tearDown(self):
+        d.conditional_failed = self.conditional
+        d.limits = self.limits
+
+    def take(self, holder, job):
+        return d.acquire(self.table, "opengov.sos.ri.gov", holder, 1, clock=self.clock, sleep=self.clock.sleep, job=job)
+
+    def test_a_turn_is_kept_while_its_job_runs_and_freed_soon_after_it_stops(self):
+        self.assertTrue(self.take("a", "job-1"))
+        # Its job's keeper renews it every KEEP_EVERY: past the lease, it's still held.
+        for _ in range(6):
+            self.clock.t += d.KEEP_EVERY
+            self.assertEqual(d.renew(self.table, "job-1", clock=self.clock), 1)
+        self.assertFalse(self.take("b", "job-2"))
+        # The job is killed: no more renewals, and the turn is free within the lease, not hours.
+        self.clock.t += d.LEASE_SECONDS - d.GATE_WAIT + 1
+        self.assertTrue(self.take("b", "job-2"))
+        self.assertLess(d.LEASE_SECONDS, 3600)
+        # Another job's keeper renews nothing of it.
+        self.assertEqual(d.renew(self.table, "job-1", clock=self.clock), 0)
+
+    def test_release_lets_the_next_town_in(self):
+        self.assertTrue(self.take("a", "job-1"))
+        d.release(self.table, "opengov.sos.ri.gov", "a", clock=self.clock)
+        self.assertTrue(self.take("b", "job-2"))
+        self.assertEqual(self.table.items["vendor:opengov.sos.ri.gov"]["jobs"], {"b": "job-2"})
+
+
+class Sent:
+    def __init__(self):
+        self.sent = []
+
+    def send_message_batch(self, QueueUrl, Entries):
+        self.sent += [json.loads(e["MessageBody"]) | {"_dedup": e["MessageDeduplicationId"]} for e in Entries]
+        return {}
+
+
+class PutOff(unittest.TestCase):
+    report = {"update": {"steps": [
+        {"name": "Fetch meetings", "ok": True},
+        {"name": "Fetch Open Meetings portal meetings", "ok": False, "error_kind": "vendor_busy"},
+        {"name": "Fetch BoardBook meetings", "ok": False, "error_kind": "timeout"}]}}
+    item = {"kind": "daily", "town": "pawtucket-ri", "commit": "abc", "run": "77", "fetch": True, "deploy": True,
+            "sources": "", "sample": True, "force": False, "batch": True}
+
+    def test_busy_steps(self):
+        self.assertEqual(d.busy_steps(self.report), ["Fetch Open Meetings portal meetings"])
+        self.assertEqual(d.busy_steps({"update": None}), [])
+
+    def test_a_busy_step_is_put_off_alone_and_later(self):
+        sqs, env = Sent(), {"DAILY_QUEUE_URL": "q"}
+        steps = d.busy_steps(self.report)
+        self.assertIsNone(d.defer(sqs, self.item, steps, 1000.0, env=env, wait=lambda a, b: a))
+        [nxt] = sqs.sent
+        self.assertEqual((nxt["kind"], nxt["steps"], nxt["busy_attempt"], nxt["not_before"]),
+                         ("daily", ["Fetch Open Meetings portal meetings"], 1, 1000 + d.BUSY_WAIT[0]))
+        self.assertTrue(nxt["deploy"] and nxt["fetch"])
+        # Its own id: not taken for the item it follows, nor for its own later attempts.
+        self.assertNotEqual(nxt["_dedup"], d.dedup(self.item))
+        nxt.pop("_dedup")
+        d.defer(sqs, nxt, steps, 2000.0, env=env, wait=lambda a, b: b)
+        self.assertEqual(sqs.sent[-1]["busy_attempt"], 2)
+        self.assertNotEqual(sqs.sent[-1]["_dedup"], d.dedup(nxt))
+        # At most BUSY_ATTEMPTS.
+        last = dict(nxt, busy_attempt=d.BUSY_ATTEMPTS)
+        self.assertIn("taken", d.defer(sqs, last, steps, 3000.0, env=env))
+
+
 if __name__ == "__main__":
     unittest.main()
