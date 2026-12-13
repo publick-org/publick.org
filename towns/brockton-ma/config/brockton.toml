@@ -317,6 +317,11 @@ mode = "store"
 recordings = "aws"
 daily = "aws"
 
+# The weekly digest by email (the engine's pipeline/digest.py): the signup on /digest/, and an
+# issue each Sunday once the town has meetings to report. Having the table turns it on, with the
+# network's settings (defaults/network.toml).
+[digest]
+
 # Its meetings' agendas and minutes kept in the document archive, from the
 # network's `since` on (defaults/network.toml).
 [document_archive]
