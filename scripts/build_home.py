@@ -35,6 +35,10 @@ publick.org/terms/ (home/terms/).
 Everything else on the pages is home/index.html and home/state.html as
 written; the generated parts go between their <!-- towns:... --> markers.
 
+Each page's footer has a <!-- support --> marker: the network's support link
+([site] support_url in defaults/network.toml, as every town's footer has it)
+goes there, or, when it's empty, nothing does.
+
 It also writes the network's sitemap, publick.org/sitemap.xml: an index of
 this site's own (sitemap-home.xml) and every live town's (the engine's
 build_site.py writes each), so submitting it once in Search Console, to the
@@ -58,6 +62,7 @@ import json
 import re
 import shutil
 import sys
+import tomllib
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
@@ -234,6 +239,22 @@ def data_html(towns: list[dict]) -> str:
             f'\n          <tbody>{rows}\n          </tbody>\n        </table>\n      </div>')
 
 
+def support_url(root: Path) -> str:
+    """The network's support link, [site] support_url in defaults/network.toml, or "" if it has none."""
+    path = root / "defaults" / "network.toml"
+    if not path.exists():
+        return ""
+    url = tomllib.loads(path.read_text(encoding="utf-8")).get("site", {}).get("support_url", "")
+    return url.strip() if isinstance(url, str) else ""
+
+
+def with_support(page: str, url: str) -> str:
+    """The page with its footer's <!-- support --> marker made the support link, or its line taken out."""
+    if url:
+        return page.replace("<!-- support -->", f'<li><a href="{escape(url)}">Support Publick</a></li>')
+    return re.sub(r"[ \t]*<!-- support -->\n?", "", page)
+
+
 def fill(page: str, name: str, block: str, source: str) -> str:
     pattern = re.compile(rf"(<!-- towns:{name} -->).*?(<!-- /towns:{name} -->)", re.S)
     if not pattern.search(page):
@@ -356,6 +377,11 @@ def main() -> int:
     (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n", encoding="utf-8")
     (out / "llms.txt").write_text(llms_txt(live, description((source / "index.html").read_text(encoding="utf-8"))),
                                   encoding="utf-8")
+    url = support_url(args.root)
+    for page in out.rglob("*.html"):
+        text = page.read_text(encoding="utf-8")
+        if "<!-- support -->" in text:
+            page.write_text(with_support(text, url), encoding="utf-8")
     print(f"Wrote {out / 'index.html'}")
     return 0
 

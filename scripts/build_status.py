@@ -54,6 +54,8 @@ from urllib.parse import urlsplit
 # Each town's config as the engine reads it, over the network's shared settings (defaults/network.toml,
 # defaults/states/<st>.toml): the engine is on PYTHONPATH, as for building a town.
 from pipeline.config import read_config
+# The network's support link in the footer, as on the homepage's other pages (scripts/build_home.py).
+from build_home import support_url, with_support
 try:
     # A town's run record with the publish since (published.json), from its folder or the town data bucket.
     from pipeline.network import run_record
@@ -384,6 +386,7 @@ def render(towns: list[dict], now: datetime) -> str:
         <li><a href="../privacy/">Privacy</a></li>
         <li><a href="../terms/">Terms</a></li>
         <li><a href="https://github.com/publick-org">Source code on GitHub</a></li>
+        <!-- support -->
       </ul>
     </div>
   </footer>
@@ -401,7 +404,8 @@ def main() -> int:
     out = (args.out if args.out.is_absolute() else args.root / args.out) / "status"
     now = args.now or datetime.now(timezone.utc)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "index.html").write_text(render(load_towns(args.root), now), encoding="utf-8")
+    page = with_support(render(load_towns(args.root), now), support_url(args.root))
+    (out / "index.html").write_text(page, encoding="utf-8")
     print(f"Wrote {out / 'index.html'}")
     return 0
 

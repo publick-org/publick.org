@@ -133,9 +133,10 @@ prefix = "pawtucket-ri"
 [town_data]
 mode = "store"
 
-# Its daily runs by a worker on AWS Batch (workers/daily-town.sh), put on the
-# daily queue by network.yml's aws job, not run by a GitHub job.
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
 [runs]
+recordings = "aws"
 daily = "aws"
 
 # Its meetings' agendas and minutes kept in the document archive, from the
@@ -186,7 +187,8 @@ boards = "listed"
 # Council's meetings are streamed on its YouTube channel, which each docket on
 # ClerkBase links.
 [participation."City Council"]
-comment = "Anyone may speak during the Public Input Period, at 6:40 p.m. before the Council's regular meetings, and at public hearings, in person or by Zoom: sign in, or join the Zoom meeting given on the agenda, by 6:30 p.m. Written testimony can be emailed to cityclerk@pawtucketri.gov, with COUNCIL INPUT in the subject line, until 4 p.m. on the day of the meeting."
+comment = "Anyone may speak during the Public Input Period, at 6:40 p.m. before the Council's regular meetings, and at public hearings, in person or by Zoom: sign in, or join the Zoom meeting given on the agenda, by 6:30 p.m. Emailed written testimony needs COUNCIL INPUT in its subject line."
+written = "Written testimony can be emailed to cityclerk@pawtucketri.gov until 4 p.m. on the day of the meeting."
 source_title = "City Council agenda of October 21, 2026"
 source_url = "https://clerkshq.com/Content/Pawtucket-ri/council/2026/oct21_26dk.htm"
 video_title = "the City Council's YouTube channel"

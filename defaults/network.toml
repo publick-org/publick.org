@@ -21,6 +21,9 @@ repo_url = "https://github.com/publick-org/publick.org"
 timezone = "America/New_York"
 # English at the site's root, Spanish under /es/.
 languages = ["en", "es"]
+# A link to support the network: in every town's footer and on its About page, and
+# in publick.org's footer (scripts/build_home.py). Empty or left out, no page has it.
+support_url = "https://donate.stripe.com/8x28wP0XT4Yy4Hz2xn6Vq00"
 
 # Page view counting with GoatCounter (goatcounter.com): no cookies, no
 # personal data, and never what someone searched for. Every town counts on the
@@ -150,11 +153,17 @@ recent_open_days = 30
 # its English; each language's column gives its wording there (term) and its
 # definition, and, where it's written other ways, also or pattern. Where
 # Spanish has no word for a term, its wording keeps the English in
-# parentheses. Another language is another column.
+# parentheses. Another language is another column. A term with more than one
+# sense has a context in its columns: a pattern the sentence it's used in must
+# also have, in any case (in Spanish, without minding accents), for it to be
+# the glossary's term ("abatement" of a tax, not of a water bill or asbestos).
+# A meeting lists the term where its English has it in such a sentence; the
+# translator is then checked for the Spanish term in a sentence with the
+# Spanish context, so each English alternative needs its Spanish counterpart.
 
 [terms.abatement]
-en = { definition = "A reduction or cancellation of a property tax bill, granted by the assessors, for example after an error in the assessment.", also = ["abate"], pattern = '(?<![\w.])(?<!lead )(?<!paint )(?<!graffiti )(?<!opioid )(?<!asbestos )(?<!noise )(?<!nuisance )(?<!mold )(?<!radon )(?<!pest )(?<!hazard )abate(?:ment)?s?(?!\w)' }
-es = { term = "reducción de impuestos (abatement)", definition = "Una rebaja o cancelación de la factura del impuesto a la propiedad, que otorgan los tasadores, por ejemplo después de un error en la tasación.", pattern = '\b(?:reduc|rebaj|exonera|condon)\w*' }
+en = { definition = "A reduction or cancellation of a property tax bill, granted by the assessors, for example after an error in the assessment.", also = ["abate"], pattern = '(?<![\w.])(?<!lead )(?<!paint )(?<!graffiti )(?<!opioid )(?<!asbestos )(?<!noise )(?<!nuisance )(?<!mold )(?<!radon )(?<!pest )(?<!hazard )abate(?:ment)?s?(?!\w)', context = '\btax(?:es|ed|ation|able|payers?)?\b|assessor|\bassessed\b|reassess|excise|motor vehicle|valuation|exempt|real estate|real property|personal property|overlay|grand list|\bclause \d' }
+es = { term = "reducción de impuestos (abatement)", definition = "Una rebaja o cancelación de la factura del impuesto a la propiedad, que otorgan los tasadores, por ejemplo después de un error en la tasación.", pattern = '\b(?:reduc|rebaj|exonera|condon)\w*', context = '\bimpuestos?\b|tributa|contribuyente|tasador|tasad[oa]s?\b|tasación|avalúo|valuación|valoración|revalua|reevalua|exención|exent[oa]s?\b|vehículos? (?:de motor|motorizados?)|bienes (?:raíces|inmuebles|muebles|personales)|overlay|grand list|\bcláusula \d|\btax(?:es)?\b|assessors?' }
 
 [terms.ADA]
 en = { definition = "Americans with Disabilities Act, the federal law on access for people with disabilities." }
