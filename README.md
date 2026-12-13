@@ -53,8 +53,7 @@ scripts/digest_towns.py       Lists the towns whose weekly digest is emailed, fr
 .github/workflows/worker.yml  Deploys the Workers: the scheduler by itself when engine-version moves to an engine whose
                               scheduler changed, or wrangler.scheduler.toml, this workflow, recordings.yml, a town's
                               config, defaults/ or scripts/digest_towns.py changes (its digest's towns are made from
-                              them); the sites Worker only by hand (an
-                              engine whose sites Worker changed opens an issue asking for it)
+                              them); the sites Worker only by hand (Run workflow)
 ```
 
 ## How it runs
