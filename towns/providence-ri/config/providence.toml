@@ -10,14 +10,15 @@
 #
 # Every Rhode Island public body files its notices, agendas and minutes with
 # the Secretary of State's Open Meetings portal, so the city's meetings come
-# from there ([opengov_meetings]): the City Council and its committees, the
-# Board of Licenses, the city's boards and commissions, and the School Board
-# and its committees. The city takes service requests through its own PVD311
-# system (311.providenceri.gov), which has no public data, so the site has no
-# 311 section ([absences]). Tax rates and levy are from the Division of
-# Municipal Finance ([finance]; Rhode Island has no tax bill source), school
-# figures from the Department of Education ([schools]), and housing and
-# unemployment from the Census and BLS, as for every town.
+# from there ([opengov_meetings]): the City Council and its standing
+# committees, the School Board and its committees, and the Board of Licenses,
+# City Plan Commission, Zoning Board of Review and Water Supply Board. The city
+# takes service requests through its own PVD311 system (311.providenceri.gov),
+# which has no public data, so the site has no 311 section ([absences]). Tax
+# rates and levy are from the Division of Municipal Finance ([finance]; Rhode
+# Island has no tax bill source), school figures from the Department of
+# Education ([schools]), and housing and unemployment from the Census and BLS,
+# as for every town.
 #
 # The site is in English and Spanish ([site] languages), as every town's is.
 # The first runs draft the Spanish for the town's own text; a [strings.es]
@@ -56,7 +57,7 @@ official_site = "https://www.providenceri.gov"
 [[sections]]
 slug = "meetings"
 title = "Meetings"
-summary = "When the City Council, its committees, the city's boards and commissions, and the School Board meet, from the state's Open Meetings portal, with agendas, and minutes from July 2026 on."
+summary = "When the City Council and its committees, the School Board, and the city's licensing, planning, zoning and water boards meet, from the state's Open Meetings portal, with agendas, and minutes from July 2026 on."
 status = "live"
 
 [[sections]]
@@ -152,22 +153,29 @@ video_title = "the City Clerk's meeting portal"
 video_url = "https://providenceri.iqm2.com/Citizens/Default.aspx"
 
 # The city's meetings, agendas and minutes, from the Secretary of State's Open
-# Meetings portal, each public body named exactly as the portal names it. The
-# bodies are the city's that filed meetings from August to December 2026, as
-# the meeting pages name them: the City Council ("Providence City Council
-# Meeting") and the council committees on its Committees page
-# (council.providenceri.gov/council/committees/), with its task force and
-# special commission; the boards and commissions the City Clerk's portal lists;
-# and the School Board and its committees. Left out: bodies that file under
-# Providence but aren't the city's own boards (the Housing Authority and its
-# sub-committees, the Convention Authority, the Thayer Street District
+# Meetings portal, each public body named exactly as the portal names it (as
+# its meeting pages name them): the City Council ("Providence City Council
+# Meeting") and its standing committees on its Committees page
+# (council.providenceri.gov/council/committees/), the School Board and its
+# committees, and four major boards: the Board of Licenses, the City Plan
+# Commission, the Zoning Board of Review and the Water Supply Board. Each body
+# is three feed requests a run, so the list is kept to these. Left out: the
+# council's special committees, task forces and commissions, and the city's
+# other boards and commissions that file on the portal (among them the Board
+# of Canvassers, the Board of Contract and Supply, the Historic District
+# Commission, the Downtown Design Review Committee, the Building Board of
+# Review, the Board of Park Commissioners, the Retirement Board, the Board of
+# Investment, the Redevelopment Agency and the Human Relations Commission), and
+# bodies that file under Providence but aren't the city's own boards (the
+# Housing Authority, the Convention Authority, the Thayer Street District
 # Management Authority, the Providence/Cranston Workforce Development Board,
 # and a charter school).
 #
 # The portal's feed for a body also lists every body whose name starts with
 # its name ("Providence School Board" lists its committees), and a meeting
 # goes to the last body below whose feed lists it: so each School Board
-# committee comes after the School Board.
+# committee that met in 2026 is named, after the School Board, or its meetings
+# would be shown as the School Board's.
 [opengov_meetings]
 page_url = "https://opengov.sos.ri.gov/OpenMeetingsPublic/OpenMeetingDashboard?subtopmenuId=201"
 source_name = "Rhode Island Open Meetings portal"
@@ -182,36 +190,10 @@ since = "2026-07-01"
 "Providence City Property Committee" = "City Council City Property Committee"
 "Providence Rules Committee" = "City Council Rules Committee"
 "Providence URRP Committee" = "City Council URRP Committee"
-"Providence Special Committee on Health, Opportunity, Prosperity and Education (HOPE)" = "City Council Special Committee on Health, Opportunity, Prosperity and Education"
-"Providence Special Committee on Environment and Resiliency" = "City Council Special Committee on Environment and Resiliency"
-"Providence Special Committee for Commemorative Works" = "City Council Special Committee for Commemorative Works"
-"Providence Special Commission on Veterans Affairs" = "Special Commission on Veterans Affairs"
-"Providence North Main Street Task Force" = "North Main Street Task Force"
 "Providence Board of Licenses" = "Board of Licenses"
-"Providence Board of Canvassers" = "Board of Canvassers"
-"Providence Board of Contract and Supply" = "Board of Contract and Supply"
 "Providence City Plan Commission" = "City Plan Commission"
 "Providence Zoning Board of Review" = "Zoning Board of Review"
-"Providence Historic District Commission" = "Historic District Commission"
-"Providence Downtown Design Review Committee" = "Downtown Design Review Committee"
-"Providence Building Board of Review" = "Building Board of Review"
-"Providence Redevelopment Agency" = "Redevelopment Agency"
 "Providence Water Supply Board" = "Water Supply Board"
-"Providence Human Relations Commission" = "Human Relations Commission"
-"Providence External Review Authority" = "Providence External Review Authority"
-"Providence Sustainability Commission (Formerly the Providence Environmental Sustainability Task Force)" = "Sustainability Commission"
-"Providence Green and Complete Streets Advisory Council" = "Green and Complete Streets Advisory Council"
-"Providence Art in City Life Commission" = "Art in City Life Commission"
-"Providence Recreational Advisory Board" = "Recreational Advisory Board"
-"Providence Juvenile Hearing Board" = "Juvenile Hearing Board"
-"Providence Dexter Donation" = "Dexter Donation"
-"Providence Board of Park Commissioners" = "Board of Park Commissioners"
-"Providence Board of Investment" = "Board of Investment"
-"Providence Retirement Board" = "Retirement Board"
-"Providence Retirement Board Medical Subcommittee" = "Retirement Board Medical Subcommittee"
-"Providence Public Building Authority" = "Public Building Authority"
-"Providence Business Loan Fund, Inc." = "Providence Business Loan Fund"
-"Providence School Building Committee" = "School Building Committee"
 "Providence School Board" = "School Board"
 "Providence School Board Regular Business Meeting" = "School Board"
 "Providence School Board Finance Committee" = "School Board Finance Committee"
