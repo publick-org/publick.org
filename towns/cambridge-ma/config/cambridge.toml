@@ -1,0 +1,360 @@
+# Site configuration for Cambridge, Massachusetts. Everything town-specific
+# lives here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# The City Council, its committees, and the city's boards post their agendas
+# and minutes on the city's PrimeGov portal (OneMeeting), read through its
+# public API, since January 26, 2026 (the City Council's page); before that
+# they were on Granicus IQM2. Minutes are PDFs with text. The council's
+# meetings are recorded on Swagit, which the engine doesn't read, so they have
+# no [recordings] source. The School Committee posts its meetings on the
+# district's School Committee portal (portal.cpsd.us), a table of every
+# meeting with its notice, its agenda (a web page), its minutes (PDFs), and
+# its video on the district's Cablecast station, read as [page_meetings]. The
+# district's main website (www.cpsd.us) answers automated requests with a
+# browser check, so nothing is read from it. The city takes 311 requests on
+# SeeClickFix; it isn't read yet (no [seeclickfix]). Cambridge has a
+# council-manager government: nine councillors elected at large, who elect one
+# of themselves Mayor, and a City Manager they appoint.
+#
+# Started on 2026-12-13 by the engine's helper (python -m pipeline.new_town),
+# from Worcester's config.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Cambridge Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Cambridge "
+domain = "cambridge-ma.publick.org"
+tagline = "Public data on how Cambridge, Massachusetts decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to city government in Cambridge, Massachusetts"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "cambridge-ma@publick.org"
+user_agent = "cambridge-ma.publick.org (+https://cambridge-ma.publick.org/about/)"
+
+# From the city website's stylesheets (www.cambridgema.gov): its most used
+# blue (73 uses) as primary, darkened for primary_dark, and its most used red
+# (90 uses) as the accent; primary_soft a light tint of primary. Each passes
+# the engine's site/color-pairs.toml (python -m pipeline.contrast).
+[site.colors]
+primary = "#213a7f"
+primary_dark = "#182b5e"
+primary_soft = "#e9ecf3"
+accent = "#d72524"
+
+[town]
+name = "Cambridge"
+state_abbr = "MA"
+official_site = "https://www.cambridgema.gov"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "When the City Council, its committees, the School Committee, and the city's main boards meet, with agendas, and minutes from January 2026 on."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Graduation, attendance, and MCAS results compared with the state."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "City budget"
+nav = "Budget"
+summary = "Where general fund money comes from and how it is spent, reserves, and the property tax limit."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, affordable housing, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The mayor, City Council, and School Committee, and how to reach them."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "cambridge-ma"
+
+# Public meetings, from its PrimeGov portal: the City Council and its
+# committees, and the boards whose decisions residents most follow
+# (include_pattern, in [meetings.primegov]). The portal lists about 370
+# meetings a year of more than 150 bodies, many of them advisory committees
+# and commissions not collected here. The School Committee's come from its
+# own portal ([page_meetings]).
+[meetings]
+calendar_url = "https://cambridgema.primegov.com/public/portal"
+archive_url = "https://cambridgema.primegov.com/public/portal"
+archive_name = "city's PrimeGov portal"
+request_delay = 3.0
+max_event_pages = 40
+boards = [
+  "City Council",
+  "Economic Development and University Relations Committee",
+  "Finance Committee",
+  "Government Operations, Rules, and Claims Committee",
+  "Health and Environment Committee",
+  "Housing Committee",
+  "Human Services and Veterans Committee",
+  "Neighborhood and Long Term Planning, Public Facilities, Arts and Celebrations Committee",
+  "Ordinance Committee",
+  "Public Safety Committee",
+  "Transportation and Public Utilities Committee",
+  "School Committee",
+  "Planning Board",
+  "Board of Zoning Appeal",
+  "Board of License Commissioners",
+  "Conservation Commission",
+  "Historical Commission",
+  "Affordable Housing Trust",
+  "Community Preservation Act Committee",
+]
+
+# Names the portal gives some meetings: the council's roundtables ("Roundtable/
+# Working Meeting", a meeting of the council at which no votes are taken),
+# misspellings, a committee's name without "Committee", and the Housing
+# Committee's joint meetings with the Neighborhood and Long Term Planning
+# Committee, filed with the Housing Committee as "Joint Housing Committee and
+# Neighborhood and Long Term Planning Committee" is.
+[meetings.aliases]
+"Roundtable/Working Meeting" = "City Council"
+"Board of License Commission" = "Board of License Commissioners"
+"Boad of Zoning Appeal" = "Board of Zoning Appeal"
+"Economic Development and University Relations" = "Economic Development and University Relations Committee"
+"Transportation and Public Utilities" = "Transportation and Public Utilities Committee"
+"Joint Housing and Neighborhood and Long Term Planning Committee" = "Housing Committee"
+"Joint Neighborhood and Long Term Planning, Public Facilities, Arts and Celebration/Housing Committee" = "Housing Committee"
+
+[meetings.primegov]
+client = "cambridgema"
+# Meetings, agendas, and minutes are collected from here on.
+since = "2026-01-01"
+# The boards collected, by a phrase in their titles on the portal; the portal's
+# test and placeholder meetings, the council's ceremonial presentations, and
+# the City Clerk search's screening committee are left out.
+include_pattern = '(City Council|Roundtable|Finance Committee|Government Operations|Health and Environment|Housing Committee|Human Services and Veterans|Neighborhood and Long Term Planning|Ordinance Committee|Public Safety Committee|Transportation and Public Utilities|Economic Development and University Relations|Planning Board|Zoning Appeal|License Commission|Conservation Commission|Historical Commission|Affordable Housing Trust|Community Preservation)'
+exclude_pattern = '(DO NOT USE|\bTest Meeting|Special Events Presentation|Preliminary Screening)'
+
+# The School Committee's meetings, from its portal's table of meetings (Date,
+# Title, Start Time, End Time, Location, Purpose, and links): each row's
+# Notice, Agenda, Minutes (a subcommittee's "Report"), Video, and
+# presentations. The agenda is a page of the portal (view_agenda.php), saved
+# as a PDF of its text (page_documents); the minutes are PDFs. Regular
+# meetings' agendas are posted on the Friday before (the portal). The Title
+# cell names the meeting; the subcommittees are named as the committee's, and
+# its roundtables with the City Council are the council's, listed on PrimeGov
+# too.
+[page_meetings]
+page_url = "https://portal.cpsd.us/school_committee/"
+source_name = "Cambridge Public Schools"
+since = "2026-01-01"
+body = "School Committee"
+name_columns = ["Title"]
+page_documents = '/view_agenda\.php\?'
+minutes_pattern = '\b(minutes|report)\b'
+
+[page_meetings.bodies]
+"Governance Subcommittee" = "School Committee Governance Subcommittee"
+"Buildings and Grounds Subcommittee" = "School Committee Buildings and Grounds Subcommittee"
+"Curriculum & Achievement Subcommittee" = "School Committee Curriculum and Achievement Subcommittee"
+"School Climate Subcommittee" = "School Committee School Climate Subcommittee"
+"Communications & Community Relations Subcommittee" = "School Committee Communications and Community Relations Subcommittee"
+"Special Education & Supports Subcommittee" = "School Committee Special Education and Student Supports Subcommittee"
+"Special Education & Student Supports Subcommittee" = "School Committee Special Education and Student Supports Subcommittee"
+"Roundtable" = "City Council"
+
+# The weekly digest's email signup, on /digest/ (the engine's pipeline/digest.py). The form posts
+# to this site's /digest/subscribe, which the sites Worker answers (worker/digest.js) and passes on
+# to Buttondown with the tag cambridge-ma-en. The About page names who keeps the addresses.
+[digest]
+# The network's settings (defaults/network.toml): having the table turns the signup on.
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py).
+[storage]
+prefix = "cambridge-ma"
+
+# The town's data folder is kept in the town data bucket alone, not in git:
+# each run pulls it from the bucket and saves it there (the engine's
+# pipeline/town_data.py; .github/scripts/town-data.sh). Its README.md and
+# static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
+[runs]
+recordings = "aws"
+daily = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history.
+[summaries]
+since = "2026-09-01"
+
+# The School Committee's meetings, transcribed from their recordings for a
+# summary the day after, until the minutes come (the engine's
+# pipeline/recordings.py). The City Council's and the city's boards' meetings
+# are recorded on Swagit (cambridgema.v3.swagit.com, each PrimeGov meeting's
+# video), which the engine doesn't read, and the city's YouTube channel
+# doesn't carry them.
+[recordings]
+since = "2026-12-13"
+
+# Cambridge Public Schools' Cablecast station, which the School Committee's
+# portal links for each meeting's video: the School Committee's project (11),
+# its meetings and its subcommittees', titled "School Committee Regular Meeting
+# 4/7/26" or "Communications & Community Relations Subcommittee Meeting
+# 3/31/26".
+[[recordings.sources]]
+platform = "cablecast"
+host = "https://reflect-video-ondemand-cpsd.cablecast.tv"
+projects = [11]
+boards = "listed"
+
+# The City Council's page: business meetings, public comment, and the council's
+# rules. Meetings are on 22-CityView and streamed on the Open Meeting Portal.
+[participation."City Council"]
+comment = "Residents can speak during public comment at the council's business meetings, for up to three minutes, on any matter the council is considering for action at that meeting (not on items in the agenda's communications section), in person in the Sullivan Chamber at City Hall (795 Massachusetts Ave.) or by Zoom. Registration to speak is required: it opens at 9 a.m. on the Friday before the meeting, through the city's public comment sign-up form, and speakers on Zoom sign in with the name they registered with. The agenda is generally posted by 5:30 p.m. on the Thursday before the meeting."
+written = "Written comments and letters go to the City Council in care of the City Clerk (CityClerk@cambridgema.gov), following the City Clerk's instructions for submitting written comments; the Clerk places new communications on the next regular business meeting's agenda."
+source_title = "City Council page (Cambridge City Clerk)"
+source_url = "https://www.cambridgema.gov/Departments/citycouncil"
+video_title = "22-CityView and the city's Open Meeting Portal"
+video_url = "https://cambridgema.primegov.com/public/portal"
+
+# The School Committee's portal and its agendas ("Public Comment (3 Minutes)";
+# "If you would like to register for public comment, please call the School
+# Committee Office by 5:30 PM - 617-349-6620").
+[participation."School Committee"]
+comment = "Residents can speak during Public Comment at regular meetings, for up to three minutes, in the Dr. Henrietta S. Attles Meeting Room at Cambridge Rindge and Latin School (459 Broadway) or by Zoom. To register, call the School Committee Office at 617-349-6620 by 5:30 p.m. on the day of the meeting. Regular meetings' agendas are posted on the Friday morning before."
+source_title = "School Committee meetings portal and agendas (Cambridge Public Schools)"
+source_url = "https://portal.cpsd.us/school_committee/"
+video_title = "Cambridge Public Schools' meetings video archive (Comcast channel 26)"
+video_url = "https://reflect-video-ondemand-cpsd.cablecast.tv/"
+
+# School district figures from the state's education data portal (DESE).
+[schools]
+district_code = "00490000"
+district_name = "Cambridge Public Schools"
+
+# Tax bill and budget figures (Mass. Division of Local Services). Some DLS
+# reports take the name, others the DOR code.
+[finance]
+dls_municipality = "Cambridge"
+dls_code = "49"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids), and the state's
+# Subsidized Housing Inventory PDF (the town's name as the PDF lists it).
+[housing]
+bps_place = "11000"
+census_geo = "16000US2511000"
+shi_name = "Cambridge"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CT2511000000000, Cambridge city, MA). City rates are not seasonally
+# adjusted; the state series is shown for context.
+[labor]
+local_series = "LAUCT251100000000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (PrimeGov)", file = "meetings/status.json", max_days = 2 },
+  { label = "School Committee meetings (School Committee portal)", file = "meetings/page_status.json", max_days = 2 },
+]
+
+# Who represents you (the Officials page). Kept by hand from official city and
+# school websites; checked is the date the list was last checked against them.
+# Only city- and school-issued email addresses, and the mayor's office phone.
+[officials]
+checked = "2026-12-13"
+# Municipal elections are held in November of odd-numbered years (the Election
+# Commission's Cambridge Municipal Elections page); 2025's was on November 4,
+# the Tuesday after the first Monday, as 2027's falls on November 2.
+next_election = "2027-11-02"
+# The ward file is data/static/cambridge-precincts-2022.geojson (MassGIS):
+# eleven wards. Every seat is elected at large, by proportional representation,
+# for two years (the Election Commission's page), so none is linked to a ward.
+wards_file = "cambridge-precincts-2022.geojson"
+wards_publisher = "MassGIS"
+wards_year = "2022"
+wards_url = "https://gis.data.mass.gov/maps/aec5130790814ace94438d3bcf23cf9a"
+
+# The Mayor's Office page: Mayor Sumbul Siddiqui chairs the City Council and
+# serves on the School Committee. The phone and address are the page's.
+[[officials.bodies]]
+name = "Mayor"
+url = "https://www.cambridgema.gov/Departments/mayorsoffice"
+note = "Elected by the City Council from among its nine members after they take office in January, for two years. The Mayor presides over the council and serves on the School Committee. The City Manager, appointed by the council, runs the city's departments."
+members = [
+  { name = "Sumbul Siddiqui", seat = "Citywide", phone = "617-349-4321", email = "mayor@cambridgema.gov" },
+]
+
+# Elected on November 4, 2025 (the Election Commission's official results of
+# November 14, 2025). Names and addresses as the City Council Members page
+# gives them; the Vice Mayor as the council's minutes of June 22, 2026 call
+# the roll.
+[[officials.bodies]]
+name = "City Council"
+url = "https://www.cambridgema.gov/Departments/citycouncil/members"
+note = "Nine councillors elected at large by proportional representation, for two years. The council elects the Mayor and Vice Mayor from among its members."
+members = [
+  { name = "Sumbul Siddiqui", seat = "At-large", role = "Mayor", email = "ssiddiqui@cambridgema.gov" },
+  { name = "Burhan Azeem", seat = "At-large", role = "Vice Mayor", email = "bazeem@cambridgema.gov" },
+  { name = "Ayah A. Al-Zubi", seat = "At-large", email = "aal-zubi@cambridgema.gov" },
+  { name = "Tim Flaherty", seat = "At-large", email = "tflaherty@cambridgema.gov" },
+  { name = "Marc C. McGovern", seat = "At-large", email = "mmcgovern@cambridgema.gov" },
+  { name = "Patricia M. Nolan", seat = "At-large", email = "pnolan@cambridgema.gov" },
+  { name = "E. Denise Simmons", seat = "At-large", email = "dsimmons@cambridgema.gov" },
+  { name = "Jivan Sobrinho-Wheeler", seat = "At-large", email = "jsobrinhowheeler@cambridgema.gov" },
+  { name = "Catherine Zusy", seat = "At-large", email = "czusy@cambridgema.gov" },
+]
+
+# Elected on November 4, 2025 (the Election Commission's official results of
+# November 14, 2025), names as the results give them. The Chair and Vice
+# Chair, and all seven present, as the committee's minutes of November 17,
+# 2026 give them. The district's own pages (www.cpsd.us) can't be read
+# automatically, so no addresses are listed.
+[[officials.bodies]]
+name = "School Committee"
+url = "https://portal.cpsd.us/school_committee/"
+note = "Six members elected at large by proportional representation, for two years, and the Mayor."
+members = [
+  { name = "David J. Weinstein", seat = "At-large", role = "Chair" },
+  { name = "Caitlin E. Dube", seat = "At-large", role = "Vice Chair" },
+  { name = "Richard N. Harding, Jr.", seat = "At-large" },
+  { name = "Elizabeth Hudson", seat = "At-large" },
+  { name = "Arjun Kent Jaikumar", seat = "At-large" },
+  { name = "Luisa de Paula Santos", seat = "At-large" },
+  { name = "Sumbul Siddiqui", seat = "Mayor", email = "mayor@cambridgema.gov" },
+]
