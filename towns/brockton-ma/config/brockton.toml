@@ -1,0 +1,458 @@
+# Site configuration for Brockton, Massachusetts. Everything town-specific
+# lives here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Brockton's website (brockton.gov) runs on WordPress. Its calendar (The
+# Events Calendar) lists every board's meetings, each under a category of the
+# board's, and its document library posts their agendas and minutes, each
+# linking its event: both are read through the site's REST API
+# ([wordpress_meetings]). The School Committee's meetings are also on the
+# school district's calendar feed (Edlio), with its subcommittees', and its
+# minutes on the district's School Committee page. Meetings are recorded by
+# Brockton Community Access, on its YouTube channel. 311 requests are on
+# SeeClickFix. The state sources (DLS, DESE, BLS, Census, the Subsidized
+# Housing Inventory) are the same as Malden's.
+#
+# Started on 2026-12-13 by the engine's helper (python -m pipeline.new_town),
+# from Westford's config.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Brockton Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Brockton "
+domain = "brockton-ma.publick.org"
+tagline = "Public data on how Brockton, Massachusetts responds, decides, and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to city government in Brockton, Massachusetts"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "brockton-ma@publick.org"
+user_agent = "brockton-ma.publick.org (+https://brockton-ma.publick.org/about/)"
+
+# From the city website's stylesheet (brockton.gov, its theme's app.css): its
+# most used color, a blue (138 uses), for links and buttons; the darkest of
+# its blues (12 uses) for headings; the most used of another hue, a green (46
+# uses), for the accent; primary_soft a light tint of primary. Each passes
+# WCAG AA on white (7.2, 14.2, 5.1 to 1).
+[site.colors]
+primary = "#0057a4"
+primary_dark = "#002c52"
+primary_soft = "#e8eff7"
+accent = "#5c781b"
+
+[town]
+name = "Brockton"
+state_abbr = "MA"
+official_site = "https://brockton.gov"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "When the City Council, its committees, the School Committee, and the city's boards and commissions meet, with agendas, and minutes from January 2026 on."
+status = "live"
+
+[[sections]]
+slug = "311"
+title = "311 Requests"
+nav = "311"
+summary = "How fast the city responds to service requests on SeeClickFix, by category and ward."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Graduation, attendance, and MCAS results compared with the state."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "City budget"
+nav = "Budget"
+summary = "Where general fund money comes from and how it is spent, reserves, and the property tax limit."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, affordable housing, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The mayor, City Council, and School Committee, by office and by ward, and how to reach them."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "brockton-ma"
+
+# Public meetings, from the city website's calendar and the school district's.
+[meetings]
+calendar_url = "https://brockton.gov/events/"
+archive_url = "https://brockton.gov/events/"
+archive_name = "city's calendar"
+# The city's site resets some connections (5 of the helper's); a slower pace
+# and the client's retries help.
+request_delay = 5.0
+
+# Every board's meetings from the city's WordPress calendar (The Events
+# Calendar), and their agendas and minutes from its document library, each
+# document joined to its meeting by the event it links. About 500 board
+# meetings a year.
+[wordpress_meetings]
+site_url = "https://brockton.gov"
+source_name = "City of Brockton"
+# The first run lists meetings from here, and documents are collected from
+# here on.
+since = "2026-01-01"
+# Events that aren't a city board's meetings, though filed under a board's
+# category too: community events and the Police Department's (its dangerous
+# dog hearings, filed under Public Hearing and Public Safety as well).
+exclude_categories = ["Community Event", "Police"]
+# Events in a board's category that aren't its meetings. A title that names no
+# meeting, hearing, session or body: the Library's talks and receptions, early
+# voting under the Elections Commission, the Inaugural Ceremony under the City
+# Council. And by name: the schools' councils, filed under School Committee
+# ("George School Council Meeting"); the MassHealth Panel Series, under Health
+# and Human Services; community meetings about a plan or a design (the
+# Planning Department's "Community Meeting – Annual Action Plan 2026", "D.W.
+# Field Park Public Design Review Meeting"); and the Plymouth Norfolk 5 Shared
+# Services Arrangement's meetings ("Plymouth Norfolk 5 Meeting"), the only
+# events under Board of Health in 2026: its agendas name it "Plymouth Norfolk 5
+# SSA", a board of the municipalities that share its staff, with Brockton the
+# lead municipality, not a city board, as Fitchburg's config leaves out the
+# Montachusett Public Health Network.
+exclude_pattern = '^(?!.*\b(?:meeting|hearing|session|workshop|council|committee|commission|board|authority)\b)|School Council|Panel Series|Community Meeting|Design Review|Plymouth Norfolk'
+# The city moves a meeting by moving its event, and marks it "– Rescheduled"
+# at its new date (the Redevelopment Authority's meeting of 2026-11-04 has
+# that day's agenda).
+rescheduled = "held"
+
+# The calendar's categories, each mapped to its board as the city names it.
+# The council's committees are named as the council's (all eleven councillors
+# are the Finance Committee, "the Standing Committee on Finance"); "Women's
+# Issues" holds the Women's Commission's meetings, "Library" the Library Board
+# of Trustees', "Parks Commission" the Parks and Recreation Commission's,
+# "Health and Human Services" the Advisory Council on Health's, and "Diversity
+# Commission" the Commission on Human Rights, Diversity, Equity and
+# Inclusion's, each as the city's Boards & Commissions page names it.
+# "Cultural Affairs and Tourism" is named as its events are ("CULTURAL AFFAIRS
+# AND TOURISM MEETING"), and once held the Cultural Council's, by its title. Left out: "Local", "Public
+# Hearing" (notices of the City Council's hearings, held at its meetings),
+# "Public Schools", "Mayor's Office", "Veterans", "Fire", "Fuller Craft
+# Museum" and the other categories of events, and "Ad Hoc Committee" and
+# "City Clerk's Office Function Committee", with no event since 2025. Some
+# boards' categories had no event in 2026 (Board of Health, Stormwater
+# Authority, Board of Assessors, Diversity Commission, the Central Plymouth
+# County Water District Commission): they're kept, for when they post.
+[wordpress_meetings.categories]
+"City Council" = "City Council"
+"Finance Committee" = "City Council Finance Committee"
+"Accounts Committee" = "City Council Accounts Committee"
+"Ordinance Committee" = "City Council Ordinance Committee"
+"Real Estate Committee" = "City Council Real Estate Committee"
+"Economic Development Committee" = "City Council Economic Development Committee"
+"Public Safety" = "City Council Public Safety Committee"
+"Beautification Committee" = "City Council Beautification Committee"
+"School Committee" = "School Committee"
+"School Finance Subcommittee" = "School Committee Finance Subcommittee"
+"Planning" = "Planning Board"
+"Zoning Board of Appeals" = "Zoning Board of Appeals"
+"Conservation Commission" = "Conservation Commission"
+"License Commission" = "License Commission"
+"Traffic Commission" = "Traffic Commission"
+"Parking Authority" = "Parking Authority"
+"Board of Health" = "Board of Health"
+"Health and Human Services" = "Advisory Council on Health"
+"Council on Aging" = "Council on Aging"
+"Library" = "Library Board of Trustees"
+"Parks Commission" = "Parks and Recreation Commission"
+"Women's Issues" = "Women's Commission"
+"Cultural Affairs and Tourism" = "Cultural Affairs and Tourism"
+"Brockton Cultural Council" = "Brockton Cultural Council"
+"Elections Commission" = "Elections Commission"
+"Retirement Board" = "Retirement Board"
+"Board of Assessors" = "Board of Assessors"
+"IT Board" = "Information Technology Board"
+"War Memorial" = "War Memorial Board of Trustees"
+"Brockton Housing Authority" = "Brockton Housing Authority"
+"Redevelopment Authority" = "Brockton Redevelopment Authority"
+"Stormwater Authority" = "Stormwater Authority"
+"Diversity Commission" = "Commission on Human Rights, Diversity, Equity and Inclusion"
+"Central Plymouth County Water District Commission" = "Central Plymouth County Water District Commission"
+
+# Words in event and document titles, each mapped to its board; the longest
+# found wins. The School Committee's category holds its subcommittees' meetings
+# too, by their initials ("School NCN Subcommittee Meeting", "School FUP
+# Subcommittee Meeting"), as the district's School Committee page names them,
+# and the Brockton High School Building Committee's ("BHS School Building
+# Committee Meeting") and the School Improvement Council's.
+[wordpress_meetings.bodies]
+"Standing Committee on Finance" = "City Council Finance Committee"
+"Traffic Commission SubCommittee" = "Traffic Commission Subcommittee"
+"COA" = "Council on Aging"
+"BHA" = "Brockton Housing Authority"
+"Library Meeting" = "Library Board of Trustees"
+"Cultural Council" = "Brockton Cultural Council"
+"BHS School Building Committee" = "Brockton High School Building Committee"
+"School Improvement Council" = "School Improvement Council"
+"NCN Subcommittee" = "School Committee Non-Certified Negotiations Subcommittee"
+"School Finance Subcommittee" = "School Committee Finance Subcommittee"
+"Bid Review Subcommittee" = "School Committee Bid Review Subcommittee"
+"Accounts Review Subcommittee" = "School Committee Accounts Review Subcommittee"
+"Extra-Curricular Activities Subcommittee" = "School Committee Athletics, Arts, Music and Extra-Curricular Activities Subcommittee"
+"SST Subcommittee" = "School Committee Security, Safety and Transportation Subcommittee"
+"Mental Health & Well Being Subcommittee" = "School Committee Mental Health and Well Being Subcommittee"
+"FUP Subcommittee" = "School Committee Facilities Usage and Planning Subcommittee"
+"Facilities Usage & Planning Subcommittee" = "School Committee Facilities Usage and Planning Subcommittee"
+"School Policy Subcommittee" = "School Committee Policy Subcommittee"
+"Policy Manual Review Subcommittee" = "School Committee Policy Manual Review Subcommittee"
+"School Policy Manual Subcommittee" = "School Committee Policy Manual Review Subcommittee"
+"DREI Subcommittee" = "School Committee Diversity, Race, Equity and Inclusion Subcommittee"
+"School Curriculum Subcommittee" = "School Committee Curriculum Subcommittee"
+"Building Naming Subcommittee" = "School Committee Building Naming Subcommittee"
+
+# The library's two categories of meeting documents.
+[wordpress_meetings.documents]
+agenda_category = "Meeting Agendas"
+minutes_category = "Meeting Minutes"
+
+# The School Committee's meetings and its subcommittees', from the school
+# district's calendar feed (Edlio), with their times; a meeting also on the
+# city's calendar is shown once. The engine reads which committee a title
+# names from the names below (pipeline/ical.py); the feed's other events are
+# left out. Its agendas are in the city's document library.
+[ical_meetings]
+ical_url = "https://www.bpsma.org/apps/events/ical/?id=27"
+page_url = "https://www.bpsma.org/apps/pages/index.jsp?uREC_ID=4408287&type=d"
+source_name = "Brockton Public Schools"
+since = "2026-01-01"
+board = "School Committee"
+committees = [
+  "School Committee Non-Certified Negotiations Subcommittee",
+  "School Committee Finance Subcommittee",
+  "School Committee Bid Review Subcommittee",
+  "School Committee Accounts Review Subcommittee",
+  "School Committee Athletics, Arts, Music and Extra-Curricular Activities Subcommittee",
+  "School Committee Security, Safety and Transportation Subcommittee",
+  "School Committee Mental Health and Well Being Subcommittee",
+  "School Committee Facilities Usage and Planning Subcommittee",
+  "School Committee Policy Subcommittee",
+  "School Committee Policy Manual Review Subcommittee",
+  "School Committee Diversity, Race, Equity and Inclusion Subcommittee",
+  "School Committee Curriculum Subcommittee",
+  "School Committee Building Naming Subcommittee",
+]
+
+# The feed's own name for a subcommittee the names above don't read.
+[ical_meetings.bodies]
+"Mental Health & Wellbeing" = "School Committee Mental Health and Well Being Subcommittee"
+
+# The School Committee's minutes, linked from the district's School Committee
+# page under "Meeting Minutes" ("SC Minutes October 20, 2026"), a school year
+# at a time; earlier years are in its archive.
+[page_meetings]
+page_url = "https://www.bpsma.org/apps/pages/index.jsp?uREC_ID=4408287&type=d"
+source_name = "Brockton Public Schools"
+since = "2026-07-01"
+body = "School Committee"
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "brockton-ma"
+
+# The town's data folder is kept in the town data bucket alone, not in git:
+# each run pulls it from the bucket and saves it there (the engine's
+# pipeline/town_data.py; .github/scripts/town-data.sh). Its README.md and
+# static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
+[runs]
+recordings = "aws"
+daily = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history.
+[summaries]
+since = "2026-09-01"
+
+# The boards' meetings below, transcribed from their recordings for a summary
+# the day after, until the minutes come (the engine's pipeline/recordings.py).
+[recordings]
+since = "2026-12-13"
+
+# Brockton Community Access's YouTube channel ("TheBrocktonChannels"), which
+# the City Council's page and the district's School Committee page link: the
+# council and its committees, the School Committee and its subcommittees, and
+# the Planning Board, Zoning Board of Appeals, Conservation Commission, License
+# Commission and Cultural Affairs and Tourism Commission, among sports and
+# community events. Titles name the board and the date ("Brockton City Council
+# Meeting November 23, 2026", "Brockton School Finance SubCommittee December
+# 1, 2026").
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCeKi5Rwk6gS_3mfIUPa3F_A"
+boards = "listed"
+
+# School district figures from the state's education data portal (DESE).
+[schools]
+district_code = "00440000"
+district_name = "Brockton Public Schools"
+
+# Tax bill and budget figures (Mass. Division of Local Services). Some DLS
+# reports take the name, others the DOR code.
+[finance]
+dls_municipality = "Brockton"
+dls_code = "44"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids), and the state's
+# Subsidized Housing Inventory PDF (the town's name as the PDF lists it).
+[housing]
+bps_place = "09000"
+census_geo = "16000US2509000"
+shi_name = "Brockton"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CT2509000000000, Brockton city, MA). City rates are not seasonally adjusted;
+# the state series is shown for context.
+[labor]
+local_series = "LAUCT250900000000003"
+
+# 311 requests, from SeeClickFix (public requests only). The city's
+# organization is 406 ("Brockton, MA"), the one its web portal
+# (seeclickfix.com/web_portal/q3CMScf7zdk9MuuGbR7kme3J), embedded in the
+# city's SeeClickFix page (brockton.gov/online-services/seeclickfix/), belongs
+# to. Its Open311 services (seeclickfix.com/open311/v2/406/services.json) are
+# 36 request types, all the city's own. It's in use: 251 requests in November
+# 2026, 209 of them closed.
+[seeclickfix]
+organization_id = 406
+report_url = "https://seeclickfix.com/web_portal/q3CMScf7zdk9MuuGbR7kme3J/report/category"
+# The month the full history starts (python -m pipeline.fetch_311 --backfill).
+# Older requests are included only while they are still open.
+history_since = "2026-01"
+# Request types about a person, a household or a property that the engine's
+# own sensitive categories don't name: their requests are shown to the block.
+sensitive_categories = [
+  "Landlord/Tenant Complaints",
+  "Drugs- Selling/Using (private)",
+  "Gang Related (private)",
+  "Nuisance/Disturbance",
+  "Quality Of Life Issue",
+  "Vacant/Abandoned Building",
+  "Junk Cars",
+  "Unregistered Vehicles",
+  "Recreational Vehicle Ordinance Violation",
+  "Permits/Work Violations",
+  "Auto Dealer/Repair Shop",
+  "Commercial Businesses",
+]
+precincts_file = "brockton-precincts-2022.geojson"
+wards_publisher = "MassGIS"
+wards_year = "2022"
+wards_url = "https://gis.data.mass.gov/maps/aec5130790814ace94438d3bcf23cf9a"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (city calendar)", file = "meetings/status.json", max_days = 2 },
+  { label = "Meetings (city website)", file = "meetings/wordpress_status.json", max_days = 2 },
+  { label = "311 requests", file = "311/status.json", max_days = 2 },
+  { label = "311 scorecard", file = "311/scorecard.json", field = "generated_at", max_days = 2 },
+]
+
+# Who represents you (the Officials page). Kept by hand from official city and
+# school websites; checked is the date the list was last checked against them.
+# Only city- and school-issued email addresses, and the mayor's office phone
+# (the council's page also lists councillors' own phones, which aren't used).
+# Elections are every two years (the Elections Commission's certificate of the
+# "biennial City election"), so terms are two years, from the Inaugural
+# Ceremony in January (January 5, 2026, on the city's calendar).
+[officials]
+checked = "2026-12-13"
+# The next regular municipal election: the Tuesday after the first Monday of
+# November in an odd-numbered year (2025's was November 4).
+next_election = "2027-11-02"
+# The ward file is [seeclickfix] precincts_file,
+# data/static/brockton-precincts-2022.geojson (MassGIS): seven wards, four
+# precincts each.
+
+# Elected on November 4, 2025, as recounted on November 22 and December 6, 7
+# and 10, 2025 (the Elections Commission's official results): 6,705 votes to
+# 6,446. The email address and the office's phone from the Mayor's Office page.
+[[officials.bodies]]
+name = "Mayor"
+url = "https://brockton.gov/government/mayors-office/"
+note = "Elected citywide for two years. Chairs the School Committee."
+members = [
+  { name = "Moises M. Rodrigues", seat = "Citywide", term_ends = "2028-01", email = "mayorrodrigues@brockton.gov", phone = "(508) 580-7123" },
+]
+
+# Elected on November 4, 2025 (the Elections Commission's official results,
+# as recounted); names, the President and email addresses as the council's
+# page gives them.
+[[officials.bodies]]
+name = "City Council"
+url = "https://brockton.gov/government/city-council/"
+note = "Eleven councillors elected for two years: one from each of the seven wards, and four at-large."
+members = [
+  { name = "Marlon D. Green", seat = "Ward 1", ward = 1, term_ends = "2028-01", email = "mgreen@brockton.gov" },
+  { name = "Maria T. Tavares", seat = "Ward 2", ward = 2, term_ends = "2028-01", email = "mtavares@brockton.gov" },
+  { name = "Philip E. Griffin", seat = "Ward 3", ward = 3, term_ends = "2028-01", email = "pgriffin@brockton.gov" },
+  { name = "Susan J. Nicastro", seat = "Ward 4", ward = 4, term_ends = "2028-01", email = "snicastro@brockton.gov" },
+  { name = "Jeffrey A. Thompson", seat = "Ward 5", ward = 5, term_ends = "2028-01", email = "jthompson@brockton.gov" },
+  { name = "John F. Lally", seat = "Ward 6", ward = 6, role = "President", term_ends = "2028-01", email = "jlally@brockton.gov" },
+  { name = "Shirley R. Asack", seat = "Ward 7", ward = 7, term_ends = "2028-01", email = "sasack@brockton.gov" },
+  { name = "David C. Teixeira", seat = "At-large", term_ends = "2028-01", email = "dcteixeira@brockton.gov" },
+  { name = "Carla M. DaRosa", seat = "At-large", term_ends = "2028-01", email = "cdarosa@brockton.gov" },
+  { name = "Winthrop H. Farwell Jr.", seat = "At-large", term_ends = "2028-01", email = "wfarwell@brockton.gov" },
+  { name = "Jeff Charnel", seat = "At-large", term_ends = "2028-01", email = "jcharnel@brockton.gov" },
+]
+
+# Elected on November 4, 2025 (the Elections Commission's official results);
+# names, the Vice Chair and email addresses as the district's School Committee
+# page gives them, the mayor's from the Mayor's Office page (the district's
+# page gives an address on the city's older cobma.us domain). The page's
+# address for Tony Rodrigues ends ".oirg", so none is given for him.
+[[officials.bodies]]
+name = "School Committee"
+url = "https://www.bpsma.org/apps/pages/index.jsp?uREC_ID=4408287&type=d"
+note = "Seven members elected for two years, one from each ward, and the mayor as chair."
+members = [
+  { name = "Moises M. Rodrigues", seat = "Mayor", role = "Chair", term_ends = "2028-01", email = "mayorrodrigues@brockton.gov" },
+  { name = "Stephen V. Pina", seat = "Ward 1", ward = 1, term_ends = "2028-01", email = "stephenvpina@bpsma.org" },
+  { name = "Claudio Gomes", seat = "Ward 2", ward = 2, role = "Vice Chair", term_ends = "2028-01", email = "claudiogomes@bpsma.org" },
+  { name = "Ana Oliver", seat = "Ward 3", ward = 3, term_ends = "2028-01", email = "anaoliver@bpsma.org" },
+  { name = "Tony Rodrigues", seat = "Ward 4", ward = 4, term_ends = "2028-01" },
+  { name = "Sandra Centeio", seat = "Ward 5", ward = 5, term_ends = "2028-01", email = "sandracenteio@bpsma.org" },
+  { name = "Joyce Asack", seat = "Ward 6", ward = 6, term_ends = "2028-01", email = "joyceasack@bpsma.org" },
+  { name = "Tim Sullivan", seat = "Ward 7", ward = 7, term_ends = "2028-01", email = "timothyjsullivan@bpsma.org" },
+]
