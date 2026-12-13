@@ -99,6 +99,7 @@ on:
       - .github/workflows/recordings.yml
       - .github/workflows/remove-site.yml
       - .github/workflows/worker.yml
+      - .github/workflows/workers-tests.yml
       - scripts/expire_previews.py
       - scripts/held_back.py
   pull_request:
@@ -116,6 +117,7 @@ on:
       - .github/workflows/recordings.yml
       - .github/workflows/remove-site.yml
       - .github/workflows/worker.yml
+      - .github/workflows/workers-tests.yml
       - scripts/expire_previews.py
       - scripts/held_back.py
   workflow_dispatch:
@@ -145,6 +147,10 @@ on:
         description: "A new town's first fetches (add-town.yml): queued by town, not behind daily and manual runs"
         type: boolean
         default: false
+      first_runs:
+        description: "For a new town's first fetches on AWS: the most runs they take (add-town.yml's runs)"
+        type: string
+        default: "4"
       catch_up:
         description: "For a new town's first runs: the percent of the month's summary budget its older documents may use in this run (empty for the usual share). Capped by the town's share of what's left of the month's budget and its own limit per run"
         type: string
@@ -388,7 +394,7 @@ jobs:
               # The files the triggers above ignore build no town, so they're left out here too: a push of
               # only them starts no run, and stays in the next run's changes, where the plan would count a
               # file under .github/ as every town's. The same files as both paths-ignore lists.
-              no_town='^(\.github/(dependabot\.yml|scripts/archive-report\.py|workflows/(add-town|archive|digest-test|engine|evaluate|preview|public-check|recordings|remove-site|worker)\.yml)|scripts/(expire_previews|held_back)\.py)$'
+              no_town='^(\.github/(dependabot\.yml|scripts/archive-report\.py|workflows/(add-town|archive|digest-test|engine|evaluate|preview|public-check|recordings|remove-site|worker|workers-tests)\.yml)|scripts/(expire_previews|held_back)\.py)$'
               grep -vE "$no_town" changed.txt > changed.kept || true
               mv changed.kept changed.txt
               args+=(--changed changed.txt)
@@ -430,10 +436,10 @@ jobs:
             fi
           fi
           # The towns whose own config says `[runs] daily = "aws"` (with their data in the town data bucket alone)
-          # aren't the towns job's: the aws job puts them on AWS Batch's daily queue (workers/daily_aws.py). A pull
-          # request's run checks them here as every town, and a town's first fetches are the towns job's.
+          # aren't the towns job's: the aws job puts them on AWS Batch's daily queue (workers/daily_aws.py), or a
+          # town's first fetches on the first fetches' queue. A pull request's run checks them here as every town.
           aws="[]"
-          if [ "$EVENT" != pull_request ] && [ "$FIRST_FETCHES" != true ]; then
+          if [ "$EVENT" != pull_request ]; then
             split=$(python3 workers/daily_aws.py split <<< "$matrix")
             matrix=$(jq -c .matrix <<< "$split")
             aws=$(jq -c .aws <<< "$split")
@@ -1244,7 +1250,9 @@ jobs:
   # for each (workers/daily_aws.py dispatch). Each job runs
   # workers/daily-town.sh at this job's commit, with the plan's options, as the towns job runs a town, and pushes the
   # town's run record, which the home job reads: this run's, for a job done before it, else the next run's. It
-  # doesn't wait for the jobs; a town still queued or running from an earlier run isn't sent again. Without
+  # doesn't wait for the jobs; a town still queued or running from an earlier run isn't sent again. A town's first
+  # fetches (first_fetches) are one item on the first fetches' queue (FIRST_QUEUE_URL), whose worker sends the next
+  # until nothing is left waiting or first_runs have run; they fail when the town is still queued or running. Without
   # DAILY_ROLE it fails: a town set to "aws" isn't run.
   aws:
     needs: [plan, states, budget]
@@ -1300,6 +1308,9 @@ jobs:
           SOURCES: ${{ needs.plan.outputs.sources }}
           FULL_TOWNS: ${{ needs.plan.outputs.full_towns }}
           FORCE: ${{ needs.plan.outputs.fetch == 'true' && github.event_name == 'workflow_dispatch' && inputs.force && 'true' || '' }}
+          FIRST_FETCHES: ${{ github.event_name == 'workflow_dispatch' && inputs.first_fetches && 'true' || '' }}
+          FIRST_RUNS: ${{ github.event_name == 'workflow_dispatch' && inputs.first_fetches && inputs.first_runs || '' }}
+          FIRST_QUEUE_URL: ${{ secrets.FIRST_QUEUE_URL }}
           ALLOWANCE_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.allowance_share || 'a') || '' }}
           BACKLOG_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.backlog_share || 'a') || '' }}
           DAILY_QUEUE_URL: ${{ secrets.DAILY_QUEUE_URL }}
@@ -1314,6 +1325,17 @@ jobs:
           [ "$DEPLOY" = true ] && args+=(--deploy)
           [ "$SAMPLE" = true ] && args+=(--sample)
           [ -n "$FORCE" ] && args+=(--force)
+          if [ -n "$FIRST_FETCHES" ] && [ -z "$FIRST_RUNS" ]; then
+            echo "::error::A town's first fetches need first_runs, the most runs they take: not sent."
+            exit 1
+          fi
+          if [ -n "$FIRST_RUNS" ]; then
+            if ! [[ "$FIRST_RUNS" =~ ^[1-9][0-9]?$ ]]; then
+              echo "::error::first_runs is a number from 1 to 99, not '$FIRST_RUNS'."
+              exit 1
+            fi
+            args+=(--first "$FIRST_RUNS")
+          fi
           [ "$FETCH" = true ] && [ "$SOURCES" != all ] && args+=(--sources "$SOURCES")
           if [ -n "$ALLOWANCE_SHARE" ]; then
             args+=(--allowance-share "$(tr 'a-j' '0-9' <<< "$ALLOWANCE_SHARE")" --backlog-share "$(tr 'a-j' '0-9' <<< "$BACKLOG_SHARE")")

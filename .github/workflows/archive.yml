@@ -23,9 +23,10 @@
 # 09:05), so most nights its requests don't add to theirs at the same sites.
 # GitHub's own schedule, at 03:47, is the backup: GitHub starts scheduled runs
 # late, or not at all. Its run archives nothing if a run started by an app (the
-# scheduler) began in the 12 hours before it and hasn't failed, so a night has
-# one full run, not two queued one after the other. A run started by hand
-# doesn't count.
+# scheduler) began that UTC day (from midnight) and hasn't failed, so a night
+# has one full run, not two queued one after the other, and a backup GitHub
+# starts hours late (one has started 15 hours late) doesn't archive again in
+# the daytime, beside the daily runs. A run started by hand doesn't count.
 #
 # Its report job lists, in the run's summary, each town whose archive keeps no
 # document or whose run got none, and why (.github/scripts/archive-report.py),
@@ -116,9 +117,9 @@ jobs:
           fi
 
       # GitHub's schedule is the backup: a run of this workflow started by an app (the scheduler, through
-      # workflow_dispatch) in the 12 hours before this run was created, and not failed or cancelled, means tonight's
-      # run is done or under way. Counted from this run's creation, not from now: the concurrency group can hold
-      # this run until a long one ends. If GitHub's API can't be read, this run archives as usual.
+      # workflow_dispatch) since midnight UTC of the day this run was created, and not failed or cancelled, means
+      # tonight's run is done or under way, however late GitHub starts this one. Counted from this run's creation,
+      # not from now: the concurrency group can hold this run until a long one ends. If GitHub's API can't be read, this run archives as usual.
       - id: started
         if: github.event_name == 'schedule'
         env:
@@ -127,7 +128,7 @@ jobs:
           created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at) || created=""
           count=0
           if [ -n "$created" ]; then
-            since=$(date -u -d "$created - 12 hours" +%Y-%m-%dT%H:%M:%SZ)
+            since=$(date -u -d "$created" +%Y-%m-%dT00:00:00Z)
             count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/archive.yml/runs?event=workflow_dispatch&created=%3E%3D$since&per_page=100" \
               --jq '[.workflow_runs[] | select(.triggering_actor.type == "Bot" and .triggering_actor.login != "github-actions[bot]"
                        and (.conclusion == null or .conclusion == "success"))] | length') || count=0

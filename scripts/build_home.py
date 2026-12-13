@@ -12,7 +12,8 @@ the homepage then names only SHOWN_PER_STATE of its towns, the most populous
 item, "+ 4 more", leads to the page. Once the network has INDEX_AT
 towns or more, the homepage lists only the states, each with how many towns
 and a link to its page, and every state has a page. Only live towns are
-named: a town appears once it has a folder.
+named: a town appears once it has a folder and its site has been put up (its run record, the engine's launch
+gate: a town is published once its data passes the launch check).
 
 The counts at the top (towns, boards followed, meetings in the next 7 days)
 come from each town's data/run.json, written by its daily run, never from its
@@ -33,6 +34,10 @@ publick.org/terms/ (home/terms/).
 
 Everything else on the pages is home/index.html and home/state.html as
 written; the generated parts go between their <!-- towns:... --> markers.
+
+Each page's footer has a <!-- support --> marker: the network's support link
+([site] support_url in defaults/network.toml, as every town's footer has it)
+goes there, or, when it's empty, nothing does.
 
 It also writes the network's sitemap, publick.org/sitemap.xml: an index of
 this site's own (sitemap-home.xml) and every live town's (the engine's
@@ -57,6 +62,7 @@ import json
 import re
 import shutil
 import sys
+import tomllib
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
@@ -71,6 +77,20 @@ except ImportError:  # An engine from before run_record(): its run.json alone, w
     def run_record(root: Path, name: str) -> dict:
         path = root / "towns" / name / "data" / "run.json"
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+try:
+    # Whether a town's site has been put up (the engine's launch gate), and the towns whose record the town data bucket
+    # couldn't give.
+    from pipeline.network import launched, unread_records
+except ImportError:  # An engine from before the launch gate: every town with a folder is up.
+    launched = unread_records = None
+
+
+def is_launched(root: Path, name: str, record: dict) -> bool:
+    """Whether the town is listed: launched by its run record (a town not yet launched has no site), or its record
+    couldn't be read (it's listed as it was), or the engine has no launch gate."""
+    if launched is None:
+        return True
+    return name in unread_records(root) or launched(record)
 
 ROOT = Path(__file__).resolve().parent.parent
 # A state with this many live towns gets its own page.
@@ -93,6 +113,8 @@ def live_towns(root: Path) -> list[dict]:
         config = read_config(configs[0], root)
         site, town = config["site"], config["town"]
         run = run_record(root, folder.name)
+        if not is_launched(root, folder.name, run):
+            continue
         towns.append({"name": site["name"], "domain": site["domain"], "url": f"https://{site['domain']}",
                       "town": town["name"], "state": town["state"], "state_abbr": town["state_abbr"].lower(),
                       "activity": run.get("activity"), "population": population(config, folder),
@@ -217,6 +239,22 @@ def data_html(towns: list[dict]) -> str:
             f'\n          <tbody>{rows}\n          </tbody>\n        </table>\n      </div>')
 
 
+def support_url(root: Path) -> str:
+    """The network's support link, [site] support_url in defaults/network.toml, or "" if it has none."""
+    path = root / "defaults" / "network.toml"
+    if not path.exists():
+        return ""
+    url = tomllib.loads(path.read_text(encoding="utf-8")).get("site", {}).get("support_url", "")
+    return url.strip() if isinstance(url, str) else ""
+
+
+def with_support(page: str, url: str) -> str:
+    """The page with its footer's <!-- support --> marker made the support link, or its line taken out."""
+    if url:
+        return page.replace("<!-- support -->", f'<li><a href="{escape(url)}">Support Publick</a></li>')
+    return re.sub(r"[ \t]*<!-- support -->\n?", "", page)
+
+
 def fill(page: str, name: str, block: str, source: str) -> str:
     pattern = re.compile(rf"(<!-- towns:{name} -->).*?(<!-- /towns:{name} -->)", re.S)
     if not pattern.search(page):
@@ -339,6 +377,11 @@ def main() -> int:
     (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n", encoding="utf-8")
     (out / "llms.txt").write_text(llms_txt(live, description((source / "index.html").read_text(encoding="utf-8"))),
                                   encoding="utf-8")
+    url = support_url(args.root)
+    for page in out.rglob("*.html"):
+        text = page.read_text(encoding="utf-8")
+        if "<!-- support -->" in text:
+            page.write_text(with_support(text, url), encoding="utf-8")
     print(f"Wrote {out / 'index.html'}")
     return 0
 

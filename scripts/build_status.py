@@ -54,6 +54,8 @@ from urllib.parse import urlsplit
 # Each town's config as the engine reads it, over the network's shared settings (defaults/network.toml,
 # defaults/states/<st>.toml): the engine is on PYTHONPATH, as for building a town.
 from pipeline.config import read_config
+# The network's support link in the footer, as on the homepage's other pages (scripts/build_home.py).
+from build_home import support_url, with_support
 try:
     # A town's run record with the publish since (published.json), from its folder or the town data bucket.
     from pipeline.network import run_record
@@ -61,6 +63,22 @@ except ImportError:  # An engine from before run_record(): its run.json alone, w
     def run_record(root: Path, name: str) -> dict:
         path = root / "towns" / name / "data" / "run.json"
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+try:
+    # Whether a town's site has been put up (the engine's launch gate), and the towns whose record the town data bucket
+    # couldn't give.
+    from pipeline.network import launched, unread_records
+except ImportError:  # An engine from before the launch gate: every town with a folder is up.
+    launched = unread_records = None
+
+
+def is_launched(root: Path, name: str, record: dict) -> bool:
+    """Whether the town is listed: launched by its run record (a town not yet launched has no site), or its record
+    couldn't be read (it's listed as it was), or the engine has no launch gate."""
+    if launched is None:
+        return True
+    return name in unread_records(root) or launched(record)
+
+
 # Each town's meetings of the last four weeks with a recording found, from its run record ("recording_share").
 from pipeline import recording_share
 from zoneinfo import ZoneInfo
@@ -116,12 +134,16 @@ def load_towns(root: Path) -> list[dict]:
         configs = list((folder / "config").glob("*.toml")) if folder.is_dir() else []
         if len(configs) != 1:
             continue
+        record = run_record(root, folder.name)
+        # A town not yet launched has no site to report on.
+        if not is_launched(root, folder.name, record):
+            continue
         config = read_config(configs[0], root)
         towns.append({"folder": folder.name, "name": config["site"]["name"],
                       "url": f"https://{config['site']['domain']}", "domain": config["site"]["domain"],
                       "place": f"{config['town']['name']}, {config['town']['state']}",
                       "tz": ZoneInfo(config["site"].get("timezone", "America/New_York")),
-                      "record": run_record(root, folder.name) or None})
+                      "record": record or None})
     return towns
 
 
@@ -364,6 +386,7 @@ def render(towns: list[dict], now: datetime) -> str:
         <li><a href="../privacy/">Privacy</a></li>
         <li><a href="../terms/">Terms</a></li>
         <li><a href="https://github.com/publick-org">Source code on GitHub</a></li>
+        <!-- support -->
       </ul>
     </div>
   </footer>
@@ -381,7 +404,8 @@ def main() -> int:
     out = (args.out if args.out.is_absolute() else args.root / args.out) / "status"
     now = args.now or datetime.now(timezone.utc)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "index.html").write_text(render(load_towns(args.root), now), encoding="utf-8")
+    page = with_support(render(load_towns(args.root), now), support_url(args.root))
+    (out / "index.html").write_text(page, encoding="utf-8")
     print(f"Wrote {out / 'index.html'}")
     return 0
 

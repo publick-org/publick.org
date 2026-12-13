@@ -203,9 +203,10 @@ prefix = "medford-ma"
 [town_data]
 mode = "store"
 
-# Its daily runs by a worker on AWS Batch (workers/daily-town.sh), put on the
-# daily queue by network.yml's aws job, not run by a GitHub job.
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
 [runs]
+recordings = "aws"
 daily = "aws"
 
 # Its meetings' agendas and minutes kept in the document archive, from the
@@ -248,7 +249,8 @@ channel = "UCTJGkgFesimf6BOlToHzINg"
 # give the Zoom link and the address for written comments (agenda of October
 # 13, 2026). Meetings are carried live by Medford Community Media.
 [participation."City Council"]
-comment = "Residents, petitioners and other interested parties can speak once on each item on the agenda, for up to 5 minutes, in the Council Chamber (City Hall, 2nd floor) or by Zoom; the agenda gives the link. Written comments can be emailed to ccmembers@medford-ma.gov."
+comment = "Residents, petitioners and other interested parties can speak once on each item on the agenda, for up to 5 minutes, in the Council Chamber (City Hall, 2nd floor) or by Zoom; the agenda gives the link."
+written = "Written comments can be emailed to ccmembers@medford-ma.gov."
 source_title = "Rules of the City Council"
 source_url = "https://www.medfordma.org/fs/resource-manager/view/2eca57b2-a02a-4fe9-a5a1-e06c1bf1c36f"
 video_title = "Medford Community Media"
