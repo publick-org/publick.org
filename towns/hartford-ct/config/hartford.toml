@@ -1,0 +1,366 @@
+# Site configuration for Hartford, Connecticut. Everything town-specific lives
+# here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Started on 2026-12-13 from Lynn's config, with Bristol's and Hamden's for
+# the Connecticut tables. The engine's helper (python -m pipeline.new_town)
+# found the state's codes and the colors; it stops at the meeting platform,
+# which it doesn't detect yet.
+#
+# The Court of Common Council (the City Council), its committees, and the
+# city's boards and commissions post their meetings, agendas and minutes on
+# the city's CivicWeb portal (hartford.civicweb.net), read as
+# [civicweb_meetings]. The Board of Education posts its meetings on Hartford
+# Public Schools' Diligent Community portal
+# (hartfordschools.community.highbond.com), read as [diligent_meetings]: the
+# same software, under its newer name. Hartford Public Access Television
+# (HPA-TV) records the council's meetings, hearings and committees, and posts
+# them on its YouTube channel; the district posts the Board of Education's on
+# a YouTube playlist ([recordings]). The city takes service requests through
+# Hartford 311, which publishes no request data, so the site has no 311
+# section ([absences]). The engine's Connecticut package gives the budget,
+# mill rate, and tax bill, from the state's Office of Policy and Management
+# ([finance]), and school figures, from EdSight; housing and unemployment come
+# from the Census and BLS, as for every town.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Hartford Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Hartford "
+domain = "hartford-ct.publick.org"
+tagline = "Public data on how Hartford, Connecticut decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to city government in Hartford, Connecticut"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "hartford-ct@publick.org"
+user_agent = "hartford-ct.publick.org (+https://hartford-ct.publick.org/about/)"
+
+# From the city website's stylesheets (www.hartfordct.gov, checked
+# 2026-12-13): its two most used blues (#19478f, 124 uses, and #3375cc, 16),
+# the second darkened to #2f6dbe so text on primary_soft passes, and the most
+# used color of another hue, darkened to pass on white, as the accent;
+# primary_soft a light tint of primary. Each passes the engine's
+# site/color-pairs.toml (python -m pipeline.contrast).
+[site.colors]
+primary = "#2f6dbe"
+primary_dark = "#19478f"
+primary_soft = "#eaf0f8"
+accent = "#af5321"
+
+[town]
+name = "Hartford"
+state_abbr = "CT"
+official_site = "https://www.hartfordct.gov"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "When the City Council, its committees, the city's boards and commissions, and the Board of Education and its committees meet, with agendas and minutes from September 2026 on."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Graduation, attendance, state test results, and spending per pupil compared with the state."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "City budget"
+nav = "Budget"
+summary = "The city's adopted budget, its mill rate and what the property tax raises, and the average single-family tax bill."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The mayor, City Council, and Board of Education, and how to reach them."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "hartford-ct"
+
+# Public meetings, from the city's CivicWeb portal ([civicweb_meetings]
+# below) and the school district's Diligent Community portal
+# ([diligent_meetings]).
+[meetings]
+governing_body = "City Council"
+calendar_url = "https://hartford.civicweb.net/Portal/MeetingSchedule.aspx"
+archive_url = "https://hartford.civicweb.net/Portal/"
+archive_name = "city's meeting portal"
+
+# Every city board's meetings, agendas and minutes. The portal names each
+# meeting with its board, how it's held ("Hybrid", "Virtual") and its date
+# ("Hybrid City Council - Nov 09 2026"); the board is the longest of these
+# names found in it. The council holds its monthly public hearing and its
+# public comment session as meetings of their own, apart from its regular
+# meetings. The clerk renames a meeting called off ("Cancelation Labor,
+# Education, ... Committee", "Human Relations Commission - Dec 10
+# 2026-CANCELLED"): it's shown as cancelled.
+[civicweb_meetings]
+page_url = "https://hartford.civicweb.net/Portal/"
+source_name = "City of Hartford"
+since = "2026-01-01"
+
+[civicweb_meetings.bodies]
+"City Council" = "City Council"
+"State of the City" = "City Council"
+"Public Hearing" = "City Council Public Hearing"
+"Public Comment" = "City Council Public Comment"
+# The budget hearings each April, in English and in Spanish.
+"Budget Hearing" = "Budget Hearing"
+# The council's standing committees ("Operations, Management, Budget &
+# Government Accountability" is titled without "Committee").
+"Operations, Management, Budget & Government Accountability" = "Operations, Management, Budget and Government Accountability Committee"
+"Planning, Economic Development & Housing Committee" = "Planning, Economic Development and Housing Committee"
+"Quality of Life & Public Safety Committee" = "Quality of Life and Public Safety Committee"
+"Health & Human Services Committee" = "Health and Human Services Committee"
+"Labor, Education, Workforce & Youth Development Committee" = "Labor, Education, Workforce and Youth Development Committee"
+"Public Works, Parks, Recreation & Environment Committee" = "Public Works, Parks, Recreation and Environment Committee"
+"Dedication Committee" = "Dedication Committee"
+# Boards and commissions, as the portal names them. The Planning & Zoning
+# Commission sits as the Inland Wetlands Commission too, at the same meeting,
+# and holds workshops on amendments to the zoning regulations.
+"Planning & Zoning Commission" = "Planning and Zoning Commission"
+"Zoning Regulations Amendment Workshop" = "Planning and Zoning Commission"
+"Zoning Board of Appeals" = "Zoning Board of Appeals"
+"Historic Properties / Preservation Commission" = "Historic Properties / Preservation Commission"
+"Permanent Commission on the Status of Hartford Women" = "Permanent Commission on the Status of Hartford Women"
+"Golf Course Oversight Commission" = "Golf Course Oversight Commission"
+"Internal Audit Commission" = "Internal Audit Commission"
+"LGBTQ+" = "LGBTQ+ Commission"
+"Human Relations Commission" = "Human Relations Commission"
+"Ethics Commission" = "Ethics Commission"
+"Commission on Disability Issues" = "Commission on Disability Issues"
+"School Building Committee" = "School Building Committee"
+"Civilian Police Review Board" = "Civilian Police Review Board"
+"Fair Rent Commission" = "Fair Rent Commission"
+"African American, Black History and Culture Commission" = "African American, Black History and Culture Commission"
+"Parks and Recreation Advisory Commission" = "Parks and Recreation Advisory Commission"
+"Complete Streets Task Force" = "Complete Streets Task Force"
+"Advisory Commission on Food Policy" = "Advisory Commission on Food Policy"
+"Greater Hartford Flood Commission" = "Greater Hartford Flood Commission"
+"Pension Commission" = "Pension Commission"
+"Redevelopment Agency" = "Redevelopment Agency"
+
+# The Board of Education's meetings and its committees', on the district's
+# Diligent Community portal, which its Board of Education Meetings & Agendas
+# page links. Each meeting's type names its board ("Board of Education
+# Regular Meeting", "Policy Committee"); its workshops, retreats and special
+# meetings are the board's own.
+[diligent_meetings]
+page_url = "https://hartfordschools.community.highbond.com/Portal/"
+source_name = "Hartford Public Schools"
+since = "2026-01-01"
+body = "Board of Education"
+
+[diligent_meetings.bodies]
+"Policy Committee" = "Board of Education Policy Committee"
+"Family & Community Engagement Committee" = "Board of Education Family and Community Engagement Committee"
+"Finance & Audit Committee" = "Board of Education Finance and Audit Committee"
+"Teaching & Learning Committee" = "Board of Education Teaching and Learning Committee"
+"Committee of the Whole" = "Board of Education Committee of the Whole"
+"Legislative & Advocacy Task Force" = "Board of Education Legislative and Advocacy Task Force"
+"Facilities Committee" = "Board of Education Facilities Committee"
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "hartford-ct"
+
+# The town's data folder is kept in the town data bucket alone, not in git: each run pulls it
+# from the bucket and saves it there (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+# Its README.md and static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
+[runs]
+recordings = "aws"
+daily = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history.
+[summaries]
+since = "2026-09-01"
+
+# The meetings below, transcribed from their recordings for a summary the day
+# after, until the minutes come (the engine's pipeline/recordings.py).
+[recordings]
+since = "2026-12-13"
+
+# Hartford Public Access Television's YouTube channel ("HPA-TV"), among
+# concerts, parades and forums. The council's agendas name HPA-TV as carrying
+# its meetings ("hpatv.org / Channel 96 on Comcast & 6032 Frontier"). Titles
+# name the meeting and its date ("City of Hartford Council Meeting November
+# 23rd, 2026", "City of Hartford Committee Meeting OMBGA Dec 2nd, 2026"), some
+# committees by their initials, so each board has a pattern.
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCfNNyG4keplIyA11WcOXbqw"
+
+[recordings.sources.boards]
+"City Council" = '^City of Hartford (?:Reconvening )?Council\b'
+"City Council Public Hearing" = '^City of Hartford\b.*\bPublic Hearing\b'
+"City Council Public Comment" = '^City of Hartford\b.*\bPublic Comment\b'
+"Operations, Management, Budget and Government Accountability Committee" = '^City of Hartford\b.*\bOMBGA?\b'
+"Health and Human Services Committee" = '^City of Hartford\b.*\bHealth (?:&|and) Human Services\b'
+"Planning, Economic Development and Housing Committee" = '^City of Hartford\b.*\b(?:PEDH|Planning, Economic Development)\b'
+"Quality of Life and Public Safety Committee" = '^City of Hartford\b.*\bQuality of Life\b'
+"Public Works, Parks, Recreation and Environment Committee" = '^City of Hartford\b.*\bPublic Works, Parks\b'
+"Labor, Education, Workforce and Youth Development Committee" = '^City of Hartford\b.*\bLabor, Education\b'
+
+# Hartford Public Schools' "Meetings Video Archive" playlist, which the
+# district's Meet the Board page links: the Board of Education's regular
+# meetings and workshops ("HBOE - Regular Meeting - 11/17/2026-ORG") and some
+# committees' ("HBOE Finance Committee – 10/12/2026").
+[[recordings.sources]]
+platform = "youtube"
+playlist = "PL0ubcjQX6WiSuHg7-t8Rr3SJappmqJHjs"
+
+[recordings.sources.boards]
+"Board of Education" = '^(?:HBOE|Hartford Board of Education)\b(?!.*\b(?:Committee|Town Hall)\b)'
+"Board of Education Finance and Audit Committee" = '^HBOE Finance Committee\b'
+
+# School district figures from EdSight, the State Department of Education's
+# data portal, where the district is "Hartford School District"; the district
+# calls itself Hartford Public Schools.
+[schools]
+edsight_district = "Hartford School District"
+district_name = "Hartford Public Schools"
+
+# Budget, mill rate, and property tax (pipeline/states/ct/), from the Office
+# of Policy and Management's statewide datasets on data.ct.gov (Hartford is
+# town 64); the average single-family bill is calculated from the state's
+# yearly Parcel and CAMA file. The city's own budget books are on its Office
+# of Management, Budget and Grants page.
+[finance]
+opm_town = "Hartford"
+opm_code = 64
+budget_documents_url = "https://www.hartfordct.gov/Government/Departments/OMBG"
+
+# Housing: Census building permits and the American Community Survey.
+# Hartford is a Census place, Hartford city (09-37000), the same land as the
+# town.
+[housing]
+bps_place = "37000"
+census_geo = "16000US0937000"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CT0937000000000, "Hartford city/town, CT"). City rates are not seasonally
+# adjusted; the state series is shown for context.
+[labor]
+local_series = "LAUCT093700000000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (city's CivicWeb portal)", file = "meetings/civicweb_status.json", max_days = 2 },
+  { label = "Board of Education meetings (Diligent Community)", file = "meetings/diligent_status.json", max_days = 2 },
+]
+
+# The About page's "What this site doesn't cover": why there's no 311 section.
+# The city takes requests through Hartford 311, by phone and through request
+# forms on its own website, whose requests aren't published. SeeClickFix has a
+# place named Hartford (place 3052), but none of its requests, the newest of
+# 2026-02-27, was acknowledged.
+[absences]
+311 = "The city takes requests through Hartford 311, by phone and forms on its own website, which has no public data."
+
+# Who represents you (the Officials page). Kept by hand from official city and
+# school websites; checked is the date the list was last checked against them.
+# Only city- and school-issued email addresses, and the mayor's office phone.
+[officials]
+checked = "2026-12-13"
+# The next regular municipal election: Tuesday, November 2, 2027. The
+# council's terms on the city's portal run from January 1, 2024 to December
+# 30, 2027; Connecticut holds municipal elections on the first Tuesday after
+# the first Monday of November in odd-numbered years.
+next_election = "2027-11-02"
+
+# The Mayor's page on the city's website; the phone is the Mayor's Office's,
+# from the same page. The city's 2023-2024 transition reports name him
+# Mayor-Elect.
+[[officials.bodies]]
+name = "Mayor"
+url = "https://www.hartfordct.gov/Government/Departments/Mayor-Arulampalam"
+note = "Elected citywide."
+members = [
+  { name = "Arunan Arulampalam", seat = "Citywide", phone = "(860) 757-9500" },
+]
+
+# The Court of Common Council's members, officers, terms and email addresses
+# as the city's CivicWeb portal gives them (Meet Your Council). Five members
+# list only their aide's address there, so none is given for them.
+[[officials.bodies]]
+name = "City Council"
+url = "https://hartford.civicweb.net/portal/members.aspx?id=10"
+note = "The Court of Common Council: nine members elected citywide."
+members = [
+  { name = "Thomas Clarke II", seat = "Citywide", role = "Council President", term_ends = "2027-12", email = "TJ.Clarke@hartford.gov" },
+  { name = "Kelly Bilodeau", seat = "Citywide", role = "Majority Leader", term_ends = "2027-12", email = "Kelly.Bilodeau@hartford.gov" },
+  { name = "Amilcar Hernandez", seat = "Citywide", role = "Assistant Majority Leader", term_ends = "2027-12", email = "Amilcar.Hernandez@hartford.gov" },
+  { name = "Maly Rosado", seat = "Citywide", term_ends = "2027-12", email = "Maly.Rosado@hartford.gov" },
+  { name = "Marilyn Rossetti", seat = "Citywide", term_ends = "2027-12" },
+  { name = "Shirley Surgeon", seat = "Citywide", term_ends = "2027-12" },
+  { name = "John Gale", seat = "Citywide", term_ends = "2027-12" },
+  { name = "Joshua Michtom", seat = "Citywide", term_ends = "2027-12" },
+  { name = "Alex Thomas", seat = "Citywide", term_ends = "2027-12" },
+]
+
+# Names, officers and email addresses as Hartford Public Schools' Meet the
+# Board page gives them: "four elected and five appointed individuals". The
+# page doesn't say which members are elected and which appointed. Five
+# members list a personal address, so none is given for them.
+[[officials.bodies]]
+name = "Board of Education"
+url = "https://www.hartfordschools.org/o/hps/page/meet-the-board"
+note = "Nine members: four elected and five appointed."
+members = [
+  { name = "Shontá Browdy", seat = "Member", role = "Chairperson" },
+  { name = "Francoise Deristel-Leger", seat = "Member", role = "Vice-Chairperson", email = "Francoise.Deristel-Leger@hartfordschools.org" },
+  { name = "Tyrone Walker", seat = "Member", role = "Second Vice-Chair", email = "Tyrone.Walker@hartfordschools.org" },
+  { name = "Kory Mills", seat = "Member", role = "Secretary", email = "Kory.Mills@hartford.gov" },
+  { name = "Madi Csejka", seat = "Member" },
+  { name = "Cristher Estrada-Perez", seat = "Member" },
+  { name = "Ruth R. Fortune", seat = "Member" },
+  { name = "Steven Tatum", seat = "Member", email = "Steven.Tatum2@hartfordschools.org" },
+  { name = "Stephen Wilson", seat = "Member" },
+]
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]
