@@ -52,13 +52,17 @@ official_site = "https://www.boston.gov"
 # Sections appear in the main navigation in this order. Each one is a folder
 # under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
 #
-# To fill in: needs publick-engine #606. A 311 section, with [ckan_311]
-# (below) and a [freshness] source for it, once the engine reads 311 requests
-# from a CKAN open data portal. Boston's 311 isn't on SeeClickFix.
 [[sections]]
 slug = "meetings"
 title = "Meetings"
 summary = "When the City Council, its committees, the School Committee, and the city's main boards meet, with agendas."
+status = "live"
+
+[[sections]]
+slug = "311"
+title = "311 Requests"
+nav = "311"
+summary = "How fast the city closes service requests, by category and ward, from its open data portal."
 status = "live"
 
 [[sections]]
@@ -225,55 +229,51 @@ exclude_pattern = 'Charter School|Charter Public|Boston Prep\b|KIPP|Collegiate|U
 [drupal_meetings.departments]
 "Licensing Board" = "Licensing Board"
 
-# To fill in: needs publick-engine #605. boston.gov's notices carry agendas
-# only; the boards' minutes are on their department pages or in the
-# department's Google Drive folder, read as the city's own (school = false),
-# with the same board names as [drupal_meetings.bodies], so each page's
-# minutes join their meetings' notices. The Zoning Board of Appeal's page
-# ("Meeting minutes", "Full Board Meeting Videos"), the Licensing Board's
-# ("Voting Minutes"), and the Conservation Commission's folder of "Past
-# Hearing Agendas, Slide Decks, and Meeting Minutes", which its page links.
-# The Landmarks Commission's own page posts no minutes (its district
-# commissions' pages do). The City Council's minutes aren't on any of these.
-# Uncomment once the engine has #605.
-#
-# [page_meetings]
-# page_url = "https://www.boston.gov/departments/inspectional-services/zoning-board-appeal"
-# school = false
-# source_name = "City of Boston"
-# since = "2026-09-01"
-# body = "Zoning Board of Appeal"
-# sections = '^meeting minutes$|^full board meeting videos$'
-# one_meeting_a_day = true
-#
-# [page_meetings.pages."https://www.boston.gov/departments/licensing-board/licensing-board-information-and-members"]
-# board = "Licensing Board"
-# sections = '^voting minutes$'
-#
-# [drive_meetings]
-# meetings_folder = "19_k-3D0kns_n13G0cq0XzdDLgOLsDAO3"
-# school = false
-# source_name = "City of Boston"
-# since = "2026-09-01"
-# body = "Conservation Commission"
+# The boards' minutes: boston.gov's notices carry agendas only, and the
+# boards post their minutes on their department pages or in the department's
+# Google Drive folder, read as the city's own (school = false), with the same
+# board names as [drupal_meetings.bodies], so each page's minutes join their
+# meetings' notices. The Zoning Board of Appeal's page ("Meeting minutes",
+# "Full Board Meeting Videos"), the Licensing Board's ("Voting Minutes"), and
+# the Conservation Commission's folder of "Past Hearing Agendas, Slide Decks,
+# and Meeting Minutes", which its page links. The Landmarks Commission's own
+# page posts no minutes (its district commissions' pages do).
+[page_meetings]
+page_url = "https://www.boston.gov/departments/inspectional-services/zoning-board-appeal"
+school = false
+source_name = "City of Boston"
+since = "2026-09-01"
+body = "Zoning Board of Appeal"
+sections = '^meeting minutes$|^full board meeting videos$'
+one_meeting_a_day = true
+
+[page_meetings.pages."https://www.boston.gov/departments/licensing-board/licensing-board-information-and-members"]
+board = "Licensing Board"
+sections = '^voting minutes$'
+
+[drive_meetings]
+page_url = "https://www.boston.gov/departments/environment/boston-conservation-commission"
+meetings_folder = "19_k-3D0kns_n13G0cq0XzdDLgOLsDAO3"
+school = false
+source_name = "City of Boston"
+since = "2026-09-01"
+body = "Conservation Commission"
 #
 # To fill in: the City Council's minutes, which need an engine reader for the
 # council's pages.
 #
-# To fill in: needs publick-engine #607. The City Council's roll-call votes,
-# from the feed boston.gov's roll-call page reads, placed at the council's
-# meetings recorded from [drupal_meetings] by the dockets their agendas list,
-# and checked against the council's members in [officials] (the feed names
-# them by surname, as their names below end). Uncomment once the engine has
-# [drupal_votes].
-#
-# [drupal_votes]
-# feed_url = "https://www.boston.gov/rest/rollcall/experiment/json"
-# page_url = "https://www.boston.gov/departments/city-council/city-council-roll-call-votes"
-# board = "City Council"
-#
-# [votes]
-# show = true
+# The City Council's roll-call votes, from the feed boston.gov's roll-call
+# page reads, placed at the council's meetings recorded from
+# [drupal_meetings] by the dockets their agendas list, and checked against
+# the council's members in [officials] (the feed names them by surname, as
+# their names below end).
+[drupal_votes]
+feed_url = "https://www.boston.gov/rest/rollcall/experiment/json"
+page_url = "https://www.boston.gov/departments/city-council/city-council-roll-call-votes"
+board = "City Council"
+
+[votes]
+show = true
 
 # The weekly digest by email, from launch: the signup on /digest/, and the
 # network's scheduler emails each town with this table. A week with no
@@ -311,23 +311,21 @@ daily = "aws"
 [summaries]
 since = "2026-09-01"
 
-# To fill in: needs publick-engine #606. Boston's 311 requests, from
-# data.boston.gov's "311 Service Requests" DataStore resource (the new
-# system's, public domain under the PDDL). Its wards are the city's own, as
-# the ward file's; its requests also carry the precinct, council district and
-# neighborhood. About two years of requests is some 150 MB, kept in the
-# bucket ([storage], [town_data] mode = "store"). Uncomment once the engine
-# reads [ckan_311].
-#
-# [ckan_311]
-# domain = "data.boston.gov"
-# dataset = "311-service-requests"
-# resource = "254adca6-64ab-4c5c-9fc0-a6da622be185"
-# since = "2025-08"
-# publisher = "City of Boston"
-# license = "Open Data Commons Public Domain Dedication and License"
-# license_url = "http://www.opendefinition.org/licenses/odc-pddl"
-# wards_file = "boston-precincts-2022.geojson"
+# 311 requests, from data.boston.gov's "311 Service Requests" DataStore
+# resource (the city's new 311 system's, public domain under the PDDL). Its
+# wards are the city's own, as the ward file's; its requests also carry the
+# precinct, council district and neighborhood. About two years of requests is
+# some 150 MB, kept in the bucket ([storage], [town_data] mode = "store").
+[ckan_311]
+domain = "data.boston.gov"
+dataset = "311-service-requests"
+resource = "254adca6-64ab-4c5c-9fc0-a6da622be185"
+since = "2025-08"
+publisher = "City of Boston"
+license = "Open Data Commons Public Domain Dedication and License"
+license_url = "http://www.opendefinition.org/licenses/odc-pddl"
+wards_file = "boston-precincts-2022.geojson"
+report_url = "https://www.boston.gov/departments/boston-311"
 
 # To fill in: [recordings], with the City Council's recordings on the city's
 # YouTube channel, which need engine rules for telling its meetings apart by
@@ -364,6 +362,8 @@ local_series = "LAUCT250700000000003"
 [freshness]
 sources = [
   { label = "Meetings (boston.gov public notices)", file = "meetings/drupal_status.json", max_days = 2 },
+  { label = "311 requests (open data portal)", file = "311/status.json", field = "portal_updated_at", max_days = 3 },
+  { label = "311 scorecard", file = "311/scorecard.json", field = "generated_at", max_days = 2 },
 ]
 
 # Who represents you (the Officials page). Kept by hand from official city
