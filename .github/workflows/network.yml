@@ -292,13 +292,13 @@ jobs:
           ref: ${{ steps.engine.outputs.ref }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # The run records of the towns kept in the town data bucket alone are read with boto3 alone, at the engine's
+      # version (its requirements-keys.txt).
+      - uses: ./.publick-engine/.github/actions/setup
         with:
-          python-version: "3.12"
-
-      # The run records of the towns kept in the town data bucket alone are read with boto3, at the engine's version
-      # (its requirements.txt).
-      - run: pip install boto3==1.43.106
+          requirements: requirements-keys.txt
+          # A fork's pull request runs its own code in this job, so its run neither reads nor writes pip's cache.
+          cache: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
       # The town data bucket's read role, for the towns kept there alone ([town_data] mode = "store"), whose
       # run records the plan reads are read from it (the engine's network.run_record() and network get), every such town at once. Its
@@ -530,9 +530,9 @@ jobs:
           ref: ${{ steps.engine.outputs.ref }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: ./.publick-engine/.github/actions/setup
         with:
-          python-version: "3.12"
+          requirements: ""
 
       - name: Check the towns' colors
         env:
@@ -640,9 +640,10 @@ jobs:
           ref: ${{ needs.plan.outputs.engine }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # boto3 alone, at the engine's version (its requirements-keys.txt), since it runs with the private store's keys.
+      - uses: ./.publick-engine/.github/actions/setup
         with:
-          python-version: "3.12"
+          requirements: requirements-keys.txt
 
       - id: budget
         env:
@@ -665,8 +666,6 @@ jobs:
             printf 'allowance_share=a\nbacklog_share=a\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # At the engine's version (its requirements.txt), since it runs with the private store's keys.
-          pip install --quiet boto3==1.43.106
           # With the towns of other runs' first fetches, which summarize from what's left at the same time.
           towns=$(( $(jq '[.include[].towns | split(" ")[]] | length' <<< "$MATRIX") + $(jq 'length' <<< "${AWS:-[]}") + ${FIRST_FETCHING:-0} ))
           # The shares on stdout; the budget's use, as a fraction, on stderr, for this log.
@@ -719,13 +718,7 @@ jobs:
           ref: ${{ needs.plan.outputs.engine }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: .publick-engine/requirements*.txt
-
-      - run: pip install -r .publick-engine/requirements.txt
+      - uses: ./.publick-engine/.github/actions/setup
 
       # The town data bucket's read role, for the towns kept there alone ([town_data] mode = "store"), whose
       # word lists the join reads are read from it (the engine's network.run_record() and network get), every such town at once. Its
@@ -823,24 +816,12 @@ jobs:
           ref: ${{ needs.plan.outputs.engine }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: ./.publick-engine/.github/actions/setup
         with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: .publick-engine/requirements*.txt
-
-      - name: Install dependencies
-        run: |
-          pip install -r .publick-engine/requirements.txt -r .publick-engine/requirements-dev.txt
-          python -m playwright install chromium
-
-      # Chromium's system packages, from Ubuntu's archive. The runner image already has the libraries Chromium
-      # needs, so this adds fonts for other alphabets; the pages and the share cards use the sites' own fonts.
-      # When the archive can't be reached, the step fails without stopping the run.
-      - name: Install the browser's system packages
-        continue-on-error: true
-        timeout-minutes: 5
-        run: python -m playwright install-deps chromium
+          requirements: requirements.txt requirements-dev.txt
+          browser: true
+          # A fork's pull request runs its own code in this job, so its run neither reads nor writes pip's cache.
+          cache: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
       # The towns whose config keeps their data in the town data bucket ([town_data] mode = "both", beside git's
       # copy, or "store", the bucket alone) sync it there (.github/scripts/town-data.sh): a fetching run as the
@@ -1282,11 +1263,21 @@ jobs:
             /workers/
             /towns/*/config/
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # The engine's setup action and its boto3 lock, at the engine's version, for the queue's keys.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.12"
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ needs.plan.outputs.engine }}
+          path: .publick-engine
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/actions/setup/
+            /requirements-keys.txt
 
-      - run: pip install boto3==1.43.106
+      - uses: ./.publick-engine/.github/actions/setup
+        with:
+          requirements: requirements-keys.txt
 
       - name: Whether the daily queue is set
         env:
@@ -1387,12 +1378,12 @@ jobs:
           ref: ${{ needs.plan.outputs.engine }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # boto3 alone, at the engine's version (its requirements-keys.txt), since it runs with the storage keys.
+      - uses: ./.publick-engine/.github/actions/setup
         with:
-          python-version: "3.12"
-
-      # At the engine's version (its requirements.txt), since it runs with the storage keys.
-      - run: pip install boto3==1.43.106
+          requirements: requirements-keys.txt
+          # A fork's pull request runs its own code in this job, so its run neither reads nor writes pip's cache.
+          cache: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
       # The town data bucket's read role, for the towns kept there alone ([town_data] mode = "store"), whose
       # run records the homepage, the status page, and the issues below read are read from it (the engine's network.run_record() and network get), every such town at once. Its
@@ -1648,9 +1639,9 @@ jobs:
           ref: ${{ needs.plan.outputs.engine }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: ./.publick-engine/.github/actions/setup
         with:
-          python-version: "3.12"
+          requirements: ""
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1681,12 +1672,10 @@ jobs:
           ref: ${{ needs.plan.outputs.engine }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # boto3 alone, at the engine's version (its requirements-keys.txt), since it runs with the storage keys.
+      - uses: ./.publick-engine/.github/actions/setup
         with:
-          python-version: "3.12"
-
-      # At the engine's version (its requirements.txt), since it runs with the storage keys.
-      - run: pip install boto3==1.43.106
+          requirements: requirements-keys.txt
 
       - name: Prune old builds
         env:

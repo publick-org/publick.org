@@ -47,11 +47,25 @@ jobs:
           persist-credentials: false
           sparse-checkout: towns
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
+      # The engine's setup action and its boto3 lock (requirements-keys.txt), at engine-version (a file at the
+      # checkout's top, which the sparse checkout keeps).
+      - id: engine
+        run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
 
-      - run: pip install boto3==1.43.106
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ steps.engine.outputs.ref }}
+          path: .publick-engine
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/actions/setup/
+            /requirements-keys.txt
+
+      - uses: ./.publick-engine/.github/actions/setup
+        with:
+          requirements: requirements-keys.txt
 
       - name: Whether the second sites bucket is set
         id: sites-mirror-set

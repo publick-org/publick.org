@@ -212,17 +212,14 @@ jobs:
           ref: ${{ needs.plan.outputs.engine }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: .publick-engine/requirements*.txt
-
-      - name: Install dependencies
+      - name: Install ffmpeg
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q ffmpeg
-          pip install -r .publick-engine/requirements.txt -r .publick-engine/requirements-recordings.txt
+
+      - uses: ./.publick-engine/.github/actions/setup
+        with:
+          requirements: requirements.txt requirements-recordings.txt
 
       # The towns whose config keeps their data in the town data bucket as well as in git sync their recordings
       # files there (.github/scripts/town-data.sh, and network.yml's towns job, which syncs the rest). Without
@@ -509,14 +506,7 @@ jobs:
           ref: ${{ needs.plan.outputs.engine }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: .publick-engine/requirements.txt
-
-      - name: Install dependencies
-        run: pip install -r .publick-engine/requirements.txt
+      - uses: ./.publick-engine/.github/actions/setup
 
       # The towns whose config keeps their data in the town data bucket as well as in git sync their recordings
       # files there (.github/scripts/town-data.sh, and network.yml's towns job, which syncs the rest). Without
@@ -786,14 +776,7 @@ jobs:
           ref: ${{ needs.plan.outputs.engine }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: .publick-engine/requirements.txt
-
-      - name: Install dependencies
-        run: pip install --require-hashes -r .publick-engine/requirements.txt
+      - uses: ./.publick-engine/.github/actions/setup
 
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:

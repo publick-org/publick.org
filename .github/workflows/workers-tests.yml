@@ -43,25 +43,29 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-
-      - run: python -m unittest discover -s workers -v
-
-      - name: Archive report self-test
-        run: python .github/scripts/archive-report.py --self-test
-
       - id: engine
         run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
 
+      # The engine's pipeline/, for scripts/test_build_home.py, and its setup action.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: publick-org/publick-engine
           ref: ${{ steps.engine.outputs.ref }}
           path: .publick-engine
-          sparse-checkout: pipeline
+          sparse-checkout: |
+            pipeline
+            .github/actions/setup
+
+      # Python alone: the tests need nothing else.
+      - uses: ./.publick-engine/.github/actions/setup
+        with:
+          requirements: ""
+
+      - run: python -m unittest discover -s workers -v
+
+      - name: Archive report self-test
+        run: python .github/scripts/archive-report.py --self-test
 
       - run: python -m unittest scripts/test_build_home.py -v
         env:
