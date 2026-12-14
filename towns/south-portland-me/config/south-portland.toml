@@ -16,8 +16,8 @@
 # School Board page (Apptegy), read as [page_meetings], with its next meetings
 # from the department's School Board Meeting Agenda page ([schedule_meetings]),
 # listed before their packets are posted. Its committees (Finance, Policy,
-# Buildings & Grounds) post theirs in Google Drive folders the engine doesn't
-# read yet, so they're left out. South Portland
+# Buildings & Grounds) post their agendas and minutes in Google Drive folders,
+# which each committee's page links, read as [drive_meetings]. South Portland
 # Community Television (SPC-TV) records the council's, the Board of
 # Education's, and several boards' meetings on its TelVue player ([recordings]).
 # The city takes requests through its own Citizen Request Portal, which
@@ -198,6 +198,25 @@ url = "https://www.spsdme.org/page/school-board-agenda"
 source_name = "South Portland School Department"
 body = "Board of Education"
 
+# The Board of Education's committees' agendas and minutes, from the Google
+# Drive folders each committee's page links ("View past agendas and minutes
+# here."): the Finance Committee's (www.spsdme.org/page/finance-agenda) and
+# the Policy Committee's (/page/policy-agenda) one folder each, the Buildings
+# & Grounds Committee's (/page/bg-agenda) one for its agendas and one for its
+# minutes. Named as the department's School Board page names them; its
+# Committees page, which lists the board's standing committees, is the source
+# the site links.
+[drive_meetings]
+page_url = "https://www.spsdme.org/page/committees"
+source_name = "South Portland School Department"
+posted_on = "the committees' Google Drive folders"
+since = "2026-01-01"
+
+[drive_meetings.body_folders]
+"Board of Education Finance Committee" = "19HKvDmXFP3l3ToSKD6l3Y7hT63UufRlI"
+"Board of Education Policy Committee" = "1GKlJgLij55lolFTPqXQEEEH6uXx4ygRf"
+"Board of Education Buildings & Grounds Committee" = ["1FbdtTN35VZgDjr9DEmHBtKZuBlCJ4Wde", "1A1B9M1botclCjKYtlE8ygs5QSaZtm6Y0"]
+
 # Agenda and minutes PDFs live in the network's documents bucket, not in git
 # (see pipeline/documents.py for its keys or credentials).
 [storage]
@@ -299,6 +318,7 @@ local_series = "LAUCT237199000000003"
 sources = [
   { label = "Meetings (city's Diligent Community portal)", file = "meetings/diligent_status.json", max_days = 2 },
   { label = "Board of Education meetings (school department website)", file = "meetings/page_status.json", max_days = 2 },
+  { label = "Board of Education committees (Google Drive folders)", file = "meetings/drive_status.json", max_days = 2 },
 ]
 
 # The city's Report a Concern page leads to its Citizen Request Portal

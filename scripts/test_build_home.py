@@ -1,4 +1,4 @@
-"""Tests of scripts/build_home.py's day counting: python -m unittest discover -s scripts, with the engine on
+"""Tests of scripts/build_home.py's day counting: python -m unittest scripts/test_build_home.py, with the engine on
 PYTHONPATH (build_home reads the towns' configs with it)."""
 from __future__ import annotations
 

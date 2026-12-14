@@ -11,11 +11,11 @@
 # agendas online. The Board of Education's agendas and minutes are Google Docs
 # linked from Augusta Public Schools' Apptegy page under month headings, with
 # no meeting dates, which the engine's page reader can't date, so the board
-# isn't read yet. The council's and the Planning Board's meetings are on the
-# city's YouTube channel and CTV7's Vimeo showcase; the YouTube titles name no
-# date ("Augusta City Council Meeting") and Vimeo isn't read, so there's no
-# [recordings] yet. The city takes requests through a contact form, with no
-# public data ([absences]).
+# isn't read yet. The council's and the Planning Board's meetings are streamed
+# on the city's YouTube channel, read as [recordings]: its titles name no date
+# ("Augusta City Council Meeting"), so each is dated by the day its stream
+# started. CTV7's Vimeo showcase of the same meetings isn't read. The city
+# takes requests through a contact form, with no public data ([absences]).
 #
 # The site is in English and Spanish ([site] languages), as every town's is.
 # The first runs draft the Spanish for the town's own text; a [strings.es]
@@ -148,9 +148,10 @@ prefix = "augusta-me"
 [town_data]
 mode = "store"
 
-# Its daily runs, by workers on AWS Batch (workers/daily-town.sh), not by
-# GitHub jobs. No recordings source yet (the header says why).
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
 [runs]
+recordings = "aws"
 daily = "aws"
 
 # Its meetings' agendas and minutes kept in the document archive, from the
@@ -164,7 +165,26 @@ daily = "aws"
 [summaries]
 since = "2026-09-01"
 
-# No [recordings] yet (the header says why).
+# The meetings below, transcribed from their recordings for a summary the day
+# after, until the minutes come (the engine's pipeline/recordings.py).
+[recordings]
+since = "2026-12-14"
+
+# The City of Augusta's YouTube channel (@CityofAugusta-ME, which the city's
+# website links), where the council's business and informational meetings and
+# the Planning Board's are streamed, titled "Augusta City Council Meeting" and
+# "Augusta Planning Board Meeting" with no date. Each is dated by the day, in
+# the town's time zone, its stream started (undated_titles), and matched by
+# its title to its board: a channel's other videos ("Community Forum On
+# Homelessness") match neither.
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCWA4ik3JXCsQQQFMLnt6BjA"
+undated_titles = "stream_start"
+
+[recordings.sources.boards]
+"City Council" = '^Augusta City Council Meeting'
+"Planning Board" = '^Augusta Planning Board'
 
 # The council's "2026 Yearly Meeting Schedule and Process Explanation
 # Document", linked from its page.
