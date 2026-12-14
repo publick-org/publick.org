@@ -1,0 +1,396 @@
+# Site configuration for Boston, Massachusetts. Everything town-specific
+# lives here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# boston.gov is a Drupal site that posts every Open Meeting Law notice in the
+# city as a public notice, read through its JSON:API ([drupal_meetings]): the
+# City Council and its committees, and the city's boards and commissions. The
+# city's Legistar answers automated requests with HTTP 403, so nothing is read
+# from it. The School Committee's district site (bostonpublicschools.org, on
+# Finalsite) answers with a browser check, so nothing is read from it. Boston
+# has a mayor-council government: a Mayor and a 13-member City Council (nine
+# district seats and four at large), elected for four and two years, and a
+# School Committee appointed by the Mayor.
+#
+# Started on 2026-12-14 from the engine's helper (python -m pipeline.new_town:
+# its codes, ward file and colors) and Cambridge's config; the helper stops at
+# the meeting platform, since it doesn't yet start a Drupal city.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Boston Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Boston "
+domain = "boston-ma.publick.org"
+tagline = "Public data on how Boston, Massachusetts decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to city government in Boston, Massachusetts"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "boston-ma@publick.org"
+user_agent = "boston-ma.publick.org (+https://boston-ma.publick.org/about/)"
+
+# From the city website's stylesheets (www.boston.gov): its two most used
+# blues (46 and 29 uses), the second darkened to pass as primary, and darkened
+# again for primary_dark; its most used red (41 uses) as the accent;
+# primary_soft a light tint of primary. Each passes the engine's
+# site/color-pairs.toml (python -m pipeline.contrast).
+[site.colors]
+primary = "#206fb6"
+primary_dark = "#1a5b95"
+primary_soft = "#e9f1f8"
+accent = "#d22d23"
+
+[town]
+name = "Boston"
+state_abbr = "MA"
+official_site = "https://www.boston.gov"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+#
+# To fill in: a 311 section, once the engine's reader for the city's 311 data
+# on its CKAN open data portal (data.boston.gov) is done, with a [freshness]
+# source for it. Boston's 311 isn't on SeeClickFix.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "When the City Council, its committees, the School Committee, and the city's main boards meet, with agendas."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Graduation, attendance, and MCAS results compared with the state."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "City budget"
+nav = "Budget"
+summary = "Where general fund money comes from and how it is spent, reserves, and the property tax limit."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, affordable housing, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The mayor, City Council, and School Committee, and how to reach them."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "boston-ma"
+
+# Public meetings, from the notices boston.gov posts for every Open Meeting
+# Law meeting in the city (about 1,200 a year), read through its JSON:API:
+# the City Council and its committees, and the boards whose decisions
+# residents most follow. Each notice's board is the one its title names
+# (bodies), else the one its department posts for (departments). Notices of
+# boards not followed here (advisory councils, trusts, the historic and
+# architectural district commissions, task forces) are reported as
+# unrecognized in meetings/drupal_status.json; charter schools' boards and
+# notices that aren't a city board's (state and regional agencies, election
+# procedures, neighborhood councils, project meetings) are left out.
+[drupal_meetings]
+site_url = "https://www.boston.gov"
+page_url = "https://www.boston.gov/public-notices"
+source_name = "City of Boston"
+# Meetings and agendas are collected from here on.
+since = "2026-09-14"
+# The council's joint hearings are titled "City Council Committees on Public
+# Safety and Criminal Justice and Government Operations Hearing", some without
+# "Joint".
+joint_pattern = '\bjoint\b|\bcommittees\b'
+exclude_pattern = 'Charter|Boston Prep\b|KIPP|Collegiate|UP Academy|DSNCS|Boston Arts Academy|School Site Council|Massachusetts|MassDOT|MassHire|Mass\. Department|Commonwealth|Middlesex Canal|Homeland Security Region|County Conservation District|Conservation Districts|State Hospital CAC|Neighborhood Council|Cannabis Establishment|Marijuana|Abutters|Community Outreach|Early Voted Ballots|Ballot Processing|Testing|Election Warrants|Election Officer|Member Vacancy|Tree Removal|OPM (Selection|Shortlist)|Schematic Report|Design Program|Boston Gas|Property Owners|Public Utilities|Entertainment (Application|Informational|Violation)'
+
+# Words in the notices' titles -> boards. The council's committees are named
+# by their own words, so a joint hearing's title, which names the second
+# without "Committee on", matches each of them; the longest words found
+# decide, so the council's own meetings are named by "City Council Meeting",
+# and Education also by "Committee on Education".
+[drupal_meetings.bodies]
+"City Council Meeting" = "City Council"
+"City Council Special Meeting" = "City Council"
+"Committee of the Whole" = "City Council Committee of the Whole"
+"Ways and Means" = "City Council Committee on Ways and Means"
+"Government Operations" = "City Council Committee on Government Operations"
+"Arts, Culture, Entertainment, Tourism" = "City Council Committee on Arts, Culture, Entertainment, Tourism, and Special Events"
+"Census, Redistricting" = "City Council Committee on Census, Redistricting, and Elections"
+"City Services" = "City Council Committee on City Services"
+"Civil Rights, Racial Equity" = "City Council Committee on Civil Rights, Racial Equity, and Immigrant Advancement"
+"Committee on Community Preservation Act" = "City Council Committee on Community Preservation Act"
+"Committee on Education" = "City Council Committee on Education"
+"Education" = "City Council Committee on Education"
+"Environmental Justice" = "City Council Committee on Environmental Justice, Resiliency, and Parks"
+"Housing and Community Development" = "City Council Committee on Housing and Community Development"
+"Human Services" = "City Council Committee on Human Services"
+"Labor and Economic Development" = "City Council Committee on Labor and Economic Development"
+"PILOT Agreements" = "City Council Committee on PILOT Agreements, Institutional, and Intergovernmental Relations"
+"Planning, Development, and Transportation" = "City Council Committee on Planning, Development, and Transportation"
+"Post Audit" = "City Council Committee on Post Audit"
+"Public Health, Homelessness" = "City Council Committee on Public Health, Homelessness, and Recovery"
+"Public Safety and Criminal Justice" = "City Council Committee on Public Safety and Criminal Justice"
+"Rules, Ethics" = "City Council Committee on Rules, Ethics, and Administration"
+"Veterans, Military Families" = "City Council Committee on Veterans, Military Families, and Military Affairs"
+"School Committee" = "School Committee"
+"Opportunity and Achievement Gaps Task Force" = "School Committee Opportunity and Achievement Gaps Task Force"
+"School Committee Nominating Panel" = "School Committee Nominating Panel"
+"Zoning Board of Appeal" = "Zoning Board of Appeal"
+# Its subcommittee's hearings ("The subcommittee meeting is holding a virtual
+# hearing").
+"Zoning Advisory Board of Appeal" = "Zoning Board of Appeal Subcommittee"
+"Zoning Commission" = "Zoning Commission"
+# The Boston Planning and Development Agency's two boards, each with its own
+# notice and agenda: the Boston Redevelopment Authority's and the Economic
+# Development and Industrial Corporation's, both "D/B/A Boston Planning and
+# Development Agency".
+"Boston Redevelopment Authority" = "Boston Planning and Development Agency Board"
+"Economic Development and Industrial Corporation" = "Economic Development and Industrial Corporation Board"
+"Civic Design Commission" = "Boston Civic Design Commission"
+"Licensing Board" = "Licensing Board"
+"Cannabis Board" = "Boston Cannabis Board"
+"Committee on Licenses" = "Inspectional Services Committee on Licenses"
+"Flammable Storage" = "Inspectional Services Committee on Licenses"
+"Flammable Storages" = "Inspectional Services Committee on Licenses"
+"Landmarks Commission" = "Boston Landmarks Commission"
+"Conservation Commission" = "Conservation Commission"
+"Public Improvement Commission" = "Public Improvement Commission"
+"Public Facilities Commission" = "Public Facilities Commission"
+"Community Preservation Committee" = "Community Preservation Committee"
+"Parks and Recreation Commission" = "Parks and Recreation Commission"
+"Art Commission" = "Boston Art Commission"
+"Public Health Commission" = "Boston Public Health Commission"
+"Public Library" = "Boston Public Library Board of Trustees"
+"Library Trustees Executive Committee" = "Boston Public Library Trustees Executive Committee"
+"Library Trustees Finance and Audit Committee" = "Boston Public Library Trustees Finance and Audit Committee"
+"Library Trustees Governance and Nominating Committee" = "Boston Public Library Trustees Governance and Nominating Committee"
+"Election Commissioners" = "Board of Election Commissioners"
+"Elections Commissioners" = "Board of Election Commissioners"
+"Finance Commission" = "Boston Finance Commission"
+"Retirement Board Meeting" = "Boston Retirement Board"
+"Retirement Board Administrative Session" = "Boston Retirement Board"
+"Water and Sewer Commission" = "Boston Water and Sewer Commission"
+
+# A notice's department -> its board, where its title names none: the
+# Licensing Board's hearings and voting agendas ("Virtual Licensed Premise
+# Violation Hearings", "VIRTUAL Voting Agenda").
+[drupal_meetings.departments]
+"Licensing Board" = "Licensing Board"
+
+# To fill in: needs publick-engine #605. boston.gov's notices carry agendas
+# only; the boards' minutes are on their department pages or in the
+# department's Google Drive folder, read as the city's own (school = false),
+# with the same board names as [drupal_meetings.bodies], so each page's
+# minutes join their meetings' notices. The Zoning Board of Appeal's page
+# ("Meeting minutes", "Full Board Meeting Videos"), the Licensing Board's
+# ("Voting Minutes"), and the Conservation Commission's folder of "Past
+# Hearing Agendas, Slide Decks, and Meeting Minutes", which its page links.
+# The Landmarks Commission's own page posts no minutes (its district
+# commissions' pages do). The City Council's minutes aren't on any of these.
+# Uncomment once the engine has #605.
+#
+# [page_meetings]
+# page_url = "https://www.boston.gov/departments/inspectional-services/zoning-board-appeal"
+# school = false
+# source_name = "City of Boston"
+# since = "2026-09-14"
+# body = "Zoning Board of Appeal"
+# sections = '^meeting minutes$|^full board meeting videos$'
+# one_meeting_a_day = true
+#
+# [page_meetings.pages."https://www.boston.gov/departments/licensing-board/licensing-board-information-and-members"]
+# board = "Licensing Board"
+# sections = '^voting minutes$'
+#
+# [drive_meetings]
+# meetings_folder = "19_k-3D0kns_n13G0cq0XzdDLgOLsDAO3"
+# school = false
+# source_name = "City of Boston"
+# since = "2026-09-14"
+# body = "Conservation Commission"
+#
+# To fill in: the City Council's minutes, once the engine reads them from the
+# council's pages (in progress).
+#
+# To fill in: the City Council's roll-call votes ([votes]), once the engine's
+# reader for them is done (in progress).
+
+# The weekly digest's email signup, on /digest/ (the engine's pipeline/digest.py). The form posts
+# to this site's /digest/subscribe, which the sites Worker answers (worker/digest.js) and passes on
+# to Buttondown with the tag boston-ma-en. The About page names who keeps the addresses.
+[digest]
+# The network's settings (defaults/network.toml): having the table turns the signup on.
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py).
+[storage]
+prefix = "boston-ma"
+
+# The town's data folder is kept in the town data bucket alone, not in git:
+# each run pulls it from the bucket and saves it there (the engine's
+# pipeline/town_data.py; .github/scripts/town-data.sh). Its README.md and
+# static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
+[runs]
+recordings = "aws"
+daily = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history.
+[summaries]
+since = "2026-09-01"
+
+# To fill in: [recordings], with the City Council's recordings on the city's
+# YouTube channel, once the engine's rules for telling its meetings apart by
+# their videos' titles are done (in progress). No other board's recordings
+# are read until then.
+
+# School district figures from the state's education data portal (DESE).
+[schools]
+district_code = "00350000"
+district_name = "Boston Public Schools"
+
+# Tax bill and budget figures (Mass. Division of Local Services). Some DLS
+# reports take the name, others the DOR code.
+[finance]
+dls_municipality = "Boston"
+dls_code = "35"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids), and the state's
+# Subsidized Housing Inventory PDF (the town's name as the PDF lists it).
+[housing]
+bps_place = "07000"
+census_geo = "16000US2507000"
+shi_name = "Boston"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CT2507000000000, Boston city, MA). City rates are not seasonally adjusted;
+# the state series is shown for context.
+[labor]
+local_series = "LAUCT250700000000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (boston.gov public notices)", file = "meetings/drupal_status.json", max_days = 2 },
+]
+
+# Who represents you (the Officials page). Kept by hand from official city
+# pages; checked is the date the list was last checked against them. Only
+# city-issued email addresses, and the mayor's office phone.
+[officials]
+checked = "2026-12-14"
+# Municipal elections are held in odd-numbered years on the Tuesday after the
+# first Monday in November (the charter, section 21): 2025's was on November
+# 4, and 2027's falls on November 2. The Mayor's next is in 2029.
+next_election = "2027-11-02"
+# The ward file is data/static/boston-precincts-2022.geojson (MassGIS): 22
+# wards, 275 precincts. The council's nine districts are made of precincts
+# and split wards (the council's 2022 redistricting page; the city's list of
+# elected officials gives each district's wards and precincts), so a district
+# seat is linked to no ward (wards = []).
+wards_file = "boston-precincts-2022.geojson"
+wards_publisher = "MassGIS"
+wards_year = "2022"
+wards_url = "https://gis.data.mass.gov/maps/aec5130790814ace94438d3bcf23cf9a"
+
+# To fill in: needs publick-engine #604. The council districts beside the
+# wards, from the city's 2023 district boundaries (an ArcGIS layer whose
+# DISTRICT property is 1 to 9); each district councillor's entry below already
+# names its district. Uncomment once the engine reads [officials.districts].
+# [officials.districts]
+# url = "https://services.arcgis.com/sFnw0xNflSi8J0uh/arcgis/rest/services/CityCouncilDistricts_2023_5_25/FeatureServer/0"
+# property = "DISTRICT"
+# publisher = "City of Boston"
+# year = 2023
+# page = "https://data.boston.gov/dataset/city-council-districts-2023-2032"
+
+# The Mayor's page (elected in 2021, re-elected on November 4, 2025: the
+# Election Department's official results). The phone is the Mayor's Office's;
+# the address is the city's 2026-2027 list of elected officials' (the
+# Mayor's pages link their email to 311).
+[[officials.bodies]]
+name = "Mayor"
+url = "https://www.boston.gov/departments/mayors-office/michelle-wu"
+note = "Elected citywide for four years (the charter, section 12). The Mayor runs the city's departments and appoints the School Committee."
+members = [
+  { name = "Michelle Wu", seat = "Citywide", phone = "617-635-4500", email = "mayor@boston.gov" },
+]
+
+# Elected on November 4, 2025 (the Election Department's official results).
+# Names, seats and addresses as the City Council's page and each councillor's
+# page give them; the President as the council's page names her.
+[[officials.bodies]]
+name = "City Council"
+url = "https://www.boston.gov/departments/city-council"
+note = "Thirteen councillors elected for two years: nine from districts and four at large. The council elects its President. The districts are made of precincts and don't follow ward lines, so the district seats aren't listed under a ward."
+members = [
+  { name = "Liz Breadon", seat = "District 9", role = "President", district = "9", wards = [], email = "liz.breadon@boston.gov" },
+  { name = "Gabriela Coletta Zapata", seat = "District 1", district = "1", wards = [], email = "gabriela.coletta@boston.gov" },
+  { name = "Edward M. Flynn", seat = "District 2", district = "2", wards = [], email = "ed.flynn@boston.gov" },
+  { name = "John FitzGerald", seat = "District 3", district = "3", wards = [], email = "john.fitzgerald@boston.gov" },
+  { name = "Brian Worrell", seat = "District 4", district = "4", wards = [], email = "brian.worrell@boston.gov" },
+  { name = "Enrique J. Pepén", seat = "District 5", district = "5", wards = [], email = "enrique.pepen@boston.gov" },
+  { name = "Benjamin J. Weber", seat = "District 6", district = "6", wards = [], email = "benjamin.weber@boston.gov" },
+  { name = "Miniard Culpepper", seat = "District 7", district = "7", wards = [], email = "miniard.culpepper@boston.gov" },
+  { name = "Sharon Durkan", seat = "District 8", district = "8", wards = [], email = "sharon.durkan@boston.gov" },
+  { name = "Ruthzee Louijeune", seat = "At-large", email = "ruthzee.louijeune@boston.gov" },
+  { name = "Julia M. Mejia", seat = "At-large", email = "julia.mejia@boston.gov" },
+  { name = "Erin J. Murphy", seat = "At-large", email = "erin.murphy@boston.gov" },
+  { name = "Henry Santana", seat = "At-large", email = "henry.santana@boston.gov" },
+]
+
+# Appointed by the Mayor from candidates a nominating panel recommends, for
+# four years (the charter, sections 70 to 78). The district's site
+# (bostonpublicschools.org) answers with a browser check, and boston.gov has
+# no roster page, so members are as the city's announcements of their
+# appointments name them: Jeri Robinson (Chair) and Quoc Tran, whose terms end
+# in January 2027 (November 5, 2026); Stephen Alkins, Lydia Torres and
+# Franklin Peralta (January 5, 2026); Rachel Skerritt (August 25, 2025). The
+# city's announcements give no addresses.
+#
+# To fill in: the committee's seventh member and its Vice Chair, and the
+# members appointed for terms from January 2027, from an official roster or
+# the committee's minutes.
+[[officials.bodies]]
+name = "School Committee"
+url = "https://www.bostonpublicschools.org/Page/628"
+note = "Seven members appointed by the Mayor for four years, from candidates recommended by a nominating panel, and a non-voting student member."
+members = [
+  { name = "Jeri Robinson", seat = "Appointed", role = "Chair" },
+  { name = "Stephen Alkins", seat = "Appointed" },
+  { name = "Franklin Peralta", seat = "Appointed" },
+  { name = "Rachel Skerritt", seat = "Appointed" },
+  { name = "Lydia Torres", seat = "Appointed" },
+  { name = "Quoc Tran", seat = "Appointed" },
+]
