@@ -6,7 +6,7 @@ and `static/` are in the repository. Records are never deleted; changes over tim
 | Path | Contents | Source and license |
 |---|---|---|
 | `meetings/meetings.json` | One record per public meeting: board, date, time, place, status (cancelled, removed), links to its agenda and minutes, and every change since it was first seen | The city's [Agenda Center](https://www.fitchburgma.gov/AgendaCenter) (public records) |
-| `meetings/recordings_status.json`, `meetings/status.json` | When each meetings source was last checked, for the site and the stale-data alert | Derived |
+| `meetings/minutes_status.json`, `meetings/recordings_status.json`, `meetings/status.json` | When each meetings source was last checked, for the site and the stale-data alert | Derived |
 | Agendas and minutes | Each agenda and set of minutes as the city posted it, kept in the documents bucket at `files.publick.org/fitchburg-ma/` rather than in git | The meeting sources above (public records) |
 | `meetings/recordings.json` | Meetings' recordings, each matched to its meeting, and how far each got toward a summary | TelVue (public records); transcribed by Fitchburg Publick |
 | `summaries/`, `summaries/es/` | AI-written summaries of agendas and minutes, and their Spanish translations, each checked against its document and labeled as AI-generated on the site | Fitchburg Publick, from the documents above |
@@ -21,7 +21,7 @@ and `static/` are in the repository. Records are never deleted; changes over tim
 | `static/fitchburg-precincts-2022.geojson` | Ward boundaries, with 2020 census population | [MassGIS (2022)](https://gis.data.mass.gov/maps/aec5130790814ace94438d3bcf23cf9a); population from the [U.S. Census Bureau](https://www.census.gov) (public domain) |
 | `addresses.json` | House number ranges by street, each with its ward (and its voting precinct, where the ward file names them), for the Officials page's address lookup | [Census TIGER/Line address ranges](https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html) (public domain) |
 | `place.json` | The Census Bureau's word for the place ("city"), for the site's wording | [Census TIGERweb](https://tigerweb.geo.census.gov) (public domain) |
-| `meetings/identities.json`, `run.json`, `checks.json`, `summary-batch.json` | Each meeting's identity and page address, the last daily run's record, the checks' results, and the summaries' bookkeeping | Derived |
+| `meetings/identities.json`, `run.json`, `published.json`, `checks.json`, `words.txt` | Each meeting's identity and page address, the last daily run's record (and of the last publish since), the checks' results, the summaries' ordinary words (for the translation checks), and the summaries' bookkeeping | Derived |
 
 What Fitchburg Publick makes here (the summaries and translations, and figures it calculates) is under
 the license in the repository's `LICENSE`; each source keeps its own terms.

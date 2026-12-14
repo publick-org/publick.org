@@ -6,7 +6,7 @@ and `static/` are in the repository. Records are never deleted; changes over tim
 | Path | Contents | Source and license |
 |---|---|---|
 | `meetings/meetings.json` | One record per public meeting: board, date, time, place, status (cancelled, removed), links to its agenda and minutes, and every change since it was first seen | The city's [meeting portal](https://portlandme.portal.civicclerk.com); [Portland Public Schools](https://portlandschools.community.highbond.com/Portal/) (public records) |
-| `meetings/diligent_status.json`, `meetings/recordings_status.json`, `meetings/status.json` | When each meetings source was last checked, for the site and the stale-data alert | Derived |
+| `meetings/diligent_status.json`, `meetings/minutes_status.json`, `meetings/recordings_status.json`, `meetings/status.json` | When each meetings source was last checked, for the site and the stale-data alert | Derived |
 | Agendas and minutes | Each agenda and set of minutes as the city posted it, kept in the documents bucket at `files.publick.org/portland-me/` rather than in git | The meeting sources above (public records) |
 | `meetings/recordings.json` | Meetings' recordings, each matched to its meeting, and how far each got toward a summary | CivicClerk and YouTube (public records); transcribed by Portland Publick |
 | `summaries/`, `summaries/es/` | AI-written summaries of agendas and minutes, and their Spanish translations, each checked against its document and labeled as AI-generated on the site | Portland Publick, from the documents above |
@@ -18,9 +18,9 @@ and `static/` are in the repository. Records are never deleted; changes over tim
 | `housing/housing.json` | New homes permitted by year; home value, rent, and rent burden with margins of error | [Census Building Permits Survey](https://www.census.gov/construction/bps/), [American Community Survey via Census Reporter](https://censusreporter.org/profiles/16000US2360545/) (public records) |
 | `labor/unemployment.json` | Monthly unemployment rate for the city, with the statewide rate | [BLS Local Area Unemployment Statistics](https://www.bls.gov/lau/) (public domain) |
 | `static/portland-districts-2022.geojson` | District boundaries, with 2020 census population | [The City of Portland (2022)](https://gis.portlandmaine.gov/maps/rest/services/Political/Council_Districts/MapServer/112); population from the [U.S. Census Bureau](https://www.census.gov) (public domain) |
-| `addresses.json` | House number ranges by street, each with its ward, for the Officials page's address lookup | [Census TIGER/Line address ranges](https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html) (public domain) |
+| `addresses.json` | House number ranges by street, each with its ward (and its voting precinct, where the ward file names them), for the Officials page's address lookup | [Census TIGER/Line address ranges](https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html) (public domain) |
 | `place.json` | The Census Bureau's word for the place ("city"), for the site's wording | [Census TIGERweb](https://tigerweb.geo.census.gov) (public domain) |
-| `meetings/identities.json`, `run.json`, `checks.json` | Each meeting's identity and page address, the last daily run's record, the checks' results, and the summaries' bookkeeping | Derived |
+| `meetings/identities.json`, `run.json`, `published.json`, `checks.json`, `words.txt` | Each meeting's identity and page address, the last daily run's record (and of the last publish since), the checks' results, the summaries' ordinary words (for the translation checks), and the summaries' bookkeeping | Derived |
 
 What Portland Publick makes here (the summaries and translations, and figures it calculates) is under
 the license in the repository's `LICENSE`; each source keeps its own terms.
