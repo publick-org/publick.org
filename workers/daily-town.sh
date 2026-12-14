@@ -185,7 +185,22 @@ if ! out=$(town_data lock --hours "$(python3 -c "print($HOURS + 1)")" 2>&1); the
   give_up "$TOWN's $writer data is locked; not run."
 fi
 echo "$out"
-trap 'kill "$keeper" 2>/dev/null || true; town_data unlock || echo "The town data lock was not let go; it runs out at its time."' EXIT
+# The job role's credentials, kept for the push after a SIGTERM, when the ECS agent no longer serves them
+# (workers/role_credentials.py): saved now, while it does, and kept current while the run goes on.
+# saved runs a command with them, while they last. The EXIT trap tries a failed unlock again with them: a SIGTERM
+# outside the TERM trap's window (during the pull, or after the run) ends the script through it too.
+creds="" creds_dir="" creds_keeper=""
+saved() {
+  [ -n "$creds" ] && python3 "$root/workers/role_credentials.py" fresh "$creds" && AWS_SHARED_CREDENTIALS_FILE="$creds" "$@"
+}
+trap 'kill "$keeper" ${creds_keeper:+"$creds_keeper"} 2>/dev/null || true
+town_data unlock || saved town_data unlock || echo "The town data lock was not let go; it runs out at its time."
+[ -z "$creds_dir" ] || rm -rf "$creds_dir"' EXIT
+creds_dir=$(mktemp -d)
+creds="$creds_dir/credentials"
+python3 "$root/workers/role_credentials.py" save "$creds" || true
+python3 "$root/workers/role_credentials.py" keep "$creds" &
+creds_keeper=$!
 # A first item may start the town's data from an empty store (the engine allows it only while the store has none of the
 # town's daily data). Any other run refuses a missing manifest; for a town that never had its first fetches, the
 # engine says so ("--first for a town's first run"), and so does this.
@@ -249,6 +264,9 @@ stop_run() {
 }
 stopped() {
   echo "Stopped: saving what the run finished; the job's next attempt runs the town again."
+  # From here on (the push, the item's hold, the lock's unlock) with the role's saved credentials, while they last.
+  kill "$creds_keeper" 2>/dev/null || true
+  if python3 "$root/workers/role_credentials.py" fresh "$creds"; then export AWS_SHARED_CREDENTIALS_FILE="$creds"; fi
   stop_run
   town_data push || true
   kill "$keeper" 2>/dev/null || true

@@ -83,7 +83,22 @@ if ! out=$(town_data lock --hours "$(python3 -c "print($HOURS + 1.5)")" 2>&1); t
   exit 1
 fi
 echo "$out"
-trap 'town_data unlock || echo "The town data lock was not let go; it runs out at its time."' EXIT
+# The job role's credentials, kept for the push after a SIGTERM, when the ECS agent no longer serves them
+# (workers/role_credentials.py): saved now, while it does, and kept current while the run goes on.
+# saved runs a command with them, while they last. The EXIT trap tries a failed unlock again with them: a SIGTERM
+# outside the TERM trap's window (during the pull, or after the run) ends the script through it too.
+creds="" creds_dir="" creds_keeper=""
+saved() {
+  [ -n "$creds" ] && python3 "$root/workers/role_credentials.py" fresh "$creds" && AWS_SHARED_CREDENTIALS_FILE="$creds" "$@"
+}
+trap 'kill ${creds_keeper:+"$creds_keeper"} 2>/dev/null || true
+town_data unlock || saved town_data unlock || echo "The town data lock was not let go; it runs out at its time."
+[ -z "$creds_dir" ] || rm -rf "$creds_dir"' EXIT
+creds_dir=$(mktemp -d)
+creds="$creds_dir/credentials"
+python3 "$root/workers/role_credentials.py" save "$creds" || true
+python3 "$root/workers/role_credentials.py" keep "$creds" &
+creds_keeper=$!
 town_data pull
 
 sent=()
@@ -99,6 +114,12 @@ python -m pipeline.fetch_recordings --town "$TOWN_SLUG" --hours "$HOURS" "${find
 run=$!
 stopped() {
   echo "$1: saving what the run finished."
+  # After a SIGTERM (not the run's own deadline), the push and the lock's unlock with the role's saved credentials,
+  # while they last.
+  kill "$creds_keeper" 2>/dev/null || true
+  if [ "$2" = 143 ] && python3 "$root/workers/role_credentials.py" fresh "$creds"; then
+    export AWS_SHARED_CREDENTIALS_FILE="$creds"
+  fi
   kill -TERM "$run" 2>/dev/null || true
   wait "$run" || true
   town_data push || true
