@@ -86,9 +86,18 @@ jobs:
     permissions:
       contents: read
     steps:
+      # What the helper reads: the engine version, the network's layers, the statewide sources, and every town's
+      # config (it starts from the closest one); no town's data.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /engine-version
+            /defaults/
+            /states/
+            /towns/*/config/
 
       - name: The town's folder and the engine every town runs
         id: town
@@ -103,10 +112,13 @@ jobs:
           fi
           # As the helper names it (pipeline/new_town.py, NewTown.folder): "South Kingstown", "RI" is south-kingstown-ri.
           folder=$(python3 -c 'import re, sys; print(re.sub(r"[^a-z0-9]+", "-", sys.argv[1].lower()).strip("-") + "-" + sys.argv[2].lower())' "$TOWN" "$STATE")
-          if [ -e "towns/$folder" ]; then
+          # In git, not the working tree: the checkout has only each town's config/.
+          if git cat-file -e "HEAD:towns/$folder" 2> /dev/null; then
             echo "::error::towns/$folder is already here: the helper starts a town, never changes one."
             exit 1
           fi
+          # The new town's whole folder, so that the helper's files in it can be committed.
+          git sparse-checkout add "/towns/$folder/"
           if git ls-remote --exit-code --heads origin "add-town/$folder" > /dev/null; then
             echo "::error::The branch add-town/$folder is already there: finish or delete it first."
             exit 1
