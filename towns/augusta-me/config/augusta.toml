@@ -1,0 +1,231 @@
+# Site configuration for Augusta, Maine. Everything town-specific lives here;
+# the code is the Publick engine (github.com/publick-org/publick-engine).
+#
+# Started on 2026-12-13 by the engine's helper (python -m pipeline.new_town),
+# from Bangor's config.
+# Augusta's website runs on CivicPlus. The City Council, the Planning Board,
+# the Bicyclist & Pedestrian Safety Committee and the Opioid Settlement Funds
+# Advisory Committee post agendas and minutes in its Agenda Center; the city's
+# "City Meetings" calendar lists every board's meetings, with their times,
+# before their agendas are posted. The other boards on the calendar post no
+# agendas online. The Board of Education's agendas and minutes are Google Docs
+# linked from Augusta Public Schools' Apptegy page under month headings, with
+# no meeting dates, which the engine's page reader can't date, so the board
+# isn't read yet. The council's and the Planning Board's meetings are on the
+# city's YouTube channel and CTV7's Vimeo showcase; the YouTube titles name no
+# date ("Augusta City Council Meeting") and Vimeo isn't read, so there's no
+# [recordings] yet. The city takes requests through a contact form, with no
+# public data ([absences]).
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Augusta Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Augusta "
+domain = "augusta-me.publick.org"
+tagline = "Public data on how Augusta, Maine decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to city government in Augusta, Maine"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "augusta-me@publick.org"
+user_agent = "augusta-me.publick.org (+https://augusta-me.publick.org/about/)"
+
+# From the city website's stylesheets (www.augustamaine.gov): its two most
+# used teals (58 and 35 uses); the most used of another hue (20 uses);
+# primary_soft a light tint of primary. Each passes every pair in the engine's
+# site/color-pairs.toml (python -m pipeline.contrast; on white, 5.7, 9.8, 4.6
+# to 1). The dark teal is the site's header and buttons.
+[site.colors]
+primary = "#2f6f7a"
+primary_dark = "#1c4a50"
+primary_soft = "#eaf1f2"
+accent = "#956f2a"
+
+[town]
+name = "Augusta"
+state_abbr = "ME"
+official_site = "https://www.augustamaine.gov"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "Every board and committee meeting on the city calendar and in its Agenda Center, with agendas, and minutes from January 2026 on. The Board of Education's aren't read yet."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Augusta's graduation rate, chronic absenteeism, state test results, and spending per pupil, with the state's."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "City budget"
+nav = "Budget"
+summary = "The city's tax rate and what the property tax raises, compared with Maine's other towns."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, and the housing stock."
+status = "live"
+
+# No Officials page yet: see [officials] below.
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "augusta-me"
+
+# Public meetings, from the city calendar and its Agenda Center.
+[meetings]
+base_url = "https://www.augustamaine.gov"
+archive_url = "https://www.augustamaine.gov/AgendaCenter"
+archive_name = "city's Agenda Center"
+# The city's site resets some connections (5 of the helper's); a slower pace
+# and the client's retries help.
+request_delay = 5.0
+max_event_pages = 40
+
+# The city calendar, read month by month: the meetings the city lists before
+# their agendas are posted, with their times and places. Read: the calendars
+# whose events, over the last three months and the next three, were mostly
+# meetings. Not read: City Events, Federal Holidays, Recreation.
+[meetings.civicplus]
+calendars = ["City Meetings"]
+# Some of their events aren't meetings: only titles with a word for a public
+# body (the engine's list, fetch_meetings.BOARD_WORD) are kept.
+boards_only = true
+# Its titles over the last three months and the next three are all boards'
+# meetings ("Planning Board
+# Meeting", "Age Friendly Committee Meeting (A)", "Rebranding Committee").
+# A meeting on the calendar and in the Agenda Center is shown once.
+
+# The council's business meetings and informational meetings (the council's
+# 2026 meeting schedule) are the City Council's: the calendar names them
+# "City Council Business Meeting" and "City Council Informational Meeting",
+# and the Agenda Center posts both under its City Council category. Each
+# meeting's title keeps which it is.
+[meetings.aliases]
+"City Council Business" = "City Council"
+"City Council Informational" = "City Council"
+
+[meetings.agenda_center]
+base_url = "https://www.augustamaine.gov"
+# The first run lists meetings from here, and minutes are collected from here
+# on.
+since = "2026-01-01"
+
+# The Planning Board posts its subcommittee's agendas under its own category
+# ("Planning Board Regular Subcommittee Meeting Agenda").
+[meetings.agenda_center.committees."Planning Board"]
+"Subcommittee" = "Planning Board Subcommittee"
+
+# No Board of Education yet (the header says why): its page is
+# https://www.augustaschools.org/page/school-board-agendas.
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "augusta-me"
+
+# The town's data folder is kept in the town data bucket alone, not in git: each run pulls it
+# from the bucket and saves it there (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+# Its README.md and static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its daily runs, by workers on AWS Batch (workers/daily-town.sh), not by
+# GitHub jobs. No recordings source yet (the header says why).
+[runs]
+daily = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history.
+[summaries]
+since = "2026-09-01"
+
+# No [recordings] yet (the header says why).
+
+# The council's "2026 Yearly Meeting Schedule and Process Explanation
+# Document", linked from its page.
+[participation."City Council"]
+comment = "All council meetings are open to the public. Business meetings, where the council votes, are on the first and third Thursdays at 7 p.m.; informational meetings, discussions between the council and staff, are on the second and fourth Thursdays at 6:30 p.m., both in the Council Chambers at City Hall. To address the council on a topic not on an agenda, submit a formal request under sections 23-6 and 23-12 of the Code of Ordinances: such topics are heard at an informational meeting only. Contact the City Manager's office at 207-626-2300 or info@augustamaine.gov."
+source_title = "2026 Yearly Meeting Schedule and Process Explanation Document (City of Augusta)"
+source_url = "https://www.augustamaine.gov/DocumentCenter/View/1070/2026-Yearly-Meeting-Schedule-and-Process-Explanation-Document-PDF"
+video_title = "CTV7 (channel 7), and on demand on Vimeo"
+video_url = "https://vimeo.com/showcase/augustacitycouncil"
+
+# Schools: the Department of Education's ESSA Dashboard.
+[schools]
+doe_district = "Augusta Public Schools"
+district_name = "Augusta Public Schools"
+
+# Tax rate, property tax, and the city's budget (pipeline/states/me/), from
+# Maine Revenue Services' figures; the average single-family bill is
+# calculated from them and the Maine GeoLibrary's parcel table.
+[finance]
+mrs_municipality = "Augusta"
+budget_documents_url = "https://www.augustamaine.gov/181/City-Budget"
+# No average single-family tax bill: the town's rows in the Maine GeoLibrary
+# parcel table (GEOCODE 11020) all have land use "0", so its homes can't be
+# picked out, and the tax bill's keys (megis_geocode, single_family_use) are
+# left out.
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids).
+[housing]
+bps_place = "02100"
+census_geo = "16000US2302100"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CT2302100000000, Augusta city, ME). City rates are not seasonally adjusted;
+# the state series is shown for context.
+[labor]
+local_series = "LAUCT230210000000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (Agenda Center)", file = "meetings/status.json", max_days = 2 },
+]
+
+# 311: the city's "Report a Concern" link is its Contact the City form
+# (/249/Contact-the-City); its website doesn't link SeeClickFix.
+[absences]
+311 = "The city takes requests and concerns through a form on its own website, which has no public data."
+
+# No [officials] or Officials page yet. The council's page on the city's
+# website (/182/City-Council) still lists the members from before the
+# November 3, 2026 election, whose results change the Ward 4 seat and two
+# at-large seats, and the city has posted only its unofficial results. Add the
+# council, the Mayor and the Board of Education once the city's pages list
+# those elected. Four councillors and a Board of Education member are elected
+# by ward; the city's wards are on its Ward Map (PDF), for a ward file then.
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]

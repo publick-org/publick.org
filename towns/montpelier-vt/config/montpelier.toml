@@ -1,0 +1,387 @@
+# Site configuration for Montpelier, Vermont. Everything town-specific lives
+# here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Started on 2026-12-13 by the engine's helper (python -m pipeline.new_town),
+# from South Burlington's config.
+#
+# Montpelier's website runs on CivicPlus, but its boards' meetings, agendas
+# and minutes are on the city's CivicClerk portal ([meetings.civicclerk]):
+# the City Council's agendas and packets, and the agendas and minutes of its
+# boards, commissions and committees. The City Council's own minutes aren't
+# on the portal: the City Clerk posts them in the website's Archive Center
+# ([archive]), as the Council's page says. Minutes are text PDFs. The
+# Montpelier Roxbury Public Schools board posts its agendas, minutes and
+# video links on the district's Squarespace website, a blog post a meeting
+# ([page_meetings]), and lists its meetings and its committees' on a Google
+# calendar ([ical_meetings]). Its figures come from the state ([schools]):
+# the district is Montpelier's and Roxbury's together. ORCA Media, the local
+# public-access station, records the Council's and the boards' meetings; the Council's page links its YouTube
+# playlist ([recordings]). The engine's Vermont package gives the tax rates,
+# what the property tax raises, and the average homestead tax bill, from the
+# Department of Taxes ([finance]); housing and unemployment come from the
+# Census and BLS, as for every town.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Montpelier Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Montpelier "
+domain = "montpelier-vt.publick.org"
+tagline = "Public data on how Montpelier, Vermont decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to city government in Montpelier, Vermont"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "montpelier-vt@publick.org"
+user_agent = "montpelier-vt.publick.org (+https://montpelier-vt.publick.org/about/)"
+
+# From the city website's stylesheets (www.montpelier-vt.org): its green, by
+# far its most used color (139 uses: headers, menus and buttons), a darker
+# shade of it, and primary_soft, a light tint of primary. Each passes every
+# pair in the engine's site/color-pairs.toml (python -m pipeline.contrast; on
+# white, 7.0 and 15.2 to 1).
+[site.colors]
+primary = "#49602c"
+primary_dark = "#1f2913"
+primary_soft = "#edefea"
+
+[town]
+name = "Montpelier"
+state_abbr = "VT"
+official_site = "https://www.montpelier-vt.org"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "Every city board and committee meeting on the city's CivicClerk portal, and the School Board's, with agendas, and minutes from January 2026 on."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Montpelier Roxbury Public Schools' graduation rate, attendance, state test results, and spending per pupil, with the state's."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "City budget"
+nav = "Budget"
+summary = "The city's tax rates, what the property tax raises for the city and for schools, and the average homestead tax bill."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The mayor, the City Council, and the School Board, and how to reach them."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "montpelier-vt"
+
+# Public meetings, from the city's CivicClerk portal.
+[meetings]
+base_url = "https://www.montpelier-vt.org"
+archive_url = "https://montpeliervt.portal.civicclerk.com"
+archive_name = "city's CivicClerk portal"
+# The city's site resets some connections (5 of the helper's); a slower pace
+# and the client's retries help.
+request_delay = 5.0
+max_event_pages = 40
+
+[meetings.civicclerk]
+api_url = "https://montpeliervt.api.civicclerk.com/v1"
+portal_url = "https://montpeliervt.portal.civicclerk.com"
+# Meetings, agendas, and minutes are collected from here on.
+since = "2026-01-01"
+# Some meetings are filed under a category that isn't their board's ("Tree
+# Board Meeting" and "Conservation Commission" under General, the Cemetery
+# Commission's under City Council), so a meeting's board is the one its name
+# gives, and the category only for a name that gives none. The portal's
+# "One Time Event" entries with no name of their own are left out.
+board_from_category = true
+# The portal's "One Time Event" entries with no name or files of their own,
+# filed under General, are left out.
+exclude_pattern = '^(one time event|general)$'
+
+# The portal's names for meetings of a board, where they aren't its usual
+# name: the Council's regular meetings ("Regular City Council Meeting", which
+# the Archive Center's minutes, titled by date alone, are matched to), and
+# boards' special, emergency and annual meetings named with the word after
+# the board ("Parks Commission Special Meeting", "Housing Committee- Special
+# Meeting").
+[meetings.aliases]
+"Regular City Council" = "City Council"
+"Board of Abatement Hearings" = "Board of Abatement"
+"CIP Committee" = "Capital Improvement Committee"
+"Recreation Department Advisory Board" = "Recreation Advisory Board"
+"Conservation Commission Special" = "Conservation Commission"
+"Homelessness Committee Special" = "Homelessness Committee"
+"Housing Committee- Special" = "Housing Committee"
+"Parks Commission Special" = "Parks Commission"
+"MSAC Advisory Council Special" = "MSAC Advisory Council"
+"MSAC Advisory Council Emergency" = "MSAC Advisory Council"
+"MSAC Advisory Council Annual" = "MSAC Advisory Council"
+"Planning Commission and Housing Committee- Joint" = "Joint Planning Commission and Housing Committee"
+
+# The City Council's minutes, from the Archive Center's "City Council Minutes"
+# collection, titled by the meeting's date ("December 9 2026", "October 8
+# 2026 - Special"); the Council's page links it as its minutes. The Archive
+# Center's other minutes collections stopped in 2022, when the boards moved
+# to the portal, so minutes_since leaves them out.
+[archive]
+index = "Archive.aspx"
+minutes_since = "2026-01-01"
+
+# The School Board's meetings, agendas and minutes, from the Montpelier
+# Roxbury Public Schools website (Squarespace): its "2026 Agendas & Meeting
+# Documents" page lists a post a meeting, titled by its date ("12-16-2026
+# Agenda and Meeting Docs", "12-2-26 Agenda and Meeting Docs"), each linking
+# its agenda as a Google Doc and its packet as a Drive folder; its "2026
+# Minutes" page posts the minutes the same way ("11-18-2026 Minutes", a
+# Google Doc), and its "2026 Videos" page each meeting's ORCA Media video on
+# YouTube ("12-02-2026 Video Link"). Read as one list (other_pages), one
+# meeting a day, since each page names the meeting its own way. Only each
+# page's newest posts are read (about twenty, back to March 2026), not its
+# "Older Posts". The minutes of August 19, 2026 are a Google Doc that isn't
+# shared publicly, so they can't be read.
+[page_meetings]
+page_url = "https://www.mrpsvt.org/2026-agendas-meeting-documents"
+other_pages = ["https://www.mrpsvt.org/2026-minutes", "https://www.mrpsvt.org/2026-videos"]
+source_name = "Montpelier Roxbury Public Schools"
+# The first run lists meetings from here, and documents are collected from here on.
+since = "2026-01-01"
+body = "School Board"
+one_meeting_a_day = true
+
+# The School Board's meetings and its committees', with their times, from the
+# district's "School Board Meetings" Google calendar, linked from its School
+# Board page, so a meeting is listed before its agenda is posted.
+[ical_meetings]
+ical_url = "https://calendar.google.com/calendar/ical/c_fcf24b06fe2feee7d62eb48aa0b9d8fb6ed853e01b455e597dac38f953846919%40group.calendar.google.com/public/basic.ics"
+page_url = "https://www.mrpsvt.org/school-board"
+source_name = "Montpelier Roxbury Public Schools"
+since = "2026-01-01"
+board = "School Board"
+
+# The calendar's names: "MRPS School Board Meeting", and its committees'
+# ("Policy Committee Meeting", "Operations Committee", "MRPS Superintendent
+# Evaluation Committee Meeting", "Negotiations Committee Meeting", and the
+# Equity and Engagement Committee's, written four ways, "E&E Committee
+# Meeting" among them).
+[ical_meetings.bodies]
+"School Board Meeting" = "School Board"
+"Policy Committee" = "School Board Policy Committee"
+"Operations Committee" = "School Board Operations Committee"
+"Superintendent Evaluation Committee" = "School Board Superintendent Evaluation Committee"
+"Negotiations Committee" = "School Board Negotiations Committee"
+"Equity and Engagement Committee" = "School Board Equity and Engagement Committee"
+"Equity & Engagement Committee" = "School Board Equity and Engagement Committee"
+"E&E Committee" = "School Board Equity and Engagement Committee"
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "montpelier-vt"
+
+# The town's data folder is kept in the town data bucket alone, not in git: each run pulls it
+# from the bucket and saves it there (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+# Its README.md and static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
+[runs]
+recordings = "aws"
+daily = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch, so the
+# summaries begin with recent meetings.
+[summaries]
+since = "2026-09-01"
+
+# The boards' meetings below, transcribed from their recordings for a summary
+# the day after, until the minutes come (the engine's pipeline/recordings.py).
+[recordings]
+since = "2026-12-13"
+
+# ORCA Media's Montpelier playlist on YouTube, which the City Council's page
+# links for its recordings: the Council's meetings, titled "Montpelier City
+# Council - December 9, 2026 [MCC]", and the city's boards' ("Montpelier
+# Development Review Board - November 16, 2026 [MDRB]", "Montpelier Housing
+# Committee - December 1, 2026 [MHC]"), a day or two after the meeting.
+# YouTube's videos can't be downloaded by a server: Gemini reads each video
+# from its link. ORCA Media's own website answers with a browser check, so
+# its copies aren't read.
+[[recordings.sources]]
+platform = "youtube"
+playlist = "PL-xsDpLCa0iSUVwkLkpoW-0AtiKti1K3h"
+boards = "listed"
+
+# The School Board's meetings in ORCA Media's school board playlist on
+# YouTube, which the district's "2026 Videos" page links for each meeting:
+# titled "Montpelier-Roxbury School District Board - Dec 2, 2026 at
+# 6:30PM", posted the day before as the meeting's live stream. The
+# playlist's graduations and concerts are left out.
+[[recordings.sources]]
+platform = "youtube"
+playlist = "PL-xsDpLCa0iTHqObGaYZxWz5Lpstlr1ab"
+
+[recordings.sources.boards]
+"School Board" = '\bSchool District Board\b'
+
+# How residents can take part, per board, shown on its meeting pages. Only
+# what the city has published; each entry names its source. The Council's
+# page (meetings, Zoom, and ORCA Media's recordings) and its agendas, which
+# give the meeting's Zoom link, the rules for speaking, and a "General Public
+# Comment" item ("General Business and Appearances") with public comment on
+# each item under "Formal Consideration".
+[participation."City Council"]
+comment = "The Council meets on the second and fourth Wednesday of the month at 6:30 p.m., at City Hall and on Zoom (each agenda gives the link). Anyone can speak during General Business and Appearances, on any topic, and on the items the agenda lists under Formal Consideration (Public Comment). Wait to be recognized by the mayor, give your name and where you live, and keep to the time allotted."
+source_title = "the City Council's agenda of December 9, 2026"
+source_url = "https://montpeliervt.portal.civicclerk.com/event/8681/files"
+video_title = "ORCA Media's Montpelier playlist on YouTube"
+video_url = "https://www.youtube.com/playlist?list=PL-xsDpLCa0iSUVwkLkpoW-0AtiKti1K3h"
+
+# School figures from the Vermont Agency of Education: the district is SU069
+# (Montpelier Roxbury SD) on the Education Dashboard, which listed Montpelier
+# alone as SU045 until 2018, and U071 (Montpelier-Roxbury UUSD 71) in the per
+# pupil spending report. It calls itself Montpelier Roxbury Public Schools.
+[schools]
+aoe_org = "SU069"
+aoe_lea = "U071"
+district_name = "Montpelier Roxbury Public Schools"
+
+# Tax rates, property tax, and the average homestead tax bill
+# (pipeline/states/vt/), from the Vermont Department of Taxes' Property
+# Valuation and Review (PVR) figures and VCGI's statewide parcel data. The
+# city's budgets are on the Finance Department's Annual Budget page.
+[finance]
+pvr_town = "Montpelier"
+budget_documents_url = "https://www.montpelier-vt.org/179/Annual-Budget"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids).
+[housing]
+bps_place = "46000"
+census_geo = "16000US5046000"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CT5046000000000, Montpelier city, VT). City rates are not seasonally
+# adjusted; the state series is shown for context.
+[labor]
+local_series = "LAUCT504600000000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (CivicClerk portal)", file = "meetings/status.json", max_days = 2 },
+  { label = "School Board meetings (school district website)", file = "meetings/page_status.json", max_days = 2 },
+]
+
+# No 311 section: SeeClickFix's Montpelier place (23029) has one request, from
+# 2015, never acknowledged, so the city doesn't use it, and it publishes no
+# data on the requests it takes by phone and email.
+[absences]
+311 = "The city takes requests about day-to-day services by phone and email to its departments, and publishes no data on them."
+
+# Who represents you (the Officials page). Kept by hand from official city and
+# school websites; checked is the date the list was last checked against them.
+# Only city- and school-issued email addresses (the school board's page also
+# lists members' own phone numbers, which are left out). The City Council is
+# the mayor, elected citywide, and six councilors, two from each of the city's
+# three voting districts, all for two years, elected on Town Meeting Day, the
+# first Tuesday in March (the Council's page). The city publishes its district
+# map as a PDF (its City Council Voting Districts page), not as a map layer,
+# so there is no ward file: each councilor's seat names the district, listed
+# under no ward on the page.
+[officials]
+checked = "2026-12-13"
+# The next municipal election: Town Meeting Day, the first Tuesday in March.
+# The list is due a check after it, or once new terms begin.
+next_election = "2027-03-02"
+
+# From the City Council's directory entry (the mayor and his city email), and
+# the Council's minutes: of March 11, 2026, at which the mayor was sworn in
+# after his election that month, and of December 9, 2026 (present).
+[[officials.bodies]]
+name = "Mayor"
+url = "https://www.montpelier-vt.org/258/City-Council-Mayor"
+note = "Elected citywide for two years. The mayor presides over the City Council; the city is run day to day by a City Manager the Council appoints."
+members = [
+  { name = "Marc Gwinn", seat = "Citywide", term_ends = "2028-03", email = "mgwinn@montpelier-vt.org" },
+]
+
+# From the City Council's page (the councilors, their districts, their terms,
+# and their city emails), confirmed against the Council's minutes: of March
+# 11, 2026 (the members sworn in, and Kohn re-elected President and Alfano
+# elected Vice President), of August 12, 2026 (Paul Costello seated to fill
+# the rest of Adrienne Gil's term), and of December 9, 2026 (present).
+[[officials.bodies]]
+name = "City Council"
+url = "https://www.montpelier-vt.org/258/City-Council-Mayor"
+note = "Six councilors, two from each of the city's three voting districts, elected for two years, with one seat in each district on the ballot each March. The Council elects its President and Vice President from its members. Paul Costello was seated in August 2026 to fill the rest of a District 1 term, until March 2027. The city's district map is on its City Council Voting Districts page."
+members = [
+  { name = "Paul Costello", seat = "District 1", wards = [], term_ends = "2027-03", email = "pcostello@montpelier-vt.org" },
+  { name = "Ben Doyle", seat = "District 1", wards = [], term_ends = "2027-03", email = "bdoyle@montpelier-vt.org" },
+  { name = "Pelin Kohn", seat = "District 2", wards = [], role = "President", term_ends = "2027-03", email = "pkohn@montpelier-vt.org" },
+  { name = "Sal Alfano", seat = "District 2", wards = [], role = "Vice President", term_ends = "2028-03", email = "salfano@montpelier-vt.org" },
+  { name = "Cary Brown", seat = "District 3", wards = [], term_ends = "2028-03", email = "cbrown@montpelier-vt.org" },
+  { name = "Jim Sheridan", seat = "District 3", wards = [], term_ends = "2027-03", email = "jsheridan@montpelier-vt.org" },
+]
+
+# The Board of School Directors, from the district's School Board Members page
+# (members, officers, the year each term expires, where each lives, and
+# school-issued email addresses). Terms end at the annual meeting in March of
+# that year. The board's two student representatives don't vote and aren't
+# listed; nor are the School Clerk and Treasurer, who aren't directors.
+[[officials.bodies]]
+name = "School Board"
+url = "https://www.mrpsvt.org/members"
+note = "The nine directors of Montpelier Roxbury Public Schools, the unified district of Montpelier and Roxbury: seven live in Montpelier and two in Roxbury."
+members = [
+  { name = "Mia Moore", seat = "Montpelier", role = "Chair", term_ends = "2027-03", email = "miamoore@mpsvt.org" },
+  { name = "Tim Duggan", seat = "Montpelier", role = "Vice Chair", term_ends = "2028-03", email = "timduggan@mpsvt.org" },
+  { name = "Scott Lewins", seat = "Montpelier", role = "Parliamentarian", term_ends = "2027-03", email = "scottlewins@mpsvt.org" },
+  { name = "Kasey Kathan", seat = "Roxbury", wards = [], role = "Clerk", term_ends = "2027-03", email = "kaseykathan@mpsvt.org" },
+  { name = "Rhett Williams", seat = "Roxbury", wards = [], term_ends = "2028-03", email = "rhettwilliams@mpsvt.org" },
+  { name = "Jake Feldman", seat = "Montpelier", term_ends = "2028-03", email = "jakefeldman@mpsvt.org" },
+  { name = "Kristin Cantu", seat = "Montpelier", term_ends = "2029-03", email = "kristincantu@mpsvt.org" },
+  { name = "Justin Tease", seat = "Montpelier", term_ends = "2029-03", email = "justintease@mpsvt.org" },
+  { name = "Ella Yeargin", seat = "Montpelier", term_ends = "2029-03", email = "ellayeargin@mpsvt.org" },
+]
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]

@@ -1,0 +1,264 @@
+# Site configuration for Stamford, Connecticut. Everything town-specific lives
+# here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Written by hand from the engine's helper (python -m pipeline.new_town),
+# which stopped at the city's website: www.stamfordct.gov answers automated
+# requests with HTTP 403 ("Access Denied"), so nothing on it is read. Its
+# state codes ([finance], [schools]) are the helper's.
+# Stamford's boards' meetings are recorded on the city's Granicus video site
+# (cityofstamford.granicus.com), which keeps a listing page ("view") for each:
+# the Board of Representatives and its committees, the Board of Education and
+# its committees, the Board of Finance, the Zoning Board, the Health
+# Commission, the Parks & Recreation Commission and the Water Pollution
+# Control Authority, read as [granicus_meetings]. Each recording links its
+# meeting's agenda and minutes where they're posted: the Board of
+# Representatives' on its own website (www.boardofreps.org), the Board of
+# Education's and the Parks & Recreation Commission's agendas on Granicus.
+# The other boards' documents are on the city's website, which isn't read;
+# their meetings are listed from their recordings alone. The Board of
+# Education posts its minutes on the school district's website
+# (www.stamfordpublicschools.org), which answers with a browser check, so
+# they aren't read either.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Stamford Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Stamford "
+domain = "stamford-ct.publick.org"
+tagline = "Public data on how Stamford, Connecticut decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to city government in Stamford, Connecticut"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "stamford-ct@publick.org"
+user_agent = "stamford-ct.publick.org (+https://stamford-ct.publick.org/about/)"
+
+# The city's own website can't be read, so these come from the Board of
+# Representatives' website's stylesheet (www.boardofreps.org): its link blue
+# (#0066cc, 11 uses) as primary, a darker shade of it, its light blue
+# (#ebf6ff, 14 uses) as primary_soft, and its gray (#63798a) as the accent.
+# Each passes the engine's site/color-pairs.toml (python -m pipeline.contrast).
+[site.colors]
+primary = "#0066cc"
+primary_dark = "#004c99"
+primary_soft = "#ebf6ff"
+accent = "#566a79"
+
+[town]
+name = "Stamford"
+state_abbr = "CT"
+official_site = "https://www.stamfordct.gov"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "When the Board of Representatives, its committees, the Board of Education, the Board of Finance and other city boards meet, with agendas and minutes where they're posted."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Graduation, attendance, and test results compared with the state."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "City budget"
+nav = "Budget"
+summary = "The budget, the mill rate, and what a typical tax bill pays for."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "stamford-ct"
+
+# Public meetings, from the city's Granicus video site ([granicus_meetings]
+# below). The Board of Representatives is the city's legislative body.
+[meetings]
+governing_body = "Board of Representatives"
+calendar_url = "https://cityofstamford.granicus.com/ViewPublisher.php?view_id=14"
+archive_url = "https://cityofstamford.granicus.com/ViewPublisher.php?view_id=14"
+archive_name = "city's meeting portal"
+
+[meetings.aliases]
+# Names a recording gives for a board other than its view's (python -m
+# pipeline.listings): none are needed in the current listings.
+
+# Every recorded meeting of the boards below, from their views on the city's
+# Granicus site, with the agendas and minutes each recording links. Each view
+# lists its board's recordings, named with the board's initials ("BOR Fiscal
+# Committee Meeting", "BOE Policy Committee Meeting", "12102026 BOF Regular
+# Monthly Meeting - Pre-Executive Session"); a meeting recorded in parts is
+# one meeting. Agendas and minutes are collected from `since` on.
+[granicus_meetings]
+host = "cityofstamford.granicus.com"
+page_url = "https://cityofstamford.granicus.com/ViewPublisher.php?view_id=14"
+source_name = "City of Stamford"
+since = "2026-01-01"
+
+# The Board of Representatives and its standing committees, as the board's
+# website lists them (www.boardofreps.org, "Agendas & Minutes"): each
+# committee's meetings are named "BOR <committee> Committee Meeting". Its
+# agendas, minutes and committee reports are on the board's own website.
+[[granicus_meetings.views]]
+view_id = 14
+body = "Board of Representatives"
+
+[granicus_meetings.views.bodies]
+"BOR Appointments Committee" = "Board of Representatives Appointments Committee"
+"BOR CHESS Committee" = "Board of Representatives CHESS Committee"
+"BOR Fiscal Committee" = "Board of Representatives Fiscal Committee"
+"BOR Land Use/Urban Redevelopment Committee" = "Board of Representatives Land Use-Urban Redevelopment Committee"
+"BOR Land Use & Urban Redevelopment Committee" = "Board of Representatives Land Use-Urban Redevelopment Committee"
+"BOR Legislative & Rules Committee" = "Board of Representatives Legislative and Rules Committee"
+"BOR Operations, Parks & Recreation Committee" = "Board of Representatives Operations and Parks & Recreation Committee"
+"BOR Personnel Committee" = "Board of Representatives Personnel Committee"
+"BOR Public Safety & Health Committee" = "Board of Representatives Public Safety and Health Committee"
+"BOR Steering Committee" = "Board of Representatives Steering Committee"
+"BOR Transportation Committee" = "Board of Representatives Transportation Committee"
+
+# The Board of Education and its committees ("BOE Policy Committee
+# Meeting"); its agendas are on Granicus. Its minutes are posted on the
+# school district's website, not here (minutes = false).
+[[granicus_meetings.views]]
+view_id = 3
+body = "Board of Education"
+minutes = false
+
+[granicus_meetings.views.bodies]
+"BOE Fiscal Committee" = "Board of Education Fiscal Committee"
+"BOE Operations Committee" = "Board of Education Operations Committee"
+"BOE Policy Committee" = "Board of Education Policy Committee"
+"BOE TLC Committee" = "Board of Education TLC Committee"
+
+# The Board of Finance ("BOF Regular Monthly Meeting") and its Audit
+# Committee. Its agendas and minutes are on the city's website.
+[[granicus_meetings.views]]
+view_id = 4
+body = "Board of Finance"
+
+[granicus_meetings.views.bodies]
+"BOF Audit Committee" = "Board of Finance Audit Committee"
+
+# The Zoning Board, the Health Commission and the Parks & Recreation
+# Commission: the first two with no documents on Granicus, the third with its
+# agendas.
+[[granicus_meetings.views]]
+view_id = 8
+body = "Zoning Board"
+
+[[granicus_meetings.views]]
+view_id = 6
+body = "Health Commission"
+
+[[granicus_meetings.views]]
+view_id = 9
+body = "Parks & Recreation Commission"
+
+# The Water Pollution Control Authority ("WPCA Regular Board Meeting") and its
+# committees. Its agendas link the city's website.
+[[granicus_meetings.views]]
+view_id = 15
+body = "Water Pollution Control Authority"
+
+[granicus_meetings.views.bodies]
+"WPCA Finance Committee" = "Water Pollution Control Authority Finance Committee"
+"WPCA Technical Committee" = "Water Pollution Control Authority Technical Committee"
+"WPCA Workforce Development Committee" = "Water Pollution Control Authority Workforce Development Committee"
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "stamford-ct"
+
+# The town's data folder is kept in the town data bucket alone, not in git: each run pulls it
+# from the bucket and saves it there (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+# Its README.md and static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its daily runs, by workers on AWS Batch (workers/daily-town.sh), not by
+# GitHub jobs. No recordings run: see [recordings] below.
+[runs]
+daily = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history.
+[summaries]
+since = "2026-09-01"
+
+# No [recordings]: the boards' recordings are on the city's Granicus site,
+# which the engine lists meetings from but doesn't transcribe yet.
+
+# School district figures from EdSight, the State Department of Education's
+# data portal, where the district is "Stamford School District". The
+# district calls itself Stamford Public Schools.
+[schools]
+edsight_district = "Stamford School District"
+district_name = "Stamford Public Schools"
+
+# Tax bill and budget figures from the state's Office of Policy and
+# Management (OPM's town code 135). The city's own budget pages are on its
+# website, which can't be read, so there's no budget_documents_url.
+[finance]
+opm_town = "Stamford"
+opm_code = 135
+
+# Housing: Census building permits and the American Community Survey.
+# Stamford is a Census place, Stamford city (09-73000), the same land as the
+# town.
+[housing]
+bps_place = "73000"
+census_geo = "16000US0973000"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CT0973000000000, "Stamford city/town, CT").
+[labor]
+local_series = "LAUCT097300000000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (Granicus)", file = "meetings/granicus_status.json", max_days = 2 },
+]
+
+# The About page's "What this site doesn't cover": why there's no 311 section.
+# SeeClickFix has a place named Stamford (place 3050), but its 98 requests,
+# the newest of 2026-04-18, were none of them acknowledged.
+[absences]
+311 = "The city's requests aren't published as public data."
+officials = "Stamford's elected officials aren't listed here yet."
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]

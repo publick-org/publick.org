@@ -13,10 +13,11 @@
 # its minutes are text PDFs. The Board of Education posts its agendas, meeting
 # packets, and minutes (titled "Summary", under "Approved Minutes") as Google
 # Drive files linked from a table on the South Portland School Department's
-# School Board page (Apptegy), read as [page_meetings]: a meeting is listed
-# once its agenda or packet is posted there. Its
-# committees (Finance, Policy, Buildings & Grounds) post theirs in Google Drive
-# folders the engine doesn't read yet, so they're left out. South Portland
+# School Board page (Apptegy), read as [page_meetings], with its next meetings
+# from the department's School Board Meeting Agenda page ([schedule_meetings]),
+# listed before their packets are posted. Its committees (Finance, Policy,
+# Buildings & Grounds) post theirs in Google Drive folders the engine doesn't
+# read yet, so they're left out. South Portland
 # Community Television (SPC-TV) records the council's, the Board of
 # Education's, and several boards' meetings on its TelVue player ([recordings]).
 # The city takes requests through its own Citizen Request Portal, which
@@ -187,6 +188,15 @@ exclude_pattern = '^(?!.*\b(?:agenda|packet|recording|slides|summary|minutes)\b)
 
 [page_meetings.bodies]
 "School Board Inauguration" = "Board of Education"
+
+# The board's next meetings, from the department's School Board Meeting Agenda
+# page (Apptegy, its content in the page's script: engine v1.143.2 on),
+# "Regular Meeting: Monday, December 14, 2026 at 6 p.m., SPHS Lecture Hall",
+# listed before their packets are posted on the School Board page.
+[schedule_meetings]
+url = "https://www.spsdme.org/page/school-board-agenda"
+source_name = "South Portland School Department"
+body = "Board of Education"
 
 # Agenda and minutes PDFs live in the network's documents bucket, not in git
 # (see pipeline/documents.py for its keys or credentials).
