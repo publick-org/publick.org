@@ -1,16 +1,28 @@
 # The tests of workers/ (python -m unittest discover -s workers): the AWS workers' own logic, with stand-ins for the
-# AWS services, on a pull request or a push to main that changes workers/. They need nothing but Python.
+# AWS services, on a pull request or a push to main that changes workers/. They need nothing but Python. And the
+# tests of scripts/ (python -m unittest discover -s scripts), which read the towns' configs with the engine at
+# engine-version, as the scripts do in network.yml.
 name: Workers tests
 
 on:
   pull_request:
     paths:
       - "workers/**"
+      - "scripts/**"
+      # What scripts/test_build_home.py reads: every town's config over the network's layers, with the engine.
+      - "towns/*/config/**"
+      - "defaults/**"
+      - engine-version
       - ".github/workflows/workers-tests.yml"
   push:
     branches: [main]
     paths:
       - "workers/**"
+      - "scripts/**"
+      # What scripts/test_build_home.py reads: every town's config over the network's layers, with the engine.
+      - "towns/*/config/**"
+      - "defaults/**"
+      - engine-version
       - ".github/workflows/workers-tests.yml"
 
 permissions:
@@ -30,3 +42,18 @@ jobs:
           python-version: "3.12"
 
       - run: python -m unittest discover -s workers -v
+
+      - id: engine
+        run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ steps.engine.outputs.ref }}
+          path: .publick-engine
+          sparse-checkout: pipeline
+
+      - run: python -m unittest discover -s scripts -v
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.publick-engine

@@ -66,6 +66,7 @@ import tomllib
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Each town's config as the engine reads it, over the network's shared settings (defaults/network.toml,
 # defaults/states/<st>.toml): the engine is on PYTHONPATH, as for building a town.
@@ -118,6 +119,9 @@ def live_towns(root: Path) -> list[dict]:
         towns.append({"name": site["name"], "domain": site["domain"], "url": f"https://{site['domain']}",
                       "town": town["name"], "state": town["state"], "state_abbr": town["state_abbr"].lower(),
                       "activity": run.get("activity"), "population": population(config, folder),
+                      # The zone its meeting days are in ([site] timezone, which the network's layer gives every
+                      # town), for which day is today there.
+                      "timezone": zone(site.get("timezone"), folder.name),
                       # The day the site was last published, for the sitemaps (a town not yet published has none).
                       "updated": (run.get("published_at") or run.get("finished_at") or "")[:10] or None})
     return sorted(towns, key=lambda t: (t["state"], t["town"]))
@@ -145,20 +149,39 @@ def plural(n: int, one: str, many: str) -> str:
     return f"{n:,} {one if n == 1 else many}"
 
 
-def coming(town: dict, today: date) -> int | None:
-    """A town's meetings in the next COMING_DAYS days, from its run record; None without one."""
+def zone(name: object, folder: str) -> ZoneInfo:
+    """A town's [site] timezone; UTC, with a warning, for one that's missing or that no zone has (one town's
+    typo shouldn't stop the homepage of every town)."""
+    try:
+        return ZoneInfo(name) if isinstance(name, str) and name else ZoneInfo("UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        print(f"::warning::towns/{folder}: [site] timezone {name!r} isn't a time zone; its days are counted in UTC.",
+              file=sys.stderr)
+        return ZoneInfo("UTC")
+
+
+def town_today(town: dict, now: datetime) -> date:
+    """The day it is at the town (its [site] timezone) at the moment now: in the evening in the Americas, UTC is
+    already on the next day."""
+    return now.astimezone(town["timezone"]).date()
+
+
+def coming(town: dict, now: datetime) -> int | None:
+    """A town's meetings in the next COMING_DAYS days from its own today (town_today()), from its run record;
+    None without one."""
     if not town["activity"]:
         return None
+    today = town_today(town, now)
     last = (today + timedelta(days=COMING_DAYS - 1)).isoformat()
     return sum(n for day, n in town["activity"]["meetings_by_date"].items() if today.isoformat() <= day <= last)
 
 
-def glance_html(towns: list[dict], today: date) -> str:
+def glance_html(towns: list[dict], now: datetime) -> str:
     """The network at a glance: its towns, and, once every town's run record has them, the
     boards it follows and its meetings in the next COMING_DAYS days."""
     items = [("towns", len(towns), "town", "towns")]
     if towns and all(t["activity"] for t in towns):
-        coming_total = sum(coming(t, today) for t in towns)
+        coming_total = sum(coming(t, now) for t in towns)
         boards = sum(t["activity"]["boards"] for t in towns)
         items += [("boards", boards, "board or committee followed", "boards and committees followed"),
                   ("meetings", coming_total, f"public meeting in the next {COMING_DAYS} days",
@@ -167,18 +190,18 @@ def glance_html(towns: list[dict], today: date) -> str:
     return f'\n        <ul class="glance" aria-label="The network today">{lis}\n        </ul>'
 
 
-def card_news(town: dict, today: date) -> str:
+def card_news(town: dict, now: datetime) -> str:
     """What a town's card says of it: its meetings this week (as its own home page counts them, the
     next COMING_DAYS days), when it has any."""
-    if n := coming(town, today):
+    if n := coming(town, now):
         return f'<span class="news">{plural(n, "meeting this week", "meetings this week")}</span>'
     return ""
 
 
-def town_cards(towns: list[dict], indent: str, today: date) -> str:
+def town_cards(towns: list[dict], indent: str, now: datetime) -> str:
     items = "".join(
         f'\n{indent}  <li><a href="{escape(t["url"])}"><span class="name">{escape(t["town"])}</span>'
-        f'<span class="domain">{escape(t["domain"])}</span>{card_news(t, today)}</a></li>' for t in towns)
+        f'<span class="domain">{escape(t["domain"])}</span>{card_news(t, now)}</a></li>' for t in towns)
     return f'\n{indent}<ul class="town-cards">{items}\n{indent}</ul>'
 
 
@@ -262,17 +285,17 @@ def fill(page: str, name: str, block: str, source: str) -> str:
     return pattern.sub(lambda m: m.group(1) + block + "\n        " + m.group(2), page)
 
 
-def render(page: str, root: Path, today: date | None = None) -> str:
-    today = today or datetime.now(timezone.utc).date()
+def render(page: str, root: Path, now: datetime | None = None) -> str:
+    now = now or datetime.now(timezone.utc)
     live = live_towns(root)
-    block = glance_html(live, today) + states_html(live)
+    block = glance_html(live, now) + states_html(live)
     return fill(page, "live", block, "home/index.html")
 
 
-def state_pages(template: str, root: Path, today: date | None = None) -> dict[str, str]:
+def state_pages(template: str, root: Path, now: datetime | None = None) -> dict[str, str]:
     """The page for each state with STATE_PAGE_AT towns or more, or for every state once the network has
     INDEX_AT towns, by its folder (its abbreviation)."""
-    today = today or datetime.now(timezone.utc).date()
+    now = now or datetime.now(timezone.utc)
     pages = {}
     live = live_towns(root)
     for state, abbr, ts in by_state(live):
@@ -280,7 +303,7 @@ def state_pages(template: str, root: Path, today: date | None = None) -> dict[st
             continue
         page = template.replace("{state}", escape(state)).replace("{abbr}", abbr)
         page = page.replace("{count}", plural(len(ts), "town", "towns"))
-        pages[abbr] = fill(page, "state", town_cards(ts, "        ", today), "home/state.html")
+        pages[abbr] = fill(page, "state", town_cards(ts, "        ", now), "home/state.html")
     return pages
 
 
