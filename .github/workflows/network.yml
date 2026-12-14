@@ -1361,6 +1361,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event_name != 'pull_request' && github.ref || '' }}
+          filter: blob:none
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /engine-version
