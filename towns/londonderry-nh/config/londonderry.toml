@@ -14,9 +14,9 @@
 # center and posted on its government YouTube channel ([recordings]).
 # The School Board is the Londonderry School District's (SAU 12), which posts
 # its agendas and minutes in public Google Drive folders, one folder a
-# calendar year with the date at the start of each file's name. The engine
-# doesn't read that layout yet, so the School Board's meetings are left out;
-# its members are on the Officials page.
+# calendar year with the date at the start of each file's name
+# ([drive_meetings]). Its meetings are recorded and posted on the district's
+# YouTube channel ([recordings]).
 # There is no 311 section: the town takes service requests through forms on
 # its own website ([absences]). Its tax rate and tax bill are New Hampshire's
 # (the engine's pipeline/states/nh/), and so are its school figures: the
@@ -61,7 +61,7 @@ official_site = "https://www.londonderrynh.gov"
 [[sections]]
 slug = "meetings"
 title = "Meetings"
-summary = "When the Town Council and the town's boards, committees and commissions meet, from the town calendar and its Agenda Center, with agendas and minutes from January 2026 on."
+summary = "When the Town Council, the School Board and the town's boards, committees and commissions meet, from the town calendar, its Agenda Center and the school district's Google Drive, with agendas and minutes from January 2026 on (the School Board's from July 2026)."
 status = "live"
 
 [[sections]]
@@ -138,7 +138,9 @@ calendars = ["Arts Council", "Beautify Londonderry", "Budget Committee", "CIP Co
 # "Beautify Londonderry Meeting" names its committee without the word. The
 # school district's sessions on the Budget Committee's calendar ("School
 # District Fiscal Year 2028 Budget Presentation", "School District
-# Deliberative Session") are left out, with the School Board's other meetings.
+# Deliberative Session") are left out: they aren't the Budget Committee's
+# meetings, and the School Board's own meetings are read from the district's
+# Google Drive folders ([drive_meetings]).
 boards_only = true
 include_pattern = '\bBeautify Londonderry\b'
 exclude_pattern = '\bschool district\b'
@@ -171,6 +173,29 @@ since = "2026-01-01"
 
 [meetings.agenda_center.committees."Town Council"]
 "Leach Library Trustees Joint Meeting" = "Joint Town Council & Leach Library Trustees"
+
+# The School Board's agendas and minutes, from the district's School Board
+# pages (www.londonderry.org/school-board/agendas and /minutes): a Drive
+# folder of agendas and one of minutes, each holding a folder a calendar year
+# ("2026 Agendas", "2026 Minutes"), with files named date first
+# ("10-06-2026 School Board Agenda.pdf", "10-06-2026 Minutes.pdf"). Both
+# folders are the School Board's alone. Read from July 2026, the 2026-2027
+# school year: earlier in 2026 the Minutes folder also holds the minutes of
+# the district's deliberative session ("2-6-2026 Deliberative Minutes.pdf"),
+# which would be read as a School Board meeting, and a file named for 2025
+# ("2-17-2025 Minutes.pdf"). Non-public session files ("2-17-2026
+# Non-Public Meeting.pdf") are left out by the engine. The district posts its
+# meeting schedule as a PDF, which isn't read: a meeting is listed once its
+# agenda is posted. page_url is the School Board's page, which links its
+# Agendas and Minutes pages; the About page links it.
+[drive_meetings]
+source_name = "Londonderry School District"
+page_url = "https://www.londonderry.org/school-board"
+posted_on = "the School Board's Google Drive folders"
+since = "2026-07-01"
+
+[drive_meetings.body_folders]
+"School Board" = ["1CCfeICRz1W0AbKU4mB78XfhCTxSQoWkc", "1BkrMmZ1fa6Y7CxogMmMAggeizXJbKQti"]
 
 # Agenda and minutes PDFs live in the network's documents bucket, not in git
 # (see pipeline/documents.py). Keys: STORAGE_ACCESS_KEY_ID,
@@ -224,6 +249,22 @@ since = "2026-10-28"
 platform = "youtube"
 channel = "UC_fCidrBftlN-LEjDtTSK7w"
 
+boards = "listed"
+
+# The School Board's meetings, on the school district's channel (linked from
+# the district's School Board pages, @londonderryschooldistrict), a day after
+# the meeting: "School Board Meeting 11-24-26", "School Board Budget Workshop
+# 12-10-26", each the board's one meeting that day, with its agenda in the
+# district's Drive folders. Its other videos (newsletters, sports, the
+# deliberative session, candidates' night) name no board listed that day and
+# are left out. An excerpt posted later ("School Board Tax Cap Discussion
+# only from 10-6-26") is matched to the same meeting, which is transcribed
+# from the first recording found (the full one, posted a day earlier).
+# Checked with --find-only against every School Board video from July to
+# December 2026: each matched its meeting.
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCvjc7DDgC4Q5Yrr14JUIdbg"
 boards = "listed"
 
 # How residents can take part, per board, shown on its meeting pages. Only
@@ -286,6 +327,7 @@ local_series = "LAUCS334322000000003"
 [freshness]
 sources = [
   { label = "Meetings (Agenda Center)", file = "meetings/status.json", max_days = 2 },
+  { label = "School Board meetings (Google Drive folders)", file = "meetings/drive_status.json", max_days = 2 },
 ]
 
 # The About page's "What this site doesn't cover": why there's no 311 section.
@@ -334,8 +376,8 @@ members = [
 # district's Board Members page, which also prints members' home addresses,
 # left out here. Confirmed against the Town Clerk's official results of the
 # March 12, 2024 (Loughlin, Butcher), March 11, 2025 (Gray) and March 10, 2026
-# (Slater, Porter) school elections. Every seat is at-large. Its meetings
-# aren't read (above), so the body has no board page.
+# (Slater, Porter) school elections. Every seat is at-large. Its meetings are
+# read from the district's Google Drive folders ([drive_meetings]).
 [[officials.bodies]]
 name = "School Board"
 url = "https://www.londonderry.org/school-board/board-members"
