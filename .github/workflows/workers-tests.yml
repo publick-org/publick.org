@@ -1,16 +1,20 @@
 # The tests of workers/ (python -m unittest discover -s workers): the AWS workers' own logic, with stand-ins for the
-# AWS services, on a pull request or a push to main that changes workers/. They need nothing but Python.
+# AWS services, on a pull request or a push to main that changes workers/. They need nothing but Python. The document
+# archive run's report (.github/scripts/archive-report.py) checks itself here too: archive.yml runs it only nightly,
+# and the self-test needs nothing but Python either.
 name: Workers tests
 
 on:
   pull_request:
     paths:
       - "workers/**"
+      - ".github/scripts/archive-report.py"
       - ".github/workflows/workers-tests.yml"
   push:
     branches: [main]
     paths:
       - "workers/**"
+      - ".github/scripts/archive-report.py"
       - ".github/workflows/workers-tests.yml"
 
 permissions:
@@ -30,3 +34,6 @@ jobs:
           python-version: "3.12"
 
       - run: python -m unittest discover -s workers -v
+
+      - name: Archive report self-test
+        run: python .github/scripts/archive-report.py --self-test

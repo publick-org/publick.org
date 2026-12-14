@@ -25,7 +25,9 @@ for it, where there is one.
 A town is also listed, whatever the archive keeps, when its listing pass (the engine's pipeline/archive_listing.py)
 hasn't read every one of its readers back to the archive's since (the summary's "listing_complete" is false: a step
 failed, timed out or wasn't run), as "listing incomplete", with the steps that didn't succeed and their errors. The
-steps come from the "::warning::Listing <town>: <step>: <error>" lines the engine prints for a pass it ran this run;
+steps come from the "::warning::Listing <town>: <step>: <error>" lines the engine prints for a pass it ran this run
+(an error of more than one line goes on in the lines after its own, up to the next "::" line, or is one line with
+GitHub's escapes for a line break, %0A);
 a pass from an earlier run printed none here (its steps are in the archive's archive/listing.json, which this job
 doesn't read), so the town is listed without them. A summary from an engine without the listing pass has no
 "listing_complete" and isn't listed for it, nor one whose town has no listing yet (null).
@@ -51,8 +53,11 @@ COLUMNS = ("kept", "archived", "wanted", "refused", "linked_only", "skipped", "f
 # The engine's line for a listing step that didn't succeed (pipeline/document_archive.py main):
 # "::warning::Listing <town slug>: <step>: <error>".
 LISTING_STEP = re.compile(r"::warning::Listing [^:]+: ([^:]+): (.*)")
-# A town's listing steps shown at most, and each one's error at most, in characters.
-MAX_STEPS, MAX_ERROR = 5, 120
+# A town's listing steps shown at most, each error's lines shown at most (the rest are counted), and each line at
+# most, in characters.
+MAX_STEPS, MAX_LINES, MAX_ERROR = 5, 3, 120
+# GitHub's escapes in a workflow command's message (a line break written as %0A), undone in this order.
+UNESCAPE = (("%0D", "\r"), ("%0A", "\n"), ("%25", "%"))
 
 
 def output_of(path: Path) -> str | None:
@@ -128,23 +133,45 @@ def first_error(text: str | None) -> str | None:
     return None
 
 
+def error_text(lines: list[str]) -> str:
+    """A step's error, from its lines (the first after its step's name, then any it goes on in), as a table cell
+    shows it: at most MAX_LINES lines, each at most MAX_ERROR characters, joined by <br> (a line break in the table),
+    and a count of the lines left out."""
+    text = "\n".join(lines)
+    for escaped, char in UNESCAPE:
+        text = text.replace(escaped, char)
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    shown = [line[:MAX_ERROR] + ("…" if len(line) > MAX_ERROR else "") for line in lines[:MAX_LINES]]
+    if len(lines) > MAX_LINES:
+        left = len(lines) - MAX_LINES
+        shown.append(f"({left} more line{'s' if left > 1 else ''})")
+    return "<br>".join(shown)
+
+
 def listing_steps(text: str | None) -> list[str]:
     """The listing steps that didn't succeed in a town's output, each "<step>: <error>", at most MAX_STEPS (and a
     count of the rest), or [] when the output has none (no pass ran this run). Only the engine's lines count: those
-    after the pass's group (its readers' output, which ends at "::endgroup::") and before the summary."""
-    steps = []
+    after the pass's group (its readers' output, which ends at "::endgroup::") and before the summary. An error goes
+    on in the lines after its own until the next "::" line or the summary."""
+    steps: list[tuple[str, list[str]]] = []
+    current: list[str] | None = None
     for line in (text or "").splitlines():
         line = line.rstrip()
         if line == "::endgroup::":
-            steps = []
+            steps, current = [], None
         elif line == "{":
             break
         elif match := LISTING_STEP.fullmatch(line):
-            error = match.group(2).strip()
-            steps.append(f"{match.group(1).strip()}: {error[:MAX_ERROR]}{'…' if len(error) > MAX_ERROR else ''}")
+            current = [match.group(2)]
+            steps.append((match.group(1).strip(), current))
+        elif line.startswith("::"):
+            current = None
+        elif current is not None:
+            current.append(line)
+    shown = [f"{name}: {error_text(lines)}" for name, lines in steps[:MAX_STEPS]]
     if len(steps) > MAX_STEPS:
-        steps[MAX_STEPS:] = [f"{len(steps) - MAX_STEPS} more"]
-    return steps
+        shown.append(f"{len(steps) - MAX_STEPS} more")
+    return shown
 
 
 def cell(text: str) -> str:
@@ -253,6 +280,23 @@ def self_test() -> int:
     many = (got.get("many-ma") or [""])[0]
     if many.count("…") != MAX_STEPS or not many.endswith("; 2 more"):
         faults.append(f"report(): many-ma's steps aren't capped: {many[:300]}")
+    # An error of more than one line: in the lines after its own, or escaped as GitHub's commands escape it.
+    multi = {
+        "lines-ma": "::endgroup::\n::warning::Listing lines: meetings: exited with status 1\nTraceback (most recent "
+                    "call last):\n  File \"x.py\", line 1\nValueError: bad page\n\n"
+                    "::warning::Listing lines: minutes: not run: meetings failed\n" + summary + "\n",
+        "escaped-ma": "::warning::Listing escaped: meetings: first%0Asecond%250A\n" + summary + "\n",
+    }
+    with tempfile.TemporaryDirectory() as folder:
+        for town, text in multi.items():
+            (Path(folder) / f"{town}.out").write_text(text, encoding="utf-8")
+        got = {town: why for town, why, _ in report(Path(folder), list(multi))[0]}
+    want = {"lines-ma": ["listing incomplete: meetings: exited with status 1<br>Traceback (most recent call last):"
+                         "<br>File \"x.py\", line 1<br>(1 more line); minutes: not run: meetings failed"],
+            "escaped-ma": ["listing incomplete: meetings: first<br>second%0A"]}
+    for town in multi:
+        if got.get(town) != want[town]:
+            faults.append(f"report(): {town}: {got.get(town)} != {want[town]}")
     refused = {**base, "kept": 0, "archived": 0, "refused": 1}
     with tempfile.TemporaryDirectory() as folder:
         for town, summary_ in (("listing-ma", {**base, "listing_complete": False}), ("refused-ma", refused)):
