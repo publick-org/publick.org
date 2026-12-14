@@ -672,10 +672,11 @@ class FirstFetchesBusy(unittest.TestCase):
         self.assertEqual(d.first_next(busy, 400, "", True)[0]["first_busy_runs"], 4)
 
     def test_a_busy_run_takes_its_share_off_whats_left(self):
-        item = dict(self.item, first_allowance_share_left="0.10", first_left=4)
+        rest = "0.10"  # a tenth of the dispatch's, as a share is written
+        item = dict(self.item, first_allowance_share_left=rest, first_left=4)
         nxt, _, _ = d.first_next(item, 500, "", True, busy=True)
         self.assertEqual((nxt["allowance_share"], nxt["first_allowance_share_left"]),
-                         (d.share_of("0.10", 4), d.share_less("0.10", d.share_of("0.10", 4))))
+                         (d.share_of(rest, 4), d.share_less(rest, d.share_of(rest, 4))))
 
     def test_busy_counts_as_a_run_after_busy_attempts(self):
         tired = dict(self.item, first_busy=d.BUSY_ATTEMPTS)
