@@ -130,6 +130,9 @@ GATE_WAIT = 90
 # together come back apart, at most BUSY_ATTEMPTS times.
 BUSY_WAIT = (20 * 60, 45 * 60)
 BUSY_ATTEMPTS = 8
+# The update steps a put-off item runs after the steps it was put off for: what makes the summaries and the digest's
+# subject from what they fetch (the engine's update.SOURCES; network.all_busy doesn't count them).
+SUMMARY_STEPS = ("Summarize agendas", "Write digest subject")
 LIMITS = Path(__file__).with_name("vendor-limits.json")
 # A town's first fetches: the most runs a dispatch may ask for, and how many runs in a row may leave as much waiting as
 # the run before before they stop (a reader that isn't reading what it counts).
@@ -488,7 +491,14 @@ def moved(table, current: dict, commit: str, now: float) -> tuple[dict | None, s
         return None, "no later commit"
     mark = table.get_item(Key={"key": f"queued:{group(current['kind'], current['town'])}"},
                           ConsistentRead=True).get("Item")
-    if not mark or mark.get("run") != current["run"] or int(mark.get("until", 0)) < now:
+    live = mark and int(mark.get("until", 0)) >= now
+    if current.get("busy_attempt"):
+        # A put-off item has no mark of its own (the run it follows took the town's away when it finished): it's
+        # moved unless a later send has marked the town, which runs it whole.
+        if live and mark.get("run") != current["run"]:
+            return None, "a later send has marked the town: it runs the town, these steps included"
+        return {**current, "commit": commit, "moved": True}, ""
+    if not live or mark.get("run") != current["run"]:
         return None, "the town's queued mark isn't this item's run any more: a later send runs the town"
     return {**current, "commit": commit, "moved": True}, ""
 
@@ -506,12 +516,22 @@ def follow(sqs, current: dict, batch_id: str, now: float, env=os.environ) -> str
     return failed.get(current["town"])
 
 
-def first_next(current: dict, waiting: int | None, failed: str, ok: bool) -> tuple[dict | None, str, str]:
+def first_next(current: dict, waiting: int | None, failed: str, ok: bool,
+               busy: bool = False) -> tuple[dict | None, str, str]:
     """After a first item's run: (the next first item or None, the state: going, done or stopped, and why). waiting:
     what the town's readers left for a later run (None if it couldn't be read: the run stopped short of counting, or
     a source didn't answer); failed: the meeting sources the run couldn't fetch; ok: whether the run's data was
-    saved."""
-    n, left = int(current.get("first_run", 1)), int(current.get("first_left", 1)) - 1
+    saved; busy: whether a step of the run found its vendor's turns all taken (the engine's vendor_busy), so the run
+    read less than it could: it counts as no run of the town's, nor a stall, up to BUSY_ATTEMPTS in a row, and the
+    next is sent BUSY_WAIT later (next_item)."""
+    n = int(current.get("first_run", 1))
+    busy = busy and ok and not failed and waiting != 0 and int(current.get("first_busy", 0)) < BUSY_ATTEMPTS
+    if busy:
+        keep = {k: v for k, v in current.items() if k not in ("moved", "attempt", "batch_id", "not_before")}
+        return keep | {"run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1,
+                       "first_busy": int(current.get("first_busy", 0)) + 1}, \
+            "going", f"run {n} found a vendor busy: not counted, run {n + 1} sent later"
+    left = int(current.get("first_left", 1)) - 1
     by, sized = current.get("first_by", "runs"), bool(current.get("first_sized", True))
     if not ok:
         return None, "stopped", f"run {n} didn't save the town's data"
@@ -550,7 +570,7 @@ def first_next(current: dict, waiting: int | None, failed: str, ok: bool) -> tup
         if f"first_{k}_left" in current:
             rest = str(current[f"first_{k}_left"] or "")
             shares |= {k: share_of(rest, runs), f"first_{k}_left": share_less(rest, share_of(rest, runs))}
-    return keep | shares | {"run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1,
+    return keep | shares | {"run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1, "first_busy": 0,
                             "first_left": left, "first_sized": sized, "first_counted": waiting is not None,
                             "first_waiting": waiting if waiting is not None else before, "first_stalls": stalls}, \
         "going", f"run {n} done, {'an unknown number' if waiting is None else waiting} waiting{sized_now}: " \
@@ -558,13 +578,16 @@ def first_next(current: dict, waiting: int | None, failed: str, ok: bool) -> tup
 
 
 def next_item(current: dict, waiting: int | None, failed: str, ok: bool, commit: str, after: float,
-              now: float) -> tuple[dict | None, str, str]:
+              now: float, busy: bool = False, wait=random.uniform) -> tuple[dict | None, str, str]:
     """first_next()'s next item, at the commit given (if any), and not before `after` (a collect queued behind this
-    one: the next waits for it): the same for its first send and a retry's."""
-    nxt, state, why = first_next(current, waiting, failed, ok)
+    one: the next waits for it), nor, after a run that found a vendor busy, BUSY_WAIT from now: the same for its
+    first send and a retry's."""
+    nxt, state, why = first_next(current, waiting, failed, ok, busy)
     if nxt is not None:
         if commit:
             nxt["commit"] = commit
+        if int(nxt.get("first_busy", 0)) > int(current.get("first_busy", 0)):
+            after = max(after, now + wait(*BUSY_WAIT))
         if after > now:
             nxt["not_before"] = int(after)
     return nxt, state, why
@@ -623,7 +646,7 @@ def handed_on(table, current: dict) -> int | None:
 
 
 def again(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, ok: bool, prefix: str,
-          after: float = 0, commit: str = "", env=os.environ, now=None) -> str:
+          after: float = 0, commit: str = "", env=os.environ, now=None, busy: bool = False) -> str:
     """After a first item's run: the next item sent with the mark, or the first fetches' end written and told. Returns
     the state. after: the earliest the next item may run (a collect queued behind this one: the next waits for it);
     commit: the network's commit the next runs at (main's latest), if given. Any error ends them, said so."""
@@ -636,20 +659,20 @@ def again(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, 
             if later == n + 1:
                 # The mark is the next run's but its send may not have happened (the job stopped between the two):
                 # sent again, with the same dedup id, so a copy already on the queue is dropped or found done.
-                nxt, _, _ = next_item(current, waiting, failed, ok, commit, after, now)
+                nxt, _, _ = next_item(current, waiting, failed, ok, commit, after, now, busy)
                 if nxt is None:
                     # This retry ends them (its run decided otherwise): the mark handed to a run that won't come is
                     # let go, and the end written and told as any.
                     unmark(table, {"kind": current["kind"], "town": current["town"],
                                    "run": f"{str(current['run']).split('~')[0]}~{later}"})
                     return first_after(sqs, table, s3, sns, current, waiting, failed, ok, prefix, after, commit, env,
-                                       now, queue, handed)
+                                       now, queue, handed, busy)
                 if (not_sent := send(sqs, queue, [nxt]).get(current["town"])):
                     print(f"First fetches of {current['town']}: run {later} sent again: {not_sent}", file=sys.stderr)
             print(f"First fetches of {current['town']}: run {later} was sent already (this job is a retry); nothing more.")
             return "going"
         return first_after(sqs, table, s3, sns, current, waiting, failed, ok, prefix, after, commit, env, now,
-                           queue, handed)
+                           queue, handed, busy)
     except Exception as e:  # botocore's errors: the first fetches end, written and told, rather than stop unsaid
         if handed.get("nxt") is not None and not handed.get("sent"):
             try:
@@ -676,8 +699,8 @@ def error_code(e: Exception) -> str:
 
 
 def first_after(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, ok: bool, prefix: str,
-                after: float, commit: str, env, now: float, queue: str, handed: dict) -> str:
-    nxt, state, why = next_item(current, waiting, failed, ok, commit, after, now)
+                after: float, commit: str, env, now: float, queue: str, handed: dict, busy: bool = False) -> str:
+    nxt, state, why = next_item(current, waiting, failed, ok, commit, after, now, busy)
     if nxt is not None:
         if not hand_over(table, current, nxt, now):
             nxt, state, why = None, "stopped", "another run of the town was queued: run the first fetches again after it"
@@ -874,12 +897,15 @@ def defer(sqs, current: dict, steps: list[str], now: float, env=os.environ, wait
     attempt = int(current.get("busy_attempt", 0)) + 1
     if attempt > BUSY_ATTEMPTS:
         return f"its vendor's turns were all taken {BUSY_ATTEMPTS} times after the first"
-    # Not a batch of its own (the run it follows sent the day's, and collects it), nor a share of the summaries'
-    # allowance: it fetches, and its documents are summarized by the town's next full run.
+    # It summarizes what it fetches, as the run it follows would have (SUMMARY_STEPS, where that run had them: one that
+    # fetched all sources or the meetings), one document at a time, with that run's share of the summaries'
+    # allowance: not a batch of its own, since the run it follows may have one waiting for its collect.
     keep_ = {k: v for k, v in current.items() if not k.startswith("first_") and k not in
-             ("moved", "attempt", "batch_id", "not_before", "prefix", "batch", "allowance_share", "backlog_share")}
-    nxt = keep_ | {"kind": "daily", "fetch": True, "steps": steps, "busy_attempt": attempt,
-                   "not_before": int(now + wait(*BUSY_WAIT))}
+             ("moved", "attempt", "batch_id", "not_before", "prefix", "batch")}
+    summarized = current.get("sources") in ("", "all", "meetings", None)
+    extra = [s for s in SUMMARY_STEPS if summarized and s not in steps and not current.get("steps")]
+    nxt = keep_ | {"kind": "daily", "fetch": True, "steps": [*steps, *extra] if not current.get("steps")
+                   else current["steps"], "busy_attempt": attempt, "not_before": int(now + wait(*BUSY_WAIT))}
     return send(sqs, env["DAILY_QUEUE_URL"], [nxt]).get(current["town"])
 
 
@@ -948,6 +974,8 @@ def main() -> int:
     a.add_argument("--after", type=float, default=0, help="the earliest the next item may run (epoch seconds)")
     a.add_argument("--prefix", default="", help="the town's prefix in the town data bucket")
     a.add_argument("--commit", default="", help="the network's commit the next run is at (main's latest)")
+    a.add_argument("--report", type=Path, help="the run's report: a step that found its vendor busy (busy_steps) "
+                   "makes the run count as none of the first fetches' runs")
     e = sub.add_parser("ended")
     e.add_argument("why")
     e.add_argument("--prefix", default="")
@@ -1014,8 +1042,12 @@ def main() -> int:
             first_told(sns, os.environ.get("ALERTS_TOPIC_ARN", ""), status)
             return 0
         waiting = int(args.waiting) if args.waiting.isdigit() else None
+        try:
+            busy = bool(args.report and busy_steps(json.loads(args.report.read_text())))
+        except (OSError, ValueError):
+            busy = False
         again(sqs, daily_table(), s3, sns, current, waiting, args.failed, not args.not_saved, args.prefix, args.after,
-              args.commit)
+              args.commit, busy=busy)
     elif args.command == "follow":
         batch_id = str(json.loads(args.batch_file.read_text()).get("id") or "")
         why = follow(sqs, item(), batch_id, time.time()) if batch_id else "the batch file names no batch"

@@ -545,7 +545,8 @@ class PutOff(unittest.TestCase):
         {"name": "Fetch Open Meetings portal meetings", "ok": False, "error_kind": "vendor_busy"},
         {"name": "Fetch BoardBook meetings", "ok": False, "error_kind": "timeout"}]}}
     item = {"kind": "daily", "town": "pawtucket-ri", "commit": "abc", "run": "77", "fetch": True, "deploy": True,
-            "sources": "", "sample": True, "force": False, "batch": True}
+            "sources": "", "sample": True, "force": False, "batch": True, "allowance_share": "0.02",
+            "backlog_share": "0.01"}
 
     def test_busy_steps(self):
         self.assertEqual(d.busy_steps(self.report), ["Fetch Open Meetings portal meetings"])
@@ -557,19 +558,76 @@ class PutOff(unittest.TestCase):
         self.assertIsNone(d.defer(sqs, self.item, steps, 1000.0, env=env, wait=lambda a, b: a))
         [nxt] = sqs.sent
         self.assertEqual((nxt["kind"], nxt["steps"], nxt["busy_attempt"], nxt["not_before"]),
-                         ("daily", ["Fetch Open Meetings portal meetings"], 1, 1000 + d.BUSY_WAIT[0]))
+                         ("daily", ["Fetch Open Meetings portal meetings", *d.SUMMARY_STEPS], 1, 1000 + d.BUSY_WAIT[0]))
         self.assertTrue(nxt["deploy"] and nxt["fetch"])
-        # No summaries batch of its own: the run it follows collects the day's.
+        # It summarizes what it fetches, one at a time with the run's shares: no batch of its own, since the run it
+        # follows may have one waiting for its collect.
         self.assertNotIn("batch", nxt)
+        self.assertEqual((nxt["allowance_share"], nxt["backlog_share"]), ("0.02", "0.01"))
         # Its own id: not taken for the item it follows, nor for its own later attempts.
         self.assertNotEqual(nxt["_dedup"], d.dedup(self.item))
         nxt.pop("_dedup")
         d.defer(sqs, nxt, steps, 2000.0, env=env, wait=lambda a, b: b)
         self.assertEqual(sqs.sent[-1]["busy_attempt"], 2)
+        self.assertEqual(sqs.sent[-1]["steps"], nxt["steps"])
         self.assertNotEqual(sqs.sent[-1]["_dedup"], d.dedup(nxt))
         # At most BUSY_ATTEMPTS.
         last = dict(nxt, busy_attempt=d.BUSY_ATTEMPTS)
         self.assertIn("taken", d.defer(sqs, last, steps, 3000.0, env=env))
+
+
+    def test_a_run_of_figures_alone_isnt_summarized_again(self):
+        sqs = Sent()
+        d.defer(sqs, dict(self.item, sources="figures"), ["Fetch tax bill"], 1000.0, env={"DAILY_QUEUE_URL": "q"})
+        self.assertEqual(sqs.sent[0]["steps"], ["Fetch tax bill"])
+
+
+class MarkTable:
+    def __init__(self, mark=None):
+        self.mark = mark
+
+    def get_item(self, Key, ConsistentRead=True):
+        return {"Item": self.mark} if self.mark else {}
+
+
+class PutOffMoved(unittest.TestCase):
+    item = {"kind": "daily", "town": "pawtucket-ri", "commit": "abc", "run": "77", "busy_attempt": 2,
+            "steps": ["Fetch Open Meetings portal meetings"]}
+
+    def test_a_put_off_item_moves_to_a_newer_commit_without_a_mark(self):
+        # The run it follows took the town's mark away when it finished.
+        new, why = d.moved(MarkTable(), self.item, "def", 1000.0)
+        self.assertEqual((new["commit"], new["moved"], new["steps"]), ("def", True, self.item["steps"]))
+        # A later send has marked the town: it runs the town whole, these steps included.
+        later = {"run": "78", "until": 5000}
+        self.assertIsNone(d.moved(MarkTable(later), self.item, "def", 1000.0)[0])
+        # A daily item without busy_attempt still needs its own mark, as before.
+        plain = {k: v for k, v in self.item.items() if k not in ("busy_attempt", "steps")}
+        self.assertIsNone(d.moved(MarkTable(), plain, "def", 1000.0)[0])
+        self.assertIsNotNone(d.moved(MarkTable({"run": "77", "until": 5000}), plain, "def", 1000.0)[0])
+
+
+class FirstFetchesBusy(unittest.TestCase):
+    item = {"kind": "first", "town": "providence-ri", "run": "R", "first_run": 3, "first_left": 10,
+            "first_by": "backlog", "first_sized": True, "first_waiting": 500, "first_stalls": 1, "first_counted": True}
+
+    def test_a_run_that_met_a_busy_vendor_counts_as_none(self):
+        nxt, state, why = d.next_item(self.item, 500, "", True, "", 0, 1000.0, busy=True, wait=lambda a, b: a)
+        self.assertEqual(state, "going")
+        # Not a run of the town's (first_left as it was), nor a stall; its own run id; BUSY_WAIT later.
+        self.assertEqual((nxt["first_run"], nxt["first_left"], nxt["first_stalls"], nxt["first_waiting"]), (4, 10, 1, 500))
+        self.assertEqual((nxt["run"], nxt["first_busy"], nxt["not_before"]), ("R~4", 1, 1000 + d.BUSY_WAIT[0]))
+        # The same count again, without busy: a stall, as before (the second in a row stops them).
+        self.assertEqual(d.first_next(nxt, 500, "", True)[1], "stopped")
+        # A run that read after: the busy count starts again.
+        after = d.first_next(nxt, 400, "", True)[0]
+        self.assertEqual((after["first_busy"], after["first_left"]), (0, 9))
+
+    def test_busy_counts_as_a_run_after_busy_attempts(self):
+        tired = dict(self.item, first_busy=d.BUSY_ATTEMPTS)
+        nxt, _, _ = d.next_item(tired, 450, "", True, "", 0, 1000.0, busy=True)
+        self.assertEqual((nxt["first_left"], nxt["first_busy"]), (9, 0))
+        self.assertNotIn("not_before", nxt)
 
 
 if __name__ == "__main__":

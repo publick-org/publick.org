@@ -275,7 +275,8 @@ PY
     [ "$(git -C "$root" show FETCH_HEAD:engine-version 2>/dev/null | tr -d '[:space:]')" = "${PUBLICK_ENGINE_VERSION:-}" ]; then
     head=$(git -C "$root" rev-parse FETCH_HEAD)
   fi
-  if ! aws_py again --waiting "$waiting" --failed "$failed" --after "$after" --prefix "$PREFIX" ${head:+--commit "$head"}; then
+  if ! aws_py again --waiting "$waiting" --failed "$failed" --after "$after" --prefix "$PREFIX" ${head:+--commit "$head"} \
+      --report "/tmp/reports/$FOLDER.json"; then
     aws_py ended "run $(python3 -c 'import json, os; print(json.loads(os.environ["ITEM"]).get("first_run", 1))') ended, but whether the first fetches go on couldn't be decided (daily_aws.py again failed)" --prefix "$PREFIX" || true
   fi
   first_decided=1
