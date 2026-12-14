@@ -15,7 +15,7 @@
 # kept in the town data bucket alone, a pull with no lock (town-data.sh read),
 # never a push. So it runs beside a town's daily and recordings runs without
 # holding either up. A vendor given a limit (workers/vendor-limits.json) isn't
-# asked: its links wait. One run a town at a time (the concurrency group
+# asked: its links wait, except a vendor in ARCHIVE_READS (below). One run a town at a time (the concurrency group
 # below), since two would each write the year's manifest, and one run at a
 # time, so a night that runs long never has the next one's jobs beside it.
 #
@@ -349,8 +349,14 @@ jobs:
           STORAGE_SECRET_ACCESS_KEY: ${{ steps.documents.outputs.aws-secret-access-key }}
           STORAGE_SESSION_TOKEN: ${{ steps.documents.outputs.aws-session-token }}
         run: |
-          # The vendors given a limit: none, if the file isn't there.
-          skip=$(python3 -c "import json, os; f = 'workers/vendor-limits.json'; print(','.join(sorted(json.load(open(f)))) if os.path.exists(f) else '')")
+          # The vendors given a limit: none, if the file isn't there. The archive takes no turn at a vendor (the
+          # engine's document_archive drops the gate: a pass of hours would hold it), so a limited vendor's links
+          # wait, except the vendors in ARCHIVE_READS, read at night outside the gate. "opengov" (Rhode Island's
+          # Open Meetings portal) is one: its listing pass reads past what the daily reader reads, so its towns'
+          # archives would otherwise never finish, and a few towns at its reader's 5 s a request are well within
+          # what the portal takes. Until the archive takes a vendor's turns, a vendor here should have few towns.
+          ARCHIVE_READS="opengov"
+          skip=$(ARCHIVE_READS="$ARCHIVE_READS" python3 -c "import json, os; f = 'workers/vendor-limits.json'; read = set(os.environ['ARCHIVE_READS'].split()); print(','.join(sorted(v for v in json.load(open(f)) if v not in read)) if os.path.exists(f) else '')")
           IFS=, read -ra towns <<< "$TOWNS"
           .github/scripts/town-data.sh read "${towns[@]}"
           # Each town's output (its summary) is kept for the run's report (the report job, below).
