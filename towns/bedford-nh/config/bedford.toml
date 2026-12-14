@@ -1,0 +1,240 @@
+# Site configuration for Bedford, New Hampshire. Everything town-specific
+# lives here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Started on 2026-12-14 by the engine's helper (python -m pipeline.new_town),
+# from Londonderry's config.
+#
+# Bedford's website (www.bedfordnh.gov) runs on CivicPlus. Its boards post
+# agendas and minutes in the Agenda Center ([meetings.agenda_center]): the
+# Town Council and the town's boards, committees and commissions, each under
+# its own category. The minutes are text PDFs. The town calendar's "Public
+# Meetings" calendar lists meetings before their agendas are posted, with
+# their times ([meetings.civicplus]). The site asks crawlers to wait ten
+# seconds between requests (its robots.txt), which the engine honours.
+#
+# The School Board is the Bedford School District's (SAU 25). It posts its
+# agendas and minutes in public Google Drive folders, linked from the
+# district's Google Sites pages, one folder a school year with the date at the
+# start of each file's name ("12.07.26 BSB Agenda - Final.pdf"). The engine's
+# Drive reader takes the date from the end of a file's name, so it can't read
+# that layout yet, and the School Board's meetings are left out.
+#
+# The Town Council's and the boards' meetings are recorded by Bedford
+# Community Television, whose video is on its Cablecast server. No
+# recordings run: see [recordings] below.
+#
+# There is no 311 section ([absences]). The tax rate and tax bill are New
+# Hampshire's (the engine's pipeline/states/nh/), and so are the school
+# figures: the Bedford School District's ([schools]).
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Bedford Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Bedford "
+domain = "bedford-nh.publick.org"
+tagline = "Public data on how Bedford, New Hampshire decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to town government in Bedford, New Hampshire"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "bedford-nh@publick.org"
+user_agent = "bedford-nh.publick.org (+https://bedford-nh.publick.org/about/)"
+
+# From the town website's stylesheets (www.bedfordnh.gov): its two most used
+# blues (110 and 78 uses); the most used of another hue (22 uses);
+# primary_soft a light tint of primary. Each passes every pair in the engine's
+# site/color-pairs.toml (python -m pipeline.contrast; on white, 9.8, 15.7, 9.1
+# to 1).
+[site.colors]
+primary = "#363e7c"
+primary_dark = "#1f1b52"
+primary_soft = "#ebecf2"
+accent = "#822833"
+
+[town]
+name = "Bedford"
+state_abbr = "NH"
+official_site = "https://www.bedfordnh.gov"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "Every board and committee meeting on the town calendar and in its Agenda Center, with agendas, and minutes from January 2026 on."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "The Bedford School District's state test results, cost per pupil and graduation rate, with the state's."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "Town budget"
+nav = "Budget"
+summary = "The town's property tax rate and where the tax goes, what it raises per resident, and the average single-family tax bill."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "bedford-nh"
+
+# Public meetings, from the town calendar and its Agenda Center.
+[meetings]
+base_url = "https://www.bedfordnh.gov"
+archive_url = "https://www.bedfordnh.gov/AgendaCenter"
+archive_name = "town's Agenda Center"
+governing_body = "Town Council"
+# The town's site resets some connections (5 of the helper's); a slower pace
+# and the client's retries help.
+request_delay = 5.0
+max_event_pages = 40
+
+# The town calendar, read month by month: the meetings the town lists before
+# their agendas are posted, with their times and places. Read: the calendars
+# whose events, over the last three months and the next three, were mostly
+# meetings, and Main Calendar, with meetings of the town's boards among its
+# other events. Not read: Building Department, Election, Fire Department,
+# Parks & Recreation Calendar, Police Department, Town Calendar, Town Clerk,
+# Voter Registration.
+[meetings.civicplus]
+calendars = ["Main Calendar", "Public Meetings"]
+# Some of their events aren't meetings: only titles with a word for a public
+# body (the engine's list, fetch_meetings.BOARD_WORD) are kept.
+boards_only = true
+# To fill in: boards_only leaves out these meetings; an include_pattern of the
+#   board's name in them brings them back: "Nashua Road Bridge Public
+#   Meeting".
+# To fill in: boards_only keeps these from calendars with other events; an
+#   exclude_pattern can leave out any that aren't a board's meetings:
+#   "BCTV-WBNH Board of Overseers"; "CANCELLED - Highway Safety Committee";
+#   "CANCELLED - Historic District Commission"; "CANCELLED - Historic District
+#   Commission Workshop"; "CANCELLED - Parks & Recreation Commission";
+#   "CANCELLED - Planning Board Meeting"; "CANCELLED - Water & Sewer Advisory
+#   Committee Meeting"; "CANCELLED - Zoning Board of Adjustment"; "Cancelled -
+#   Poles & Wires Committee"; "Cemetery Trustees Meeting"; "Conservation
+#   Commission"; "Conservation Commission Meeting"; and 20 more (the report's
+#   calendars).
+# A meeting on the calendar and in the Agenda Center is shown once.
+# To fill in: check the calendars read, and any left out that list meetings.
+
+[meetings.aliases]
+# To fill in: board names the engine doesn't fix itself: a calendar meeting
+#   next to an Agenda Center one of the same day, not shown as one, needs an
+#   alias (python -m pipeline.listings, in the report).
+
+[meetings.agenda_center]
+base_url = "https://www.bedfordnh.gov"
+# The first run lists meetings from here, and minutes are collected from here
+# on.
+since = "2026-01-01"
+
+# To fill in: [meetings.agenda_center.committees."<category>"]: committees and
+#   other bodies posted under another's category, each by a phrase in its
+#   titles: under "Facilities Subcommittee", "Facilities Committee Meeting",
+#   "Facilities Committee Site Tour", "Facilities Committee Interviews"; under
+#   "Town Council", "Town Council Interviews for Boards and Commissions".
+
+# To fill in: the School Committee's meetings: where the district posts them
+#   ([drive_meetings], [finalsite_meetings], [page_meetings],
+#   [diligent_meetings], [boardbook_meetings], [opengov_meetings],
+#   [meetingdocs_meetings], [proudcity_meetings], [wordpress_meetings],
+#   [revize_meetings], [revize_calendar_meetings], [laserfiche_meetings],
+#   [civiclive_meetings], [granicus_meetings], [sharpschool_meetings],
+#   [ical_meetings], [schedule_meetings], [recording_meetings]), named in the
+#   Meetings section's summary and in [freshness] sources; a platform the
+#   engine doesn't read is left out and said so (ADDING-A-TOWN.md, step 1).
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "bedford-nh"
+
+# Schools: the New Hampshire Department of Education's statewide figures.
+[schools]
+doe_district = "Bedford"
+district_name = "Bedford School District"
+
+# Tax rate, property tax, and the average single-family tax bill
+# (pipeline/states/nh/), from the New Hampshire DRA's tax rates in the
+# engine's yearly statewide figures and NH GRANIT's parcel map.
+[finance]
+dra_municipality = "Bedford"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids).
+[housing]
+bps_mcd = "04500"
+census_geo = "06000US3301104500"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CS3304500000000, Bedford town, NH). City rates are not seasonally adjusted;
+# the state series is shown for context.
+[labor]
+local_series = "LAUCS330450000000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (Agenda Center)", file = "meetings/status.json", max_days = 2 },
+]
+
+# The About page's "What this site doesn't cover". No SeeClickFix place is
+# named for Bedford, and the town publishes no data on the requests it takes.
+[absences]
+311 = "The town's requests about day-to-day services aren't published as public data."
+officials = "Bedford's elected officials aren't listed here yet."
+
+# The town's data folder is kept in the town data bucket alone, not in git: each run pulls it
+# from the bucket and saves it there (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+# Its README.md and static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its daily runs, by workers on AWS Batch (workers/daily-town.sh), not by
+# GitHub jobs. No recordings run: see [recordings] below.
+[runs]
+daily = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history.
+[summaries]
+since = "2026-09-14"
+
+# No [recordings] yet: the meetings' recordings are on Bedford Community
+# Television's Cablecast server, and are left for a later change, once its
+# shows are checked against the engine's Cablecast reader.
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]
