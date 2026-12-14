@@ -17,13 +17,11 @@
 # the town's cable access station and posted on its YouTube channel
 # ([recordings]).
 # The School Committee is Sutton Public Schools', which posts its agendas and
-# minutes in Apptegy document folders on its own website: a folder a school
-# year ("2026-2027"), holding an "Agendas" and a "Minutes" folder, whose
-# files the folder lists by the meeting's date alone ("November 9, 2026").
-# The engine's reader of Apptegy folders reads years named "2026", and tells
-# an agenda from minutes by a file's name, so it can't read these yet; the
-# Committee's meetings are listed from the town calendar and summarized from
-# their recordings, without their documents.
+# minutes in Apptegy document folders on its own website ([page_meetings]): a
+# folder a school year ("2026-2027"), holding an "Agendas" and a "Minutes"
+# folder, whose files the folder lists by the meeting's date alone
+# ("November 9, 2026"). Its meetings are also listed from the town calendar,
+# and each is listed once.
 # There is no 311 section ([absences]). Its tax bill, budget and school
 # figures are Massachusetts's ([finance], [schools]).
 #
@@ -335,3 +333,18 @@ members = [
   { name = "Jennifer Darling", seat = "At-large", term_ends = "2028-05", email = "darlingj@suttonschools.net" },
   { name = "Erin Reid-Eriksen", seat = "At-large", term_ends = "2028-05", email = "reid-eriksene@suttonschools.net" },
 ]
+
+# The School Committee's agendas and minutes, from Sutton Public Schools'
+# Apptegy document folders (suttonschools.net/documents/school-committee): a
+# folder a school year ("2026-2027"), holding an "Agendas" and a "Minutes"
+# folder whose files are named by the meeting's date alone ("November 9,
+# 2026"). The engine reads the school years from since on, and in each its
+# "Agendas" and "Minutes" folders; its packets' and subcommittees' folders
+# aren't read. The meetings are listed from the town calendar too, and each is
+# listed once with these (pipeline/identity.py).
+[page_meetings]
+page_url = "https://www.suttonschools.net/documents/school-committee/23839199"
+source_name = "Sutton Public Schools"
+since = "2026-07-01"
+body = "School Committee"
+one_meeting_a_day = true
