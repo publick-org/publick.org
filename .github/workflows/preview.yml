@@ -98,18 +98,13 @@ jobs:
           ref: ${{ steps.engine.outputs.ref }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: .publick-engine/requirements*.txt
+      - uses: ./.publick-engine/.github/actions/setup
 
       - name: Whether the town is kept in the bucket alone
         id: mode
         env:
           TOWN: ${{ inputs.town }}
         run: |
-          pip install -r .publick-engine/requirements.txt
           store=$(PUBLICK_TOWN_DIR="towns/$TOWN" PUBLICK_NETWORK_DIR="$GITHUB_WORKSPACE" \
             TOWN="$(basename towns/"$TOWN"/config/*.toml .toml)" PYTHONPATH=.publick-engine python -c '
           from pipeline.config import DEFAULT_TOWN, load_config
@@ -226,7 +221,8 @@ jobs:
           ref: ${{ steps.town.outputs.engine }}
           path: .publick-engine
 
-      # Without pip's cache: this job runs a branch's code, and what it saved a job with keys would install.
+      # Without pip's cache: this job runs a branch's code, and what it saved a job with keys would install. Not the
+      # engine's setup action: this checkout is any engine branch, whose action could save to the cache anyway.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -293,13 +289,7 @@ jobs:
           ref: ${{ steps.engine.outputs.ref }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: .publick-engine/requirements*.txt
-
-      - run: pip install -r .publick-engine/requirements.txt
+      - uses: ./.publick-engine/.github/actions/setup
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -428,12 +418,10 @@ jobs:
           ref: ${{ steps.engine.outputs.ref }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # boto3 alone, at the engine's version (its requirements-keys.txt), since it runs with the bucket's keys.
+      - uses: ./.publick-engine/.github/actions/setup
         with:
-          python-version: "3.12"
-
-      # At the engine's version (its requirements.txt), since it runs with the bucket's keys.
-      - run: pip install boto3==1.43.106
+          requirements: requirements-keys.txt
 
       - name: Take down old previews
         env:

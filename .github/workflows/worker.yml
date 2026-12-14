@@ -126,10 +126,11 @@ jobs:
             echo "deploy=$([ "$scheduler" = true ] || [ "$sites" = true ] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.decide.outputs.deploy == 'true'
+      # Python for the digest's towns and the scheduler's checks below; Node to test and deploy the Workers.
+      - uses: ./.publick-engine/.github/actions/setup
         with:
-          node-version: "22"
+          requirements: ""
+          node: ${{ steps.decide.outputs.deploy == 'true' && '22' || '' }}
 
       - name: Test the Workers
         if: steps.decide.outputs.deploy == 'true'
@@ -176,10 +177,6 @@ jobs:
             fi
             printf '%s' "${!name}" | npx --yes wrangler@4.137.0 secret put "$name"
           done
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
 
       # The towns whose digest is emailed: every town whose config has a [digest] table, read with the engine's
       # config reader. The scheduler's list of towns, and the towns whose Buttondown tags are made below. After

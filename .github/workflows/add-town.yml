@@ -133,24 +133,10 @@ jobs:
           ref: ${{ steps.town.outputs.engine }}
           path: .publick-engine
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: ./.publick-engine/.github/actions/setup
         with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: .publick-engine/requirements*.txt
-
-      - name: Install dependencies
-        run: |
-          pip install -r .publick-engine/requirements.txt -r .publick-engine/requirements-dev.txt
-          python -m playwright install chromium
-
-      # Chromium's system packages, from Ubuntu's archive. The runner image already has the libraries Chromium
-      # needs, so this adds fonts for other alphabets; the pages and the share image use the sites' own fonts.
-      # When the archive can't be reached, the step fails without stopping the run.
-      - name: Install the browser's system packages
-        continue-on-error: true
-        timeout-minutes: 5
-        run: python -m playwright install-deps chromium
+          requirements: requirements.txt requirements-dev.txt
+          browser: true
 
       # The report goes in the run's summary whatever happens, and becomes the pull request's description.
       - name: Run the helper
