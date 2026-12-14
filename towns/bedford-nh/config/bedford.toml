@@ -66,7 +66,7 @@ official_site = "https://www.bedfordnh.gov"
 [[sections]]
 slug = "meetings"
 title = "Meetings"
-summary = "Every board and committee meeting on the town calendar and in its Agenda Center, with agendas, and minutes from January 2026 on."
+summary = "Every town board and committee meeting on the town calendar and in its Agenda Center, with agendas, and minutes from January 2026 on."
 status = "live"
 
 [[sections]]
@@ -106,42 +106,38 @@ archive_url = "https://www.bedfordnh.gov/AgendaCenter"
 archive_name = "town's Agenda Center"
 governing_body = "Town Council"
 # The town's site resets some connections (5 of the helper's); a slower pace
-# and the client's retries help.
+# and the client's retries help. Its robots.txt asks for ten seconds between
+# requests, which the engine's client waits.
 request_delay = 5.0
 max_event_pages = 40
 
 # The town calendar, read month by month: the meetings the town lists before
 # their agendas are posted, with their times and places. Read: the calendars
 # whose events, over the last three months and the next three, were mostly
-# meetings, and Main Calendar, with meetings of the town's boards among its
-# other events. Not read: Building Department, Election, Fire Department,
+# meetings (Public Meetings), and Main Calendar, with meetings of the town's
+# boards among its other events. Not read, with no meetings in six months: Building Department, Election, Fire Department,
 # Parks & Recreation Calendar, Police Department, Town Calendar, Town Clerk,
 # Voter Registration.
 [meetings.civicplus]
 calendars = ["Main Calendar", "Public Meetings"]
 # Some of their events aren't meetings: only titles with a word for a public
-# body (the engine's list, fetch_meetings.BOARD_WORD) are kept.
+# body (the engine's list, fetch_meetings.BOARD_WORD) are kept. That leaves
+# out the Main Calendar's other events, and public information sessions that
+# aren't a board's meeting ("Nashua Road Bridge Public Meeting"). A calendar
+# event titled "CANCELLED - Planning Board Meeting" is the board's meeting,
+# marked cancelled.
 boards_only = true
-# To fill in: boards_only leaves out these meetings; an include_pattern of the
-#   board's name in them brings them back: "Nashua Road Bridge Public
-#   Meeting".
-# To fill in: boards_only keeps these from calendars with other events; an
-#   exclude_pattern can leave out any that aren't a board's meetings:
-#   "BCTV-WBNH Board of Overseers"; "CANCELLED - Highway Safety Committee";
-#   "CANCELLED - Historic District Commission"; "CANCELLED - Historic District
-#   Commission Workshop"; "CANCELLED - Parks & Recreation Commission";
-#   "CANCELLED - Planning Board Meeting"; "CANCELLED - Water & Sewer Advisory
-#   Committee Meeting"; "CANCELLED - Zoning Board of Adjustment"; "Cancelled -
-#   Poles & Wires Committee"; "Cemetery Trustees Meeting"; "Conservation
-#   Commission"; "Conservation Commission Meeting"; and 20 more (the report's
-#   calendars).
 # A meeting on the calendar and in the Agenda Center is shown once.
-# To fill in: check the calendars read, and any left out that list meetings.
 
+# The calendar's names for a board, where they aren't the Agenda Center's:
+# the Zoning Board of Adjustment's agendas are filed under "Zoning Board", and
+# the Facilities Subcommittee's calendar events are titled "Facilities
+# Committee". Workshops are their board's meetings.
 [meetings.aliases]
-# To fill in: board names the engine doesn't fix itself: a calendar meeting
-#   next to an Agenda Center one of the same day, not shown as one, needs an
-#   alias (python -m pipeline.listings, in the report).
+"Zoning Board" = "Zoning Board of Adjustment"
+"Facilities Committee" = "Facilities Subcommittee"
+"Conservation Commission Workshop" = "Conservation Commission"
+"Historic District Commission Workshop" = "Historic District Commission"
 
 [meetings.agenda_center]
 base_url = "https://www.bedfordnh.gov"
@@ -149,21 +145,8 @@ base_url = "https://www.bedfordnh.gov"
 # on.
 since = "2026-01-01"
 
-# To fill in: [meetings.agenda_center.committees."<category>"]: committees and
-#   other bodies posted under another's category, each by a phrase in its
-#   titles: under "Facilities Subcommittee", "Facilities Committee Meeting",
-#   "Facilities Committee Site Tour", "Facilities Committee Interviews"; under
-#   "Town Council", "Town Council Interviews for Boards and Commissions".
-
-# To fill in: the School Committee's meetings: where the district posts them
-#   ([drive_meetings], [finalsite_meetings], [page_meetings],
-#   [diligent_meetings], [boardbook_meetings], [opengov_meetings],
-#   [meetingdocs_meetings], [proudcity_meetings], [wordpress_meetings],
-#   [revize_meetings], [revize_calendar_meetings], [laserfiche_meetings],
-#   [civiclive_meetings], [granicus_meetings], [sharpschool_meetings],
-#   [ical_meetings], [schedule_meetings], [recording_meetings]), named in the
-#   Meetings section's summary and in [freshness] sources; a platform the
-#   engine doesn't read is left out and said so (ADDING-A-TOWN.md, step 1).
+# No School Board: its agendas and minutes are in Google Drive folders the
+# engine can't read yet (see the comment at the top).
 
 # Agenda and minutes PDFs live in the network's documents bucket, not in git
 # (see pipeline/documents.py for its keys or credentials).
