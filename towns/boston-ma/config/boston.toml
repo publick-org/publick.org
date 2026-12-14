@@ -112,23 +112,43 @@ prefix = "boston-ma"
 site_url = "https://www.boston.gov"
 page_url = "https://www.boston.gov/public-notices"
 source_name = "City of Boston"
-# Meetings and agendas are collected from here on.
-since = "2026-09-14"
+# Meetings and agendas are collected from here on, the first of the month
+# summaries begin with.
+since = "2026-09-01"
 # The council's joint hearings are titled "City Council Committees on Public
 # Safety and Criminal Justice and Government Operations Hearing", some without
 # "Joint".
 joint_pattern = '\bjoint\b|\bcommittees\b'
-exclude_pattern = 'Charter|Boston Prep\b|KIPP|Collegiate|UP Academy|DSNCS|Boston Arts Academy|School Site Council|Massachusetts|MassDOT|MassHire|Mass\. Department|Commonwealth|Middlesex Canal|Homeland Security Region|County Conservation District|Conservation Districts|State Hospital CAC|Neighborhood Council|Cannabis Establishment|Marijuana|Abutters|Community Outreach|Early Voted Ballots|Ballot Processing|Testing|Election Warrants|Election Officer|Member Vacancy|Tree Removal|OPM (Selection|Shortlist)|Schematic Report|Design Program|Boston Gas|Property Owners|Public Utilities|Entertainment (Application|Informational|Violation)'
+exclude_pattern = 'Charter School|Charter Public|Boston Prep\b|KIPP|Collegiate|UP Academy|DSNCS|Boston Arts Academy|School Site Council|Massachusetts Development|Massachusetts Association|MassDOT|MassHire|Mass\. Department|Commonwealth of|Middlesex Canal|Homeland Security Region|County Conservation District|Conservation Districts|State Hospital CAC|Neighborhood Council|Cannabis Establishment|Marijuana|Abutters|Community Outreach|Early Voted Ballots|Ballot Processing|Voting Machine Testing|Department Testing|Election Warrants|Election Officer|Member Vacancy|Tree Removal|OPM (Selection|Shortlist)|Schematic Report|Design Program|Boston Gas|Property Owners|Public Utilities|Entertainment (Application|Informational|Violation)'
 
 # Words in the notices' titles -> boards. The council's committees are named
 # by their own words, so a joint hearing's title, which names the second
-# without "Committee on", matches each of them; the longest words found
-# decide, so the council's own meetings are named by "City Council Meeting",
-# and Education also by "Committee on Education".
+# without "Committee on", matches each of them. The longest words found
+# decide, so each committee is also named with "Committee on", longer than a
+# board a hearing's title names ("Committee on Ways and Means Hearing on
+# Dockets #0733-0740, FY27 Budget: Boston Public Health Commission"), and the
+# council's own meetings are named by "City Council Meeting".
 [drupal_meetings.bodies]
 "City Council Meeting" = "City Council"
 "City Council Special Meeting" = "City Council"
 "Committee of the Whole" = "City Council Committee of the Whole"
+"Committee on Ways and Means" = "City Council Committee on Ways and Means"
+"Committee on Government Operations" = "City Council Committee on Government Operations"
+"Committee on Arts, Culture, Entertainment, Tourism, and Special Events" = "City Council Committee on Arts, Culture, Entertainment, Tourism, and Special Events"
+"Committee on Census, Redistricting, and Elections" = "City Council Committee on Census, Redistricting, and Elections"
+"Committee on City Services" = "City Council Committee on City Services"
+"Committee on Civil Rights, Racial Equity, and Immigrant Advancement" = "City Council Committee on Civil Rights, Racial Equity, and Immigrant Advancement"
+"Committee on Environmental Justice, Resiliency, and Parks" = "City Council Committee on Environmental Justice, Resiliency, and Parks"
+"Committee on Housing and Community Development" = "City Council Committee on Housing and Community Development"
+"Committee on Human Services" = "City Council Committee on Human Services"
+"Committee on Labor and Economic Development" = "City Council Committee on Labor and Economic Development"
+"Committee on PILOT Agreements, Institutional, and Intergovernmental Relations" = "City Council Committee on PILOT Agreements, Institutional, and Intergovernmental Relations"
+"Committee on Planning, Development, and Transportation" = "City Council Committee on Planning, Development, and Transportation"
+"Committee on Post Audit" = "City Council Committee on Post Audit"
+"Committee on Public Health, Homelessness, and Recovery" = "City Council Committee on Public Health, Homelessness, and Recovery"
+"Committee on Public Safety and Criminal Justice" = "City Council Committee on Public Safety and Criminal Justice"
+"Committee on Rules, Ethics, and Administration" = "City Council Committee on Rules, Ethics, and Administration"
+"Committee on Veterans, Military Families, and Military Affairs" = "City Council Committee on Veterans, Military Families, and Military Affairs"
 "Ways and Means" = "City Council Committee on Ways and Means"
 "Government Operations" = "City Council Committee on Government Operations"
 "Arts, Culture, Entertainment, Tourism" = "City Council Committee on Arts, Culture, Entertainment, Tourism, and Special Events"
@@ -179,6 +199,7 @@ exclude_pattern = 'Charter|Boston Prep\b|KIPP|Collegiate|UP Academy|DSNCS|Boston
 "Public Health Commission" = "Boston Public Health Commission"
 "Public Library" = "Boston Public Library Board of Trustees"
 "Library Trustees Executive Committee" = "Boston Public Library Trustees Executive Committee"
+"Library Trustree Executive Committee" = "Boston Public Library Trustees Executive Committee"
 "Library Trustees Finance and Audit Committee" = "Boston Public Library Trustees Finance and Audit Committee"
 "Library Trustees Governance and Nominating Committee" = "Boston Public Library Trustees Governance and Nominating Committee"
 "Election Commissioners" = "Board of Election Commissioners"
@@ -210,7 +231,7 @@ exclude_pattern = 'Charter|Boston Prep\b|KIPP|Collegiate|UP Academy|DSNCS|Boston
 # page_url = "https://www.boston.gov/departments/inspectional-services/zoning-board-appeal"
 # school = false
 # source_name = "City of Boston"
-# since = "2026-09-14"
+# since = "2026-09-01"
 # body = "Zoning Board of Appeal"
 # sections = '^meeting minutes$|^full board meeting videos$'
 # one_meeting_a_day = true
@@ -223,11 +244,11 @@ exclude_pattern = 'Charter|Boston Prep\b|KIPP|Collegiate|UP Academy|DSNCS|Boston
 # meetings_folder = "19_k-3D0kns_n13G0cq0XzdDLgOLsDAO3"
 # school = false
 # source_name = "City of Boston"
-# since = "2026-09-14"
+# since = "2026-09-01"
 # body = "Conservation Commission"
 #
-# To fill in: the City Council's minutes, once the engine reads them from the
-# council's pages (in progress).
+# To fill in: the City Council's minutes, which need an engine reader for the
+# council's pages.
 #
 # To fill in: needs publick-engine #607. The City Council's roll-call votes,
 # from the feed boston.gov's roll-call page reads, placed at the council's
@@ -244,9 +265,10 @@ exclude_pattern = 'Charter|Boston Prep\b|KIPP|Collegiate|UP Academy|DSNCS|Boston
 # [votes]
 # show = true
 
-# The weekly digest's email signup, on /digest/ (the engine's pipeline/digest.py). The form posts
-# to this site's /digest/subscribe, which the sites Worker answers (worker/digest.js) and passes on
-# to Buttondown with the tag boston-ma-en. The About page names who keeps the addresses.
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
 [digest]
 # The network's settings (defaults/network.toml): having the table turns the signup on.
 
@@ -298,9 +320,8 @@ since = "2026-09-01"
 # wards_file = "boston-precincts-2022.geojson"
 
 # To fill in: [recordings], with the City Council's recordings on the city's
-# YouTube channel, once the engine's rules for telling its meetings apart by
-# their videos' titles are done (in progress). No other board's recordings
-# are read until then.
+# YouTube channel, which need engine rules for telling its meetings apart by
+# their videos' titles. No other board's recordings are read until then.
 
 # School district figures from the state's education data portal (DESE).
 [schools]
@@ -406,8 +427,11 @@ members = [
 # (bostonpublicschools.org) answers with a browser check, and boston.gov has
 # no roster page, so members are as the city's announcements of their
 # appointments name them: Jeri Robinson (Chair) and Quoc Tran, whose terms end
-# in January 2027 (November 5, 2026); Stephen Alkins, Lydia Torres and
-# Franklin Peralta (January 5, 2026); Rachel Skerritt (August 25, 2025). The
+# in January 2027 (the city's announcement of November 5, 2026); Stephen
+# Alkins, reappointed to January 7, 2030, and Lydia Torres and Franklin
+# Peralta (January 5, 2026; it doesn't say which of the two has the term to
+# 2029 and which to 2030); Rachel Skerritt, to January 1, 2028 (August 25,
+# 2025). The
 # city's announcements give no addresses.
 #
 # To fill in: the committee's seventh member and its Vice Chair, and the
@@ -418,10 +442,10 @@ name = "School Committee"
 url = "https://www.bostonpublicschools.org/Page/628"
 note = "Seven members appointed by the Mayor for four years, from candidates recommended by a nominating panel, and a non-voting student member."
 members = [
-  { name = "Jeri Robinson", seat = "Appointed", role = "Chair" },
-  { name = "Stephen Alkins", seat = "Appointed" },
+  { name = "Jeri Robinson", seat = "Appointed", role = "Chair", term_ends = "2027-01" },
+  { name = "Stephen Alkins", seat = "Appointed", term_ends = "2030-01" },
   { name = "Franklin Peralta", seat = "Appointed" },
-  { name = "Rachel Skerritt", seat = "Appointed" },
+  { name = "Rachel Skerritt", seat = "Appointed", term_ends = "2028-01" },
   { name = "Lydia Torres", seat = "Appointed" },
-  { name = "Quoc Tran", seat = "Appointed" },
+  { name = "Quoc Tran", seat = "Appointed", term_ends = "2027-01" },
 ]
