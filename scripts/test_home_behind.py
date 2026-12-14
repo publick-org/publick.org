@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import re
 import sys
 import unittest
 from datetime import datetime, timezone
@@ -13,6 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import build_home  # noqa: E402
 import home_behind  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,11 +33,44 @@ class ListedHostsTest(unittest.TestCase):
         self.assertEqual(home_behind.listed_hosts(INDEX), {"publick.org", "a-ma.publick.org", "b-ma.publick.org"})
 
 
+class BuiltTest(unittest.TestCase):
+    def test_build_home_stamps_when_it_started(self):
+        started = datetime(2026, 12, 14, 22, 56, 10, 500, tzinfo=timezone.utc)
+        town = {"url": "https://a-ma.publick.org", "updated": "2026-12-14"}
+        xml = build_home.sitemap_index([town], started.date(), started)
+        self.assertEqual(home_behind.built_at(xml), started.replace(microsecond=0))
+        self.assertEqual(home_behind.listed_hosts(xml), {"publick.org", "a-ma.publick.org"})
+
+    def test_an_index_without_a_stamp(self):
+        self.assertIsNone(home_behind.built_at(INDEX))
+
+    def test_times(self):
+        utc = datetime(2026, 12, 14, 22, 28, tzinfo=timezone.utc)
+        self.assertEqual(home_behind.parse_time("2026-12-14T22:28:00Z"), utc)
+        self.assertEqual(home_behind.parse_time("2026-12-14T17:28:00-05:00"), utc)
+        self.assertEqual(home_behind.parse_time("2026-12-14T22:28:00"), utc)
+        self.assertIsNone(home_behind.parse_time("yesterday"))
+
+
+class CronTest(unittest.TestCase):
+    """network.yml tells its home check from its daily schedule by the cron as written: in the schedule, run-name,
+    concurrency and the plan's HOME_CHECK. One written differently would make the check a daily run."""
+
+    def test_the_home_check_cron_is_written_alike(self):
+        text = (ROOT / ".github" / "workflows" / "network.yml").read_text(encoding="utf-8")
+        crons = re.findall(r'^\s*- cron: "([^"]+)"', text, re.M)
+        self.assertEqual(len(crons), 2, crons)
+        home = crons[1]
+        # Once in the schedule, and as github.event.schedule == '...' in the three expressions.
+        self.assertEqual(text.count(f"github.event.schedule == '{home}'"), 3)
+        self.assertEqual(len(re.findall(r"github\.event\.schedule == '", text)), 3)
+
+
 class BehindTest(unittest.TestCase):
     """behind() with the towns' domains and records given: which towns it reads, and which it prints."""
 
     def run_behind(self, domains: dict[str, str], found: dict[str, dict], unread: set[str] = frozenset(),
-                   listed: set[str] | None = None):
+                   listed: set[str] | None = None, built: datetime | None = None):
         asked = []
 
         def records(root, names):
@@ -46,7 +81,7 @@ class BehindTest(unittest.TestCase):
         with mock.patch.object(home_behind, "town_domains", return_value=domains), \
                 mock.patch.object(home_behind, "records", side_effect=records), \
                 contextlib.redirect_stderr(io.StringIO()):
-            out = home_behind.behind(ROOT, listed, 24, NOW)
+            out = home_behind.behind(ROOT, listed, built, 3, NOW)
         return out, asked
 
     def test_every_town_listed_reads_no_record(self):
@@ -67,7 +102,20 @@ class BehindTest(unittest.TestCase):
 
     def test_an_old_launch_is_left_to_the_daily_runs(self):
         domains = {"a-ma": "a-ma.publick.org", "b-ma": "b-ma.publick.org", "c-ma": "c-ma.publick.org"}
-        out, _ = self.run_behind(domains, {"c-ma": {"launched_at": "2026-12-13T21:00:00+00:00"}})
+        out, _ = self.run_behind(domains, {"c-ma": {"launched_at": "2026-12-14T19:30:00+00:00"}})
+        self.assertEqual(out, [])
+
+    def test_a_launch_before_the_build_isnt_rebuilt_for(self):
+        # The build read the town's record after it launched: one that left it out won't list it the next time either.
+        domains = {"a-ma": "a-ma.publick.org", "b-ma": "b-ma.publick.org", "c-ma": "c-ma.publick.org"}
+        found = {"c-ma": {"launched_at": "2026-12-14T22:28:00+00:00"}}
+        self.assertEqual(self.run_behind(domains, found, built=datetime(2026, 12, 14, 22, 40, tzinfo=timezone.utc))[0], [])
+        self.assertEqual(self.run_behind(domains, found, built=datetime(2026, 12, 14, 20, 26, tzinfo=timezone.utc))[0],
+                         ["c-ma"])
+
+    def test_a_launch_in_the_future_is_no_launch(self):
+        domains = {"a-ma": "a-ma.publick.org", "b-ma": "b-ma.publick.org", "c-ma": "c-ma.publick.org"}
+        out, _ = self.run_behind(domains, {"c-ma": {"launched_at": "2026-12-15T01:00:00+00:00"}})
         self.assertEqual(out, [])
 
     def test_a_record_from_before_launched_at_is_no_new_launch(self):
@@ -80,10 +128,18 @@ class BehindTest(unittest.TestCase):
         out, _ = self.run_behind(domains, {"c-ma": {"launched_at": "2026-12-14T22:28:00+00:00"}}, unread={"c-ma"})
         self.assertEqual(out, [])
 
-    def test_a_sitemap_missing_most_towns_reads_nothing(self):
+    def test_a_sitemap_listing_no_town_reads_nothing(self):
         domains = {f"t{i}-ma": f"t{i}-ma.publick.org" for i in range(5)}
-        out, asked = self.run_behind(domains, {}, listed={"publick.org", "t0-ma.publick.org"})
+        out, asked = self.run_behind(domains, {}, listed={"publick.org"})
         self.assertEqual((out, asked), ([], []))
+
+    def test_many_new_towns_are_all_read(self):
+        # A state's towns added at once, more than the network had: each is read, none left out.
+        domains = {f"t{i}-ma": f"t{i}-ma.publick.org" for i in range(5)}
+        found = {"t4-ma": {"launched_at": "2026-12-14T22:28:00+00:00"}}
+        out, asked = self.run_behind(domains, found, listed={"publick.org", "t0-ma.publick.org"})
+        self.assertEqual(asked, [["t1-ma", "t2-ma", "t3-ma", "t4-ma"]])
+        self.assertEqual(out, ["t4-ma"])
 
 
 class RecordsTest(unittest.TestCase):

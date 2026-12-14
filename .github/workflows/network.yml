@@ -237,6 +237,13 @@ jobs:
       home_only: ${{ steps.plan.outputs.home_only }}
       engine: ${{ steps.engine.outputs.ref }}
     steps:
+      # A home check is a run of its own: with daily or first_fetches it would be named and queued as one of those.
+      - name: Check a home check's inputs
+        if: inputs.home_check && (inputs.daily || inputs.first_fetches)
+        run: |
+          echo "::error::home_check is a run of its own, not with daily or first_fetches."
+          exit 1
+
       - name: Check a first fetches run's inputs
         if: inputs.first_fetches
         env:
@@ -390,6 +397,8 @@ jobs:
               echo "::warning::Whether a town launched since the homepage was built couldn't be told: the homepage is left as it is."
               launched=""
             fi
+            # Town folders alone: anything else on stdout rebuilds nothing.
+            launched=$(grep -E '^[a-z0-9-]+$' <<< "$launched" || true)
             if [ -n "$launched" ]; then
               echo "Launched since the homepage was built: $(paste -sd, - <<< "$launched" | sed 's/,/, /g')"
               home=true

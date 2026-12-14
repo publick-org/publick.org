@@ -5,25 +5,28 @@ A new town's first fetches run on AWS Batch, and its launch gate puts the town u
 Network run has ended: no home job follows it. This says, cheaply, whether one has launched since, so the check
 rebuilds the homepage only then:
 
-  1. The towns the homepage lists, from publick.org/sitemap.xml (build_home.py's index of every live town's sitemap):
-     one request, whatever the number of towns.
+  1. The towns the homepage lists, from publick.org/sitemap.xml (build_home.py's index of every live town's sitemap),
+     and when that build started (its "built:" comment): one request, whatever the number of towns.
   2. The town folders (each with exactly one config, as build_home.py counts them) whose [site] domain isn't in it:
-     the configs alone, no run record. Usually none, or the few towns in their first fetches. When more than half the
-     towns are missing, the sitemap isn't a homepage behind by a launch: nothing is read, with a warning.
+     the configs alone, no run record. Usually none, or the few towns in their first fetches or held by the launch
+     gate. A sitemap that lists no town at all isn't a homepage behind by a launch: nothing is read, with a warning.
   3. Those towns' run records alone (the engine's run_record(), read for those towns only, from a root holding just
      them), so a check costs a few reads for each town not yet listed, never one for each town in the network.
 
-A town is printed, one folder a line, when its record says it launched (launched_at) within the last --hours. A town
-launched longer ago that's still not listed is left to the daily runs' home job: the check doesn't rebuild the
-homepage again and again for a town the build leaves out or a homepage that isn't published. A town whose record
-can't be read isn't printed, with a warning; nor is any when the sitemap can't be read (the next check tries again).
+A town is printed, one folder a line, when its record says it launched (launched_at) after the published homepage's
+build started, and within the last --hours. A build that started after the launch read the town's record, so a
+town it left out isn't rebuilt for again; and a homepage that's built but not published (its records unread, its
+publish failed) is tried again only until the launch is --hours old, then left to the daily runs' home job. A town
+whose record can't be read isn't printed, with a warning; nor is any when the sitemap can't be read (the next check
+tries again).
 
-    PYTHONPATH=../publick-engine python scripts/home_behind.py [--hours 24]
+    PYTHONPATH=../publick-engine python scripts/home_behind.py [--hours 3]
 """
 
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import tempfile
 import time
@@ -41,8 +44,9 @@ except ImportError:  # An engine from before the launch gate: build_home.py list
 
 ROOT = Path(__file__).resolve().parent.parent
 SITEMAP = "https://publick.org/sitemap.xml"
-# A launch this recent and not on the homepage is rebuilt for; an older one is left to the daily runs.
-HOURS = 24
+# A launch this recent, after the homepage's build, is rebuilt for; an older one is left to the daily runs. A few
+# checks' worth, so a homepage that isn't published is tried a few times, not every check of the day.
+HOURS = 3
 TRIES = 3
 TIMEOUT = 30
 NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
@@ -60,6 +64,21 @@ def listed_hosts(xml: str) -> set[str]:
         if host:
             hosts.add(host.lower())
     return hosts
+
+
+def built_at(xml: str) -> datetime | None:
+    """When the sitemap index's build started (build_home.py's "built:" comment), or None if it doesn't say."""
+    found = re.search(r"<!--\s*built:\s*(\S+)\s*-->", xml)
+    return parse_time(found.group(1)) if found else None
+
+
+def parse_time(value: object) -> datetime | None:
+    """An ISO time, in UTC if it names no zone, or None if it isn't one."""
+    try:
+        at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
 def fetch(url: str) -> str | None:
@@ -117,25 +136,19 @@ def launched_at(record: dict) -> datetime | None:
     value = record.get("launched_at")
     if not value or not launched(record):
         return None
-    try:
-        at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+    return parse_time(value)
 
 
-def behind(root: Path, listed: set[str], hours: float, now: datetime) -> list[str]:
-    """The towns launched within `hours` of now whose domain the homepage's sitemap doesn't list."""
+def behind(root: Path, listed: set[str], built: datetime | None, hours: float, now: datetime) -> list[str]:
+    """The towns launched after `built` and within `hours` of now whose domain the homepage's sitemap doesn't list."""
     domains = town_domains(root)
     unlisted = sorted(name for name, domain in domains.items() if domain not in listed)
     if not unlisted:
         return []
-    if len(unlisted) > len(domains) / 2:
-        # Not a homepage that's behind by a launch or two: a sitemap that isn't the network's own, or a build that
-        # left the towns out. Reading most towns' records every check wouldn't fix it; the daily runs' home job builds
-        # the homepage from every record.
-        warn(f"{len(unlisted)} of {len(domains)} towns aren't in the homepage's sitemap: no town is checked for a "
-             f"launch this time.")
+    if len(unlisted) == len(domains):
+        # Not a homepage behind by a launch: a sitemap that isn't the network's own, or a build that listed no town.
+        # Reading every town's record each check wouldn't fix it; the daily runs' home job builds from every record.
+        warn(f"The homepage's sitemap lists none of the {len(domains)} towns: no town is checked for a launch.")
         return []
     print(f"Not on the homepage: {len(unlisted)} towns", file=sys.stderr)
     found, unread = records(root, unlisted)
@@ -144,12 +157,14 @@ def behind(root: Path, listed: set[str], hours: float, now: datetime) -> list[st
         warn(f"{len(shown)} towns' run records couldn't be read, so whether they launched isn't known: "
              f"{', '.join(shown[:5])}{f' and {len(shown) - 5} more' if len(shown) > 5 else ''}")
     since = now - timedelta(hours=hours)
+    if built is not None:
+        since = max(since, built)
     out = []
     for name in unlisted:
         if name in unread:
             continue
         at = launched_at(found.get(name) or {})
-        if at is not None and since <= at <= now + timedelta(minutes=5):
+        if at is not None and since < at <= now + timedelta(minutes=5):
             out.append(name)
     return out
 
@@ -171,7 +186,11 @@ def main() -> int:
     except ET.ParseError as e:
         warn(f"{args.sitemap} isn't a sitemap index ({e}): no town is checked for a launch this time.")
         return 0
-    for name in behind(args.root, listed, args.hours, datetime.now(timezone.utc)):
+    built = built_at(text)
+    if built is None:
+        warn(f"{args.sitemap} doesn't say when it was built: a town launched in the last {args.hours:g} hours and not "
+             f"listed is rebuilt for.")
+    for name in behind(args.root, listed, built, args.hours, datetime.now(timezone.utc)):
         print(name)
     return 0
 
