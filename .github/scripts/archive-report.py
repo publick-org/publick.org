@@ -26,8 +26,7 @@ A town is also listed, whatever the archive keeps, when its listing pass (the en
 hasn't read every one of its readers back to the archive's since (the summary's "listing_complete" is false: a step
 failed, timed out or wasn't run), as "listing incomplete", with the steps that didn't succeed and their errors. The
 steps come from the "::warning::Listing <town>: <step>: <error>" lines the engine prints for a pass it ran this run
-(an error of more than one line goes on in the lines after its own, up to the next "::" line, or is one line with
-GitHub's escapes for a line break, %0A);
+(an error of more than one line goes on in the lines after its own, up to the next "::" line);
 a pass from an earlier run printed none here (its steps are in the archive's archive/listing.json, which this job
 doesn't read), so the town is listed without them. A summary from an engine without the listing pass has no
 "listing_complete" and isn't listed for it, nor one whose town has no listing yet (null).
@@ -56,8 +55,6 @@ LISTING_STEP = re.compile(r"::warning::Listing [^:]+: ([^:]+): (.*)")
 # A town's listing steps shown at most, each error's lines shown at most (the rest are counted), and each line at
 # most, in characters.
 MAX_STEPS, MAX_LINES, MAX_ERROR = 5, 3, 120
-# GitHub's escapes in a workflow command's message (a line break written as %0A), undone in this order.
-UNESCAPE = (("%0D", "\r"), ("%0A", "\n"), ("%25", "%"))
 
 
 def output_of(path: Path) -> str | None:
@@ -137,10 +134,7 @@ def error_text(lines: list[str]) -> str:
     """A step's error, from its lines (the first after its step's name, then any it goes on in), as a table cell
     shows it: at most MAX_LINES lines, each at most MAX_ERROR characters, joined by <br> (a line break in the table),
     and a count of the lines left out."""
-    text = "\n".join(lines)
-    for escaped, char in UNESCAPE:
-        text = text.replace(escaped, char)
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    lines = [line.strip() for line in lines if line.strip()]
     shown = [line[:MAX_ERROR] + ("…" if len(line) > MAX_ERROR else "") for line in lines[:MAX_LINES]]
     if len(lines) > MAX_LINES:
         left = len(lines) - MAX_LINES
@@ -280,12 +274,12 @@ def self_test() -> int:
     many = (got.get("many-ma") or [""])[0]
     if many.count("…") != MAX_STEPS or not many.endswith("; 2 more"):
         faults.append(f"report(): many-ma's steps aren't capped: {many[:300]}")
-    # An error of more than one line: in the lines after its own, or escaped as GitHub's commands escape it.
+    # An error of more than one line, in the lines after its own; a URL's escapes in one are kept as they are.
     multi = {
         "lines-ma": "::endgroup::\n::warning::Listing lines: meetings: exited with status 1\nTraceback (most recent "
                     "call last):\n  File \"x.py\", line 1\nValueError: bad page\n\n"
                     "::warning::Listing lines: minutes: not run: meetings failed\n" + summary + "\n",
-        "escaped-ma": "::warning::Listing escaped: meetings: first%0Asecond%250A\n" + summary + "\n",
+        "escaped-ma": "::warning::Listing escaped: meetings: refused: https://x.example/a%20b%0A.pdf\n" + summary + "\n",
     }
     with tempfile.TemporaryDirectory() as folder:
         for town, text in multi.items():
@@ -293,7 +287,7 @@ def self_test() -> int:
         got = {town: why for town, why, _ in report(Path(folder), list(multi))[0]}
     want = {"lines-ma": ["listing incomplete: meetings: exited with status 1<br>Traceback (most recent call last):"
                          "<br>File \"x.py\", line 1<br>(1 more line); minutes: not run: meetings failed"],
-            "escaped-ma": ["listing incomplete: meetings: first<br>second%0A"]}
+            "escaped-ma": ["listing incomplete: meetings: refused: https://x.example/a%20b%0A.pdf"]}
     for town in multi:
         if got.get(town) != want[town]:
             faults.append(f"report(): {town}: {got.get(town)} != {want[town]}")
