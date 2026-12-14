@@ -262,8 +262,9 @@ source_name = "City of Boston"
 since = "2026-01-01"
 body = "Conservation Commission"
 #
-# To fill in: the City Council's minutes, which need an engine reader for the
-# council's pages.
+# The City Council's minutes aren't read: they're in the council's Legistar,
+# which answers automated requests with HTTP 403. Its meetings' recordings
+# on the council's YouTube channel are transcribed instead ([recordings]).
 #
 # The City Council's roll-call votes, from the feed boston.gov's roll-call
 # page reads, placed at the council's meetings recorded from
@@ -458,16 +459,14 @@ members = [
 # Alkins, reappointed to January 7, 2030, and Lydia Torres and Franklin
 # Peralta (January 5, 2026; it doesn't say which of the two has the term to
 # 2029 and which to 2030); Rachel Skerritt, to January 1, 2028 (August 25,
-# 2025). The
-# city's announcements give no addresses.
-#
-# To fill in: the committee's seventh member and its Vice Chair, and the
-# members appointed for terms from January 2027, from an official roster or
-# the committee's minutes.
+# 2025). The city's announcements give no addresses. No official page that
+# can be read names the seventh member (the district's site answers with a
+# browser check), so the note says one seat isn't listed; none names a Vice
+# Chair since the last one stepped down at the end of 2025.
 [[officials.bodies]]
 name = "School Committee"
 url = "https://www.bostonpublicschools.org/Page/628"
-note = "Seven members appointed by the Mayor for four years, from candidates recommended by a nominating panel, and a non-voting student member."
+note = "Seven members appointed by the Mayor for four years, from candidates recommended by a nominating panel, and a non-voting student member. One seat is not yet listed here."
 members = [
   { name = "Jeri Robinson", seat = "Appointed", role = "Chair", term_ends = "2027-01" },
   { name = "Stephen Alkins", seat = "Appointed", term_ends = "2030-01" },
