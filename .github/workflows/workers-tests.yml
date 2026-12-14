@@ -1,7 +1,9 @@
 # The tests of workers/ (python -m unittest discover -s workers): the AWS workers' own logic, with stand-ins for the
 # AWS services, on a pull request or a push to main that changes workers/. They need nothing but Python. The document
 # archive run's report (.github/scripts/archive-report.py) checks itself here too: archive.yml runs it only nightly,
-# and the self-test needs nothing but Python either.
+# and the self-test needs nothing but Python either. And scripts/test_build_home.py, which reads the towns' configs with
+# the engine at engine-version, as build_home.py does in network.yml (scripts/test_data_readmes.py has its own
+# workflow, data-readme.yml, with the engine's requirements).
 name: Workers tests
 
 on:
@@ -9,12 +11,24 @@ on:
     paths:
       - "workers/**"
       - ".github/scripts/archive-report.py"
+      - scripts/build_home.py
+      - scripts/test_build_home.py
+      # What scripts/test_build_home.py reads: every town's config over the network's layers, with the engine.
+      - "towns/*/config/**"
+      - "defaults/**"
+      - engine-version
       - ".github/workflows/workers-tests.yml"
   push:
     branches: [main]
     paths:
       - "workers/**"
       - ".github/scripts/archive-report.py"
+      - scripts/build_home.py
+      - scripts/test_build_home.py
+      # What scripts/test_build_home.py reads: every town's config over the network's layers, with the engine.
+      - "towns/*/config/**"
+      - "defaults/**"
+      - engine-version
       - ".github/workflows/workers-tests.yml"
 
 permissions:
@@ -37,3 +51,18 @@ jobs:
 
       - name: Archive report self-test
         run: python .github/scripts/archive-report.py --self-test
+
+      - id: engine
+        run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ steps.engine.outputs.ref }}
+          path: .publick-engine
+          sparse-checkout: pipeline
+
+      - run: python -m unittest scripts/test_build_home.py -v
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.publick-engine
