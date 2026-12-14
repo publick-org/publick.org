@@ -680,18 +680,19 @@ class FirstFetchesBusy(unittest.TestCase):
         # Never reset: still there after a run that reads.
         self.assertEqual(d.first_next(busy, 400, "", True)[0]["first_busy_runs"], 4)
 
-    def test_a_busy_run_gives_its_share_back_before_the_next_is_given_one(self):
+    def test_a_busy_run_spends_its_share_as_any_run(self):
+        # A first run is the whole update: its summaries may have spent its share while one step waited. Nothing is
+        # given back, so the first fetches never spend more than the dispatch's share.
         rest, given = "0.08", "0.02"  # a share as it is written: what's left, and this run's part
         item = dict(self.item, first_allowance_share_left=rest, allowance_share=given, first_left=4)
         nxt, _, _ = d.first_next(item, 500, "", True, busy=True)
-        whole = d.share_plus(rest, given)
         self.assertEqual((nxt["allowance_share"], nxt["first_allowance_share_left"]),
-                         (d.share_of(whole, 4), d.share_less(whole, d.share_of(whole, 4))))
-        # Eight busy runs in a row leave the dispatch's share as it was, not halved or worn down each time.
-        for _ in range(d.BUSY_ATTEMPTS - 1):
-            nxt, _, _ = d.first_next(nxt, 500, "", True, busy=True)
-        total = float(nxt["allowance_share"]) + float(nxt["first_allowance_share_left"])
-        self.assertAlmostEqual(total, float(whole), places=8)
+                         (d.share_of(rest, 4), d.share_less(rest, d.share_of(rest, 4))))
+        spent = float(given)
+        for _ in range(d.BUSY_ATTEMPTS):
+            spent += float(nxt["allowance_share"])
+            nxt = d.first_next(nxt, 500, "", True, busy=True)[0] or nxt
+        self.assertLessEqual(spent, float(rest) + float(given) + 1e-9)
 
     def test_busy_runs_past_busy_attempts_stop_never_done(self):
         tired = dict(self.item, first_busy=d.BUSY_ATTEMPTS)

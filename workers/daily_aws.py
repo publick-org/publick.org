@@ -233,13 +233,6 @@ def share_of(share: str, runs: int) -> str:
     return f"{math.floor(float(share) / runs * 1e10) / 1e10:.10f}".rstrip("0").rstrip(".") or "0"
 
 
-def share_plus(share: str, back: str) -> str:
-    """A share with a part given back: "" stays "" (no share)."""
-    if not share:
-        return share
-    return f"{float(share) + float(back or 0):.10f}".rstrip("0").rstrip(".") or "0"
-
-
 def share_less(share: str, given: str) -> str:
     """What's left of a share once a run is given its part: "" stays "" (no share)."""
     if not share:
@@ -540,7 +533,7 @@ def first_next(current: dict, waiting: int | None, failed: str, ok: bool,
     saved; busy: whether a step of the run found its vendor's turns all taken (the engine's vendor_busy), so the run
     read less than it could, and what it counted waiting can't be taken as the town's (a reader that never read
     counts nothing). Such a run counts as none of the town's runs (first_busy_runs, never reset, is left out of
-    FIRST_MOST_RUNS and FIRST_UNSIZED_RUNS), nor a stall, its share given back before the next is given one, up to
+    FIRST_MOST_RUNS and FIRST_UNSIZED_RUNS), nor a stall, its share spent as any run's, up to
     BUSY_ATTEMPTS in a row (first_busy), and the next is sent BUSY_WAIT later (next_item). One more busy run after
     those stops them, said why: never done on what a reader that never read counted."""
     n = int(current.get("first_run", 1))
@@ -552,10 +545,11 @@ def first_next(current: dict, waiting: int | None, failed: str, ok: bool,
         keep = {k: v for k, v in current.items() if k not in ("moved", "attempt", "batch_id", "not_before")}
         sized = bool(current.get("first_sized", True))
         runs = max(1, int(current.get("first_left", 1))) if sized else FIRST_UNSIZED_SPLIT
-        # The run's share given back first (it read little of what it was given for), then spread again.
-        back = {**current, **{f"first_{k}_left": share_plus(str(current[f"first_{k}_left"] or ""), str(current.get(k) or ""))
-                              for k in ("allowance_share", "backlog_share") if f"first_{k}_left" in current}}
-        return keep | next_shares(back, runs) | {
+        # The run's share isn't given back: a first run is the whole update, so its summaries may have spent it on the
+        # town's backlog while one step waited, and what they spent isn't in the run's report (the cost log keeps it,
+        # privately). The first fetches' spend stays within the dispatch's share (share_of), the next run given its
+        # part of what's left.
+        return keep | next_shares(current, runs) | {
             "run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1,
             "first_busy": int(current.get("first_busy", 0)) + 1, "first_busy_runs": busy_runs + 1}, \
             "going", f"run {n} found a vendor busy: not counted, run {n + 1} sent later"
@@ -948,6 +942,8 @@ def defer(sqs, current: dict, steps: list[str], now: float, env=os.environ, wait
              ("moved", "attempt", "batch_id", "not_before", "prefix", "batch")}
     summarized = current.get("sources") in ("", "all", "meetings", None) and (
         not current.get("steps") or any(s in summary_steps for s in current["steps"]))
+    # The summary steps read the town's saved documents from its storage and ask the model's API, neither through the
+    # vendor gate: they never come back vendor_busy themselves (busy_steps gives only fetch steps).
     fetches = list(dict.fromkeys(s for s in steps if s not in summary_steps))
     if not fetches:
         return None  # Nothing to fetch again: summary steps alone have nothing new to summarize.
@@ -1057,6 +1053,9 @@ def main() -> int:
         current = item()
         steps = busy_steps(read_report(args.report))
         if not steps or current.get("kind") != "daily":
+            return 0
+        if not [s for s in steps if s not in args.summary_step]:
+            print(f"{current['town']}: only summary steps were busy ({', '.join(steps)}); nothing put off")
             return 0
         why = defer(sqs, current, steps, time.time(), summary_steps=tuple(args.summary_step))
         if why:
