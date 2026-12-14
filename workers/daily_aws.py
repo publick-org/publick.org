@@ -130,9 +130,6 @@ GATE_WAIT = 90
 # together come back apart, at most BUSY_ATTEMPTS times.
 BUSY_WAIT = (20 * 60, 45 * 60)
 BUSY_ATTEMPTS = 8
-# The update steps a put-off item runs after the steps it was put off for: what makes the summaries and the digest's
-# subject from what they fetch (the engine's update.SOURCES; network.all_busy doesn't count them).
-SUMMARY_STEPS = ("Summarize agendas", "Write digest subject")
 LIMITS = Path(__file__).with_name("vendor-limits.json")
 # A town's first fetches: the most runs a dispatch may ask for, and how many runs in a row may leave as much waiting as
 # the run before before they stop (a reader that isn't reading what it counts).
@@ -516,21 +513,39 @@ def follow(sqs, current: dict, batch_id: str, now: float, env=os.environ) -> str
     return failed.get(current["town"])
 
 
+def next_shares(current: dict, runs: int) -> dict:
+    """The next first run's shares: what's left of the dispatch's spread over `runs`, taken off what's left. An item
+    sent before this was kept (no first_..._left) keeps its own."""
+    shares = {}
+    for k in ("allowance_share", "backlog_share"):
+        if f"first_{k}_left" in current:
+            rest = str(current[f"first_{k}_left"] or "")
+            shares |= {k: share_of(rest, runs), f"first_{k}_left": share_less(rest, share_of(rest, runs))}
+    return shares
+
+
 def first_next(current: dict, waiting: int | None, failed: str, ok: bool,
                busy: bool = False) -> tuple[dict | None, str, str]:
     """After a first item's run: (the next first item or None, the state: going, done or stopped, and why). waiting:
     what the town's readers left for a later run (None if it couldn't be read: the run stopped short of counting, or
     a source didn't answer); failed: the meeting sources the run couldn't fetch; ok: whether the run's data was
     saved; busy: whether a step of the run found its vendor's turns all taken (the engine's vendor_busy), so the run
-    read less than it could: it counts as no run of the town's, nor a stall, up to BUSY_ATTEMPTS in a row, and the
-    next is sent BUSY_WAIT later (next_item)."""
+    read less than it could, and what it counted waiting can't be taken as the town's (a reader that never read
+    counts nothing). Such a run counts as none of the town's runs (first_busy_runs, never reset, is left out of
+    FIRST_MOST_RUNS and FIRST_UNSIZED_RUNS), nor a stall, up to BUSY_ATTEMPTS in a row (first_busy), and the next is
+    sent BUSY_WAIT later (next_item), with its share of what's left of the dispatch's."""
     n = int(current.get("first_run", 1))
-    busy = busy and ok and not failed and waiting != 0 and int(current.get("first_busy", 0)) < BUSY_ATTEMPTS
-    if busy:
+    busy_runs = int(current.get("first_busy_runs", 0))
+    if busy and ok and not failed and int(current.get("first_busy", 0)) < BUSY_ATTEMPTS:
         keep = {k: v for k, v in current.items() if k not in ("moved", "attempt", "batch_id", "not_before")}
-        return keep | {"run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1,
-                       "first_busy": int(current.get("first_busy", 0)) + 1}, \
+        sized = bool(current.get("first_sized", True))
+        runs = max(1, int(current.get("first_left", 1))) if sized else FIRST_UNSIZED_SPLIT
+        return keep | next_shares(current, runs) | {
+            "run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1,
+            "first_busy": int(current.get("first_busy", 0)) + 1, "first_busy_runs": busy_runs + 1}, \
             "going", f"run {n} found a vendor busy: not counted, run {n + 1} sent later"
+    # The town's own runs: those that weren't put off by a busy vendor.
+    counted = n - busy_runs
     left = int(current.get("first_left", 1)) - 1
     by, sized = current.get("first_by", "runs"), bool(current.get("first_sized", True))
     if not ok:
@@ -538,7 +553,7 @@ def first_next(current: dict, waiting: int | None, failed: str, ok: bool,
     if failed:
         return None, "stopped", f"run {n} couldn't fetch meetings from: {failed}"
     if waiting == 0:
-        return None, "done", f"nothing left waiting after {n} runs"
+        return None, "done", f"nothing left waiting after {counted} runs"
     before = current.get("first_waiting")
     stalls = int(current.get("first_stalls", 0)) + 1 if waiting is not None and before is not None and waiting >= before \
         else 0
@@ -550,26 +565,21 @@ def first_next(current: dict, waiting: int | None, failed: str, ok: bool,
     # runs left: what's waiting, at that pace.
     if not sized and waiting is not None and current.get("first_counted") and before is not None and before > waiting:
         read = before - waiting
-        left, sized = min(math.ceil(waiting / read), FIRST_MOST_RUNS - n), True
-        sized_now = f" ({read} read a run: at most {n + left} runs)"
-    if not sized and n >= FIRST_UNSIZED_RUNS:
-        return None, "stopped", (f"after {n} runs, no two counts in a row went down, so how many more runs the backlog "
-                                 f"needs couldn't be told; {'an unknown number' if waiting is None else waiting} "
+        left, sized = min(math.ceil(waiting / read), FIRST_MOST_RUNS - counted), True
+        sized_now = f" ({read} read a run: at most {counted + left} runs)"
+    if not sized and counted >= FIRST_UNSIZED_RUNS:
+        return None, "stopped", (f"after {counted} runs, no two counts in a row went down, so how many more runs the "
+                                 f"backlog needs couldn't be told; {'an unknown number' if waiting is None else waiting} "
                                  f"still waiting")
     if left < 1:
         most = "the most asked for" if by != FIRST_BACKLOG else \
-            f"the most there may be ({FIRST_MOST_RUNS})" if n >= FIRST_MOST_RUNS else "as many as the backlog asked for"
-        return None, "stopped", (f"after {n} runs, {most}, "
+            f"the most there may be ({FIRST_MOST_RUNS})" if counted >= FIRST_MOST_RUNS else "as many as the backlog asked for"
+        return None, "stopped", (f"after {counted} runs, {most}, "
                                  f"{'an unknown number' if waiting is None else waiting} still waiting")
     keep = {k: v for k, v in current.items() if k not in ("moved", "attempt", "batch_id", "not_before")}
     # The next run's shares: what's left of the dispatch's spread over the runs left, or half of it while their
-    # number isn't known. An item sent before this was kept (no first_..._left) keeps its own.
-    runs = left if sized else FIRST_UNSIZED_SPLIT
-    shares = {}
-    for k in ("allowance_share", "backlog_share"):
-        if f"first_{k}_left" in current:
-            rest = str(current[f"first_{k}_left"] or "")
-            shares |= {k: share_of(rest, runs), f"first_{k}_left": share_less(rest, share_of(rest, runs))}
+    # number isn't known.
+    shares = next_shares(current, left if sized else FIRST_UNSIZED_SPLIT)
     return keep | shares | {"run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1, "first_busy": 0,
                             "first_left": left, "first_sized": sized, "first_counted": waiting is not None,
                             "first_waiting": waiting if waiting is not None else before, "first_stalls": stalls}, \
@@ -885,27 +895,44 @@ def renew(table, job: str, clock=time.time, tries: int = 5, alive=running) -> in
     return renewed
 
 
+def read_report(path: Path | None) -> dict:
+    """A town run's report (pipeline.network run --reports), or {} if there's none or it isn't one: a run that
+    stopped short has nothing to put off."""
+    try:
+        report = json.loads(path.read_text()) if path else {}
+    except (OSError, ValueError):
+        return {}
+    return report if isinstance(report, dict) else {}
+
+
 def busy_steps(report: dict) -> list[str]:
     """The steps of a town run's update that found every turn at their vendor taken."""
-    return [s["name"] for s in ((report.get("update") or {}).get("steps") or [])
-            if s.get("error_kind") == "vendor_busy"]
+    update = report.get("update") if isinstance(report, dict) else None
+    steps = update.get("steps") if isinstance(update, dict) else None
+    return [s["name"] for s in steps or [] if isinstance(s, dict) and s.get("error_kind") == "vendor_busy"]
 
 
-def defer(sqs, current: dict, steps: list[str], now: float, env=os.environ, wait=random.uniform) -> str | None:
-    """The town's daily item for `steps` alone, on the queue in the town's group, BUSY_WAIT later; why not, else
-    None. Its attempts count on from the item it follows."""
+def defer(sqs, current: dict, steps: list[str], now: float, env=os.environ, wait=random.uniform,
+          summary_steps: tuple[str, ...] = ()) -> str | None:
+    """The town's daily item for `steps` alone (those that found their vendor busy), on the queue in the town's
+    group, BUSY_WAIT later; why not, else None. Its attempts count on from the item it follows.
+
+    With summary_steps (the engine's network.FOLLOW_ON_STEPS, from the image the worker runs: none from an engine
+    without them), it also summarizes what it fetches, where the run it follows did (all sources or the meetings),
+    one document at a time with that run's allowance share: not a batch of its own, since the run it follows may have
+    one waiting for its collect; and no backlog share, so it summarizes only what it fetched, not the town's older
+    documents. The engine runs none of those steps when the others found their vendor busy again."""
     attempt = int(current.get("busy_attempt", 0)) + 1
     if attempt > BUSY_ATTEMPTS:
         return f"its vendor's turns were all taken {BUSY_ATTEMPTS} times after the first"
-    # It summarizes what it fetches, as the run it follows would have (SUMMARY_STEPS, where that run had them: one that
-    # fetched all sources or the meetings), one document at a time, with that run's share of the summaries'
-    # allowance: not a batch of its own, since the run it follows may have one waiting for its collect.
     keep_ = {k: v for k, v in current.items() if not k.startswith("first_") and k not in
              ("moved", "attempt", "batch_id", "not_before", "prefix", "batch")}
-    summarized = current.get("sources") in ("", "all", "meetings", None)
-    extra = [s for s in SUMMARY_STEPS if summarized and s not in steps and not current.get("steps")]
-    nxt = keep_ | {"kind": "daily", "fetch": True, "steps": [*steps, *extra] if not current.get("steps")
-                   else current["steps"], "busy_attempt": attempt, "not_before": int(now + wait(*BUSY_WAIT))}
+    summarized = current.get("sources") in ("", "all", "meetings", None) and (
+        not current.get("steps") or any(s in summary_steps for s in current["steps"]))
+    named = [*dict.fromkeys(s for s in steps if s not in summary_steps),
+             *(s for s in summary_steps if summarized)]
+    nxt = keep_ | {"kind": "daily", "fetch": True, "steps": named, "busy_attempt": attempt,
+                   "not_before": int(now + wait(*BUSY_WAIT)), "backlog_share": "0"}
     return send(sqs, env["DAILY_QUEUE_URL"], [nxt]).get(current["town"])
 
 
@@ -961,6 +988,8 @@ def main() -> int:
         sub.add_parser(name)
     b = sub.add_parser("busy")
     b.add_argument("report", type=Path, help="the town's run report (pipeline.network run --reports)")
+    b.add_argument("--summary-step", action="append", default=[],
+                   help="a step a put-off item runs after the others (the engine's network.FOLLOW_ON_STEPS)")
     m = sub.add_parser("moved")
     m.add_argument("commit", help="a later commit on main that pins the image's engine")
     f = sub.add_parser("follow")
@@ -1005,13 +1034,10 @@ def main() -> int:
         keep(sqs, table=daily_table() if os.environ.get("DAILY_TABLE") else None)
     elif args.command == "busy":
         current = item()
-        try:
-            steps = busy_steps(json.loads(args.report.read_text()))
-        except (OSError, ValueError):
-            steps = []  # no report: a run that stopped short, with nothing to put off
+        steps = busy_steps(read_report(args.report))
         if not steps or current.get("kind") != "daily":
             return 0
-        why = defer(sqs, current, steps, time.time())
+        why = defer(sqs, current, steps, time.time(), summary_steps=tuple(args.summary_step))
         if why:
             print(f"::warning::{current['town']}: {', '.join(steps)} not put off for later: {why}")
             return 1
@@ -1042,10 +1068,7 @@ def main() -> int:
             first_told(sns, os.environ.get("ALERTS_TOPIC_ARN", ""), status)
             return 0
         waiting = int(args.waiting) if args.waiting.isdigit() else None
-        try:
-            busy = bool(args.report and busy_steps(json.loads(args.report.read_text())))
-        except (OSError, ValueError):
-            busy = False
+        busy = bool(args.report and busy_steps(read_report(args.report)))
         again(sqs, daily_table(), s3, sns, current, waiting, args.failed, not args.not_saved, args.prefix, args.after,
               args.commit, busy=busy)
     elif args.command == "follow":

@@ -147,6 +147,13 @@ python -c 'from pipeline import town_data; town_data.why_not_empty' 2>/dev/null 
 # one would refuse the option, so an item for named steps waits for it, and no step is put off before it.
 named_steps=""
 python -c 'from pipeline.network import all_busy' 2>/dev/null && named_steps=1
+# The steps a put-off item runs after the others to summarize what they fetch: the image's engine's own list
+# (network.FOLLOW_ON_STEPS), none from an engine without it, which would run them, and publish, even when the others
+# found their vendor busy again.
+summary_steps=()
+if out=$(python -c 'from pipeline.network import FOLLOW_ON_STEPS; print("\n".join(FOLLOW_ON_STEPS))' 2>/dev/null); then
+  mapfile -t summary_steps <<< "$out"
+fi
 if [ "${#STEPS[@]}" != 0 ] && [ -z "$named_steps" ]; then
   give_up "The image's engine ($PUBLICK_ENGINE_VERSION) can't run named steps alone (network run --step): the steps put off for $TOWN (${STEPS[*]}) are read by its next daily run. Not run." 0
 fi
@@ -188,6 +195,19 @@ if ! town_data pull ${FIRST:+--first} 2>&1 | tee "$pulled"; then
     give_up "$TOWN has no first fetch yet: run Add a town's first fetches (add-town.yml) for it. Not run."
   fi
   give_up "$TOWN's data couldn't be pulled; not run."
+fi
+
+# A put-off item's summary steps aren't run while the town has a summaries batch waiting (the run it follows sent it,
+# for its collect): summarizing now would collect that batch first, waiting on it, and send what it hadn't finished one
+# at a time. Its documents are summarized by the collect, or the town's next run.
+if [ "${#STEPS[@]}" != 0 ] && [ -f "$data/summary-batch.json" ]; then
+  kept=()
+  for name in "${STEPS[@]}"; do
+    summary=""
+    for step in "${summary_steps[@]}"; do [ "$name" = "$step" ] && summary=1; done
+    [ -n "$summary" ] || kept+=("$name")
+  done
+  STEPS=("${kept[@]}")
 fi
 
 # The run as the towns job gives it (network.yml), with the vendors' turns taken through the gate.
@@ -302,7 +322,7 @@ first_again
 # day, those steps alone, in the town's group (daily_aws.py busy), rather than failing for the day. A first item's
 # next run reads them again anyway.
 if [ "$KIND" = daily ] && [ "${status:-0}" != 124 ] && [ -n "$named_steps" ]; then
-  aws_py busy "/tmp/reports/$FOLDER.json" || echo "::warning::$TOWN's steps put off by a busy vendor weren't queued again; the next day's run reads them." >&2
+  aws_py busy "/tmp/reports/$FOLDER.json" "${summary_steps[@]/#/--summary-step=}" || echo "::warning::$TOWN's steps put off by a busy vendor weren't queued again; the next day's run reads them." >&2
 fi
 
 aws_py finish
