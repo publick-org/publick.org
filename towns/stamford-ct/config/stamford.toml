@@ -186,6 +186,42 @@ body = "Water Pollution Control Authority"
 "WPCA Technical Committee" = "Water Pollution Control Authority Technical Committee"
 "WPCA Workforce Development Committee" = "Water Pollution Control Authority Workforce Development Committee"
 
+# The Board of Representatives' and its committees' meetings ahead, from the
+# board office's Google calendar, embedded on its website's Calendar page
+# (www.boardofreps.org/calendar.aspx): Granicus lists a meeting only once it's
+# recorded, so this lists it before. A meeting it lists is the same meeting as
+# its recording (the same board, day and time). Most of the calendar's titles
+# name a committee in words the engine reads ("Fiscal Committee", "Public
+# Health & Safety Committee", "BOR Steering Committee", "BOR Board Meeting");
+# the bodies below are the ones it doesn't. Its office closings ("Board Office
+# Closed", "BOR Office Closed") and holidays aren't meetings. Read from the day
+# the site went live: the meetings before are listed from their recordings.
+[ical_meetings]
+ical_url = "https://calendar.google.com/calendar/ical/hsb4g3ofii8v4ndpihehrl4g78%40group.calendar.google.com/public/basic.ics"
+page_url = "https://www.boardofreps.org/calendar.aspx"
+source_name = "Stamford Board of Representatives"
+since = "2026-12-13"
+board = "Board of Representatives"
+committees = [
+  "Board of Representatives Appointments Committee",
+  "Board of Representatives CHESS Committee",
+  "Board of Representatives Fiscal Committee",
+  "Board of Representatives Land Use-Urban Redevelopment Committee",
+  "Board of Representatives Legislative and Rules Committee",
+  "Board of Representatives Operations and Parks & Recreation Committee",
+  "Board of Representatives Personnel Committee",
+  "Board of Representatives Public Safety and Health Committee",
+  "Board of Representatives Steering Committee",
+  "Board of Representatives Transportation Committee",
+]
+
+[ical_meetings.bodies]
+"C.H.E.S.S. Committee" = "Board of Representatives CHESS Committee"
+"Land Use/UR Committee" = "Board of Representatives Land Use-Urban Redevelopment Committee"
+"Special Board Meeting" = "Board of Representatives"
+"Special Budget Meeting" = "Board of Representatives"
+"Office Closed" = ""
+
 # Agenda and minutes PDFs live in the network's documents bucket, not in git
 # (see pipeline/documents.py for its keys or credentials).
 [storage]
