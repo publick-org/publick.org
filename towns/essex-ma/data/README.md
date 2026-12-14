@@ -6,7 +6,7 @@ and `static/` are in the repository. Records are never deleted; changes over tim
 | Path | Contents | Source and license |
 |---|---|---|
 | `meetings/meetings.json` | One record per public meeting: board, date, time, place, status (cancelled, removed), links to its agenda and minutes, and every change since it was first seen | The town's [calendar](https://www.essexma.org/calendar.aspx) and [Agenda Center](https://www.essexma.org/AgendaCenter); [Manchester Essex Regional School District](https://www.mersd.org/school-committee/meeting-agendas) (public records) |
-| `meetings/page_status.json`, `meetings/recordings_status.json`, `meetings/status.json` | When each meetings source was last checked, for the site and the stale-data alert | Derived |
+| `meetings/minutes_status.json`, `meetings/page_status.json`, `meetings/recordings_status.json`, `meetings/status.json` | When each meetings source was last checked, for the site and the stale-data alert | Derived |
 | Agendas and minutes | Each agenda and set of minutes as the town posted it, kept in the documents bucket at `files.publick.org/essex-ma/` rather than in git | The meeting sources above (public records) |
 | `meetings/recordings.json` | Meetings' recordings, each matched to its meeting, and how far each got toward a summary | YouTube (public records); transcribed by Essex Publick |
 | `summaries/`, `summaries/es/` | AI-written summaries of agendas and minutes, and their Spanish translations, each checked against its document and labeled as AI-generated on the site | Essex Publick, from the documents above |
@@ -18,7 +18,7 @@ and `static/` are in the repository. Records are never deleted; changes over tim
 | `labor/unemployment.json` | Monthly unemployment rate for the town, with the statewide rate | [BLS Local Area Unemployment Statistics](https://www.bls.gov/lau/) (public domain) |
 | `static/essex-precincts-2022.geojson` | Voting precinct boundaries, with 2020 census population | [MassGIS (2022)](https://gis.data.mass.gov/maps/aec5130790814ace94438d3bcf23cf9a); population from the [U.S. Census Bureau](https://www.census.gov) (public domain) |
 | `place.json` | The Census Bureau's word for the place ("town"), for the site's wording | [Census TIGERweb](https://tigerweb.geo.census.gov) (public domain) |
-| `meetings/identities.json`, `run.json`, `checks.json`, `summary-batch.json` | Each meeting's identity and page address, the last daily run's record, the checks' results, and the summaries' bookkeeping | Derived |
+| `meetings/identities.json`, `run.json`, `published.json`, `checks.json`, `words.txt`, `summary-stopped-early.json` | Each meeting's identity and page address, the last daily run's record (and of the last publish since), the checks' results, the summaries' ordinary words (for the translation checks), and the summaries' bookkeeping | Derived |
 
 What Essex Publick makes here (the summaries and translations, and figures it calculates) is under
 the license in the repository's `LICENSE`; each source keeps its own terms.

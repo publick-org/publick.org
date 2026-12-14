@@ -26,10 +26,44 @@ jobs:
     if: ${{ github.actor != 'dependabot[bot]' && !contains(github.event.pull_request.labels.*.name, 'public-ok') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      # The pull request's commits, and the base branch's back to where the two meet, which is all the check's
+      # `git log base..head` and `git diff base...head` read: not the repository's whole history. With trees but
+      # no file contents (blob:none): the diff fetches the blobs it reads, in one batch, and nothing is checked out.
+      # A fork's commits are fetched by their SHA, as actions/checkout fetches them.
+      - name: The pull request's commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          COMMITS: ${{ github.event.pull_request.commits }}
+        run: |
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          # Whether what's fetched gives what a whole clone would: a merge base; none of the commits between base
+          # and head cut off at the shallow edge (a branch that merged the base branch in can reach the base
+          # branch's commits there before the base side does, and they'd count as the pull request's); and as many
+          # of them as GitHub counts (where the base branch has merge commits, a shorter path can reach an older
+          # common commit first, and give the wrong merge base).
+          complete() {
+            git merge-base "$BASE_SHA" "$HEAD_SHA" > /dev/null || return 1
+            shallow=$(git rev-parse --git-path shallow)
+            if [ -s "$shallow" ] && git rev-list "$BASE_SHA..$HEAD_SHA" | grep -qxFf "$shallow"; then return 1; fi
+            [ "$(git rev-list --count "$BASE_SHA..$HEAD_SHA")" -eq "$COMMITS" ]
+          }
+          depth=$((COMMITS + 1))
+          git fetch -q --no-tags --filter=blob:none --depth="$depth" origin "$HEAD_SHA" "$BASE_SHA"
+          # When the base branch has moved on since the pull request branched, or the branch merged it in: deepen
+          # both, doubling each time, until that holds.
+          until complete; do
+            # The whole history is fetched: what it gives is right, whatever the count.
+            if [ "$(git rev-parse --is-shallow-repository)" = false ]; then
+              git merge-base "$BASE_SHA" "$HEAD_SHA" > /dev/null && break
+              echo "::error::$BASE_SHA and $HEAD_SHA share no history."
+              exit 1
+            fi
+            git fetch -q --no-tags --filter=blob:none --deepen="$depth" origin "$HEAD_SHA" "$BASE_SHA"
+            depth=$((depth * 2))
+          done
+          echo "Fetched $(git rev-list --count "$BASE_SHA" "$HEAD_SHA") commits; $(git rev-list --count "$BASE_SHA..$HEAD_SHA") are the pull request's."
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -325,9 +325,13 @@ shows no ward map; a town with neither (Bangor) has no 311 section yet.
       launch, so the summaries begin with recent meetings (older meetings
       keep their records and documents). The month's budget and the town's own limit per
       run still apply.
-- [ ] The town's `data/README.md`, once its first fetches have run, since it
-      lists the files its data folder has: `python -m pipeline.data_readme`
-      with `PUBLICK_TOWN_DIR=towns/<town>-<state>`, in a pull request.
+- [ ] The town's `data/README.md`, which lists the files its data folder
+      has: nothing to do but merge it. The day after the town's first run
+      has saved, the **Data READMEs** workflow (`data-readme.yml`) writes it
+      with the engine's `pipeline/data_readme.py` and opens a pull request
+      from `data-readmes`, and its daily check fails until it's merged. It
+      does the same whenever a README the tool wrote drifts from what the
+      tool would write now.
 - [ ] Nothing for email: a catch-all rule in Cloudflare's Email Routing
       forwards every `@publick.org` address, the site's `contact_email`
       among them.
