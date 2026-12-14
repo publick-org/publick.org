@@ -331,23 +331,20 @@ license_url = "http://www.opendefinition.org/licenses/odc-pddl"
 wards_file = "boston-precincts-2022.geojson"
 report_url = "https://www.boston.gov/departments/boston-311"
 
-# To fill in: [recordings], once the engine release the network runs has
-# publick-engine #608 (titles of joint hearings, a subject after a colon, two
-# hearings a day), with since set to the launch date. The City Council's and
-# its committees' meetings are on the council's YouTube channel, which the
-# City Council's page links (youtube.com/user/BostonCityCouncil), titled by
-# the committee and the date ("Ways and Means on December 2, 2026", "Boston
-# City Council Meeting on December 9, 2026"); each is matched to the meeting
-# listed that day whose board its title names. No other board's recordings
-# are read.
-#
-# [recordings]
-# since = "2026-12-14"
-#
-# [[recordings.sources]]
-# platform = "youtube"
-# channel = "UCvM_2-HUTqwKkcQvLVRcMJw"
-# boards = "listed"
+# The City Council's and its committees' meetings, from the council's
+# YouTube channel, which the City Council's page links
+# (youtube.com/user/BostonCityCouncil), titled by the committee and the date
+# ("Ways and Means on December 2, 2026", "Boston City Council Meeting on
+# December 9, 2026"); each is matched to the meeting listed that day whose
+# board its title names. No other board's recordings are read. since is the
+# launch date.
+[recordings]
+since = "2026-12-14"
+
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCvM_2-HUTqwKkcQvLVRcMJw"
+boards = "listed"
 
 # School district figures from the state's education data portal (DESE).
 [schools]
@@ -380,7 +377,7 @@ local_series = "LAUCT250700000000003"
 [freshness]
 sources = [
   { label = "Meetings (boston.gov public notices)", file = "meetings/drupal_status.json", max_days = 2 },
-  { label = "311 requests (open data portal)", file = "311/status.json", max_days = 2 },
+  { label = "311 requests (open data portal)", file = "311/status.json", field = "portal_updated_at", max_days = 3 },
   { label = "311 scorecard", file = "311/scorecard.json", field = "generated_at", max_days = 2 },
 ]
 
