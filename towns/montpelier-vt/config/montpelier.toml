@@ -11,13 +11,12 @@
 # boards, commissions and committees. The City Council's own minutes aren't
 # on the portal: the City Clerk posts them in the website's Archive Center
 # ([archive]), as the Council's page says. Minutes are text PDFs. The
-# Montpelier Roxbury Public Schools board lists its meetings and its
-# committees' on a Google calendar ([ical_meetings]). It posts its agendas
-# and minutes on the district's Squarespace website, a blog post a meeting
-# whose links aren't dated, which the engine doesn't read yet, so the
-# board's meetings are listed without them. Its figures come from the state
-# ([schools]): the district is Montpelier's and Roxbury's together. ORCA Media, the local public-access station, records the
-# Council's and the boards' meetings; the Council's page links its YouTube
+# Montpelier Roxbury Public Schools board posts its agendas, minutes and
+# video links on the district's Squarespace website, a blog post a meeting
+# ([page_meetings]), and lists its meetings and its committees' on a Google
+# calendar ([ical_meetings]). Its figures come from the state ([schools]):
+# the district is Montpelier's and Roxbury's together. ORCA Media, the local
+# public-access station, records the Council's and the boards' meetings; the Council's page links its YouTube
 # playlist ([recordings]). The engine's Vermont package gives the tax rates,
 # what the property tax raises, and the average homestead tax bill, from the
 # Department of Taxes ([finance]); housing and unemployment come from the
@@ -60,7 +59,7 @@ official_site = "https://www.montpelier-vt.org"
 [[sections]]
 slug = "meetings"
 title = "Meetings"
-summary = "Every city board and committee meeting on the city's CivicClerk portal, with agendas, and minutes from January 2026 on, and the School Board's meetings."
+summary = "Every city board and committee meeting on the city's CivicClerk portal, and the School Board's, with agendas, and minutes from January 2026 on."
 status = "live"
 
 [[sections]]
@@ -154,9 +153,30 @@ exclude_pattern = '^(one time event|general)$'
 index = "Archive.aspx"
 minutes_since = "2026-01-01"
 
+# The School Board's meetings, agendas and minutes, from the Montpelier
+# Roxbury Public Schools website (Squarespace): its "2026 Agendas & Meeting
+# Documents" page lists a post a meeting, titled by its date ("12-16-2026
+# Agenda and Meeting Docs", "12-2-26 Agenda and Meeting Docs"), each linking
+# its agenda as a Google Doc and its packet as a Drive folder; its "2026
+# Minutes" page posts the minutes the same way ("11-18-2026 Minutes", a
+# Google Doc), and its "2026 Videos" page each meeting's ORCA Media video on
+# YouTube ("12-02-2026 Video Link"). Read as one list (other_pages), one
+# meeting a day, since each page names the meeting its own way. Only each
+# page's newest posts are read (about twenty, back to March 2026), not its
+# "Older Posts". The minutes of August 19, 2026 are a Google Doc that isn't
+# shared publicly, so they can't be read.
+[page_meetings]
+page_url = "https://www.mrpsvt.org/2026-agendas-meeting-documents"
+other_pages = ["https://www.mrpsvt.org/2026-minutes", "https://www.mrpsvt.org/2026-videos"]
+source_name = "Montpelier Roxbury Public Schools"
+# The first run lists meetings from here, and documents are collected from here on.
+since = "2026-01-01"
+body = "School Board"
+one_meeting_a_day = true
+
 # The School Board's meetings and its committees', with their times, from the
 # district's "School Board Meetings" Google calendar, linked from its School
-# Board page.
+# Board page, so a meeting is listed before its agenda is posted.
 [ical_meetings]
 ical_url = "https://calendar.google.com/calendar/ical/c_fcf24b06fe2feee7d62eb48aa0b9d8fb6ed853e01b455e597dac38f953846919%40group.calendar.google.com/public/basic.ics"
 page_url = "https://www.mrpsvt.org/school-board"
@@ -285,6 +305,7 @@ local_series = "LAUCT504600000000003"
 [freshness]
 sources = [
   { label = "Meetings (CivicClerk portal)", file = "meetings/status.json", max_days = 2 },
+  { label = "School Board meetings (school district website)", file = "meetings/page_status.json", max_days = 2 },
 ]
 
 # No 311 section: SeeClickFix's Montpelier place (23029) has one request, from
