@@ -9,8 +9,9 @@
 # meetings, with times and places, before the agendas are posted
 # ([meetings.civicplus]). The City Council's minutes are text PDFs. The School
 # Board posts each meeting's agenda, minutes and recording on a page of the
-# school district's Apptegy website, read as [page_meetings]; the district's
-# figures come from the state ([schools]). The city takes maintenance requests
+# school district's Apptegy website, read as [page_meetings], and its dates
+# for the year on another ([schedule_meetings]); the district's figures come
+# from the state ([schools]). The city takes maintenance requests
 # through a form on its own website, which has no public data, so there is no
 # 311 section ([absences]). The engine's Vermont package gives the tax rates,
 # what the property tax raises, and the average homestead tax bill, from the
@@ -169,8 +170,8 @@ since = "2026-01-01"
 # signed scans, which the model transcribes (four to twelve pages a meeting);
 # the draft minutes posted first are text. About half the agendas and minutes
 # are linked through Apptegy's short links (aptg.co), which the engine follows
-# to the file each redirects to, once. The district's 2026-2027 meeting dates
-# page is in the same script JSON, which [schedule_meetings] doesn't read.
+# to the file each redirects to, once. The board's next meetings come from
+# its Meeting Dates page ([schedule_meetings], below).
 [page_meetings]
 page_url = "https://www.sbschools.net/page/school-board"
 source_name = "South Burlington School District"
@@ -178,6 +179,16 @@ source_name = "South Burlington School District"
 since = "2026-01-01"
 body = "School Board"
 name_columns = ["Meeting"]
+
+# The School Board's dates for the year, from the district's Meeting Dates page
+# (Apptegy, its content in the page's script: engine v1.143.2 on), a date a
+# line with a note on some ("January 13, 2027 Extra meeting for budget"):
+# its meetings are listed before their agendas are posted on the School Board
+# page.
+[schedule_meetings]
+url = "https://www.sbschools.net/page/school-board-meeting-dates"
+source_name = "South Burlington School District"
+body = "School Board"
 
 # Agenda and minutes PDFs live in the network's documents bucket, not in git
 # (see pipeline/documents.py). Keys: STORAGE_ACCESS_KEY_ID,
