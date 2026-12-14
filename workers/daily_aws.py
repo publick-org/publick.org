@@ -14,7 +14,8 @@ and the commands its workers use.
               doesn't wait for them: each town's run record, which
               its job pushes, is what the home job reads, then or at its next run. It says how many items wait, and
               how many went to the dead-letter queue.
-    keep      (a worker) Keeps its item hidden while the run goes on, every 10 minutes, until stopped.
+    keep      (a worker) Keeps its item hidden while the run goes on, and renews its job's vendor turns, every 5 minutes
+              (KEEP_EVERY), until stopped.
     hold      (a worker stopped by a signal) Hides its item for HOLD_SECONDS, so Batch's next attempt of the job,
               not a new job, runs the town again.
     ran       (a worker, first) Exits 4 if the item has already been finished: a job given it again with a handle
@@ -43,8 +44,13 @@ and the commands its workers use.
               written, whatever the send's result; 1 if the record couldn't be written.
     gate      (the engine's PUBLICK_VENDOR_GATE) `gate acquire <vendor> <holder>` and `gate release <vendor> <holder>`:
               a turn at a vendor that limits how many towns read it at once (workers/vendor-limits.json, a vendor's
-              name to its limit), held in the daily table until released or its lease runs out. A vendor with no
-              limit of its own is limited only by how many towns run at once: nothing is asked.
+              name to its limit), held in the daily table until released or its lease runs out (LEASE_SECONDS,
+              renewed by keep while the job that took it runs, AWS_BATCH_JOB_ID, and its process too). A vendor with no limit of its own
+              is limited only by how many towns run at once: nothing is asked.
+    busy      (a worker, after a daily item's run) `busy REPORT`: the steps of the run's update (the town's report)
+              that found their vendor's turns all taken, put on the queue as the town's daily item for those steps
+              alone, BUSY_WAIT later (defer()), so a step that waits behind other towns runs later that day rather
+              than failing it.
 
 The item, a JSON object: kind (daily, collect, publish, first), town (its folder), commit (this repository's, on main, whose
 workers/ the job runs), run (the workflow run that sent it), and the run's options: fetch, deploy, sources, sample,
@@ -83,6 +89,7 @@ import json
 import math
 import os
 import random
+import socket
 import sys
 import time
 from datetime import datetime, timezone
@@ -98,7 +105,8 @@ IMAGE_EVERY = 30
 # How long an item stays hidden after each keep: past the next keep, so a worker that stops keeping it (killed)
 # gives it back soon after.
 KEEP_SECONDS = 1800
-KEEP_EVERY = 600
+# Every 5 minutes: the vendor turns a job holds (renew()) outlast two missed renewals of their LEASE_SECONDS.
+KEEP_EVERY = 300
 # How long a stopped worker's item stays hidden for Batch's next attempt: a Spot instance's replacement can wait.
 HOLD_SECONDS = 3 * 3600
 # How long a finished item's record is kept: longer than the queue keeps an item (4 days).
@@ -111,10 +119,18 @@ COLLECT_ATTEMPTS = 8
 # sent (an item that went to the dead-letter queue): past the queue's four days would be too long, a day too short
 # for a backlog.
 QUEUED_HOURS = 30
-# A turn at a vendor: given back by the process at its end, or let go when its lease runs out (a process killed
-# before it gave it back), past the longest step's timeout. A wait for one gives up before the engine's 20 minutes.
-LEASE_SECONDS = 3 * 3600
-GATE_WAIT = 15 * 60
+# A turn at a vendor: given back by the process at its end, or let go when its lease runs out. The lease is short,
+# and kept up while the job runs by its keeper (keep(), every KEEP_EVERY), which renews each turn its job holds: a job
+# killed outright (a Spot interruption, Batch's timeout) stops renewing, and its turn is free within LEASE_SECONDS,
+# not hours. A wait for one is short: a step that finds no turn is put off for later (BUSY_WAIT), so a job doesn't
+# hold its slot waiting.
+LEASE_SECONDS = 20 * 60
+GATE_WAIT = 90
+# A step that found every turn at its vendor taken (the engine's error_kind vendor_busy) isn't failed for the day: the
+# town's run is put off, that step alone (the engine's --step), BUSY_WAIT later, at random within it so towns put off
+# together come back apart, at most BUSY_ATTEMPTS times.
+BUSY_WAIT = (20 * 60, 45 * 60)
+BUSY_ATTEMPTS = 8
 LIMITS = Path(__file__).with_name("vendor-limits.json")
 # A town's first fetches: the most runs a dispatch may ask for, and how many runs in a row may leave as much waiting as
 # the run before before they stop (a reader that isn't reading what it counts).
@@ -261,7 +277,8 @@ def dedup(item: dict) -> str:
     batch = hashlib.sha256(item["batch_id"].encode()).hexdigest()[:10] + "-" if item.get("batch_id") else ""
     moved_to = "m" if item.get("moved") else ""
     run = f"f{item['first_run']}" if item.get("first_run") else ""
-    return f"{item['run']}-{item['kind']}-{batch}{item.get('attempt', 0)}{moved_to}{run}-{item['town']}"[:128]
+    busy = f"b{item['busy_attempt']}" if item.get("busy_attempt") else ""
+    return f"{item['run']}-{item['kind']}-{batch}{item.get('attempt', 0)}{moved_to}{run}{busy}-{item['town']}"[:128]
 
 
 def send(sqs, queue: str, items: list[dict]) -> dict[str, str]:
@@ -415,7 +432,7 @@ def item() -> dict:
     return json.loads(os.environ["ITEM"])
 
 
-def keep(sqs, env=os.environ, sleep=time.sleep, rounds: int | None = None) -> None:
+def keep(sqs, env=os.environ, sleep=time.sleep, rounds: int | None = None, table=None) -> None:
     n = 0
     while rounds is None or n < rounds:
         try:
@@ -423,6 +440,11 @@ def keep(sqs, env=os.environ, sleep=time.sleep, rounds: int | None = None) -> No
                                           VisibilityTimeout=KEEP_SECONDS)
         except Exception as e:  # past SQS's 12 hours, or the network: the run goes on; the feeder won't start a
             print(f"::warning::the item couldn't be kept hidden ({type(e).__name__})")  # second job while it runs
+        if table is not None and env.get("AWS_BATCH_JOB_ID"):
+            try:
+                renew(table, env["AWS_BATCH_JOB_ID"])
+            except Exception as e:  # the turn runs out at its lease, and the step's next request is refused then
+                print(f"::warning::the job's vendor turns couldn't be renewed ({type(e).__name__})")
         n += 1
         sleep(KEEP_EVERY)
 
@@ -467,7 +489,14 @@ def moved(table, current: dict, commit: str, now: float) -> tuple[dict | None, s
         return None, "no later commit"
     mark = table.get_item(Key={"key": f"queued:{group(current['kind'], current['town'])}"},
                           ConsistentRead=True).get("Item")
-    if not mark or mark.get("run") != current["run"] or int(mark.get("until", 0)) < now:
+    live = mark and int(mark.get("until", 0)) >= now
+    if current.get("busy_attempt"):
+        # A put-off item has no mark of its own (the run it follows took the town's away when it finished): it's
+        # moved unless a later send has marked the town, which runs it whole.
+        if live and mark.get("run") != current["run"]:
+            return None, "a later send has marked the town: it runs the town, these steps included"
+        return {**current, "commit": commit, "moved": True}, ""
+    if not live or mark.get("run") != current["run"]:
         return None, "the town's queued mark isn't this item's run any more: a later send runs the town"
     return {**current, "commit": commit, "moved": True}, ""
 
@@ -485,19 +514,55 @@ def follow(sqs, current: dict, batch_id: str, now: float, env=os.environ) -> str
     return failed.get(current["town"])
 
 
-def first_next(current: dict, waiting: int | None, failed: str, ok: bool) -> tuple[dict | None, str, str]:
+def next_shares(current: dict, runs: int) -> dict:
+    """The next first run's shares: what's left of the dispatch's spread over `runs`, taken off what's left. An item
+    sent before this was kept (no first_..._left) keeps its own."""
+    shares = {}
+    for k in ("allowance_share", "backlog_share"):
+        if f"first_{k}_left" in current:
+            rest = str(current[f"first_{k}_left"] or "")
+            shares |= {k: share_of(rest, runs), f"first_{k}_left": share_less(rest, share_of(rest, runs))}
+    return shares
+
+
+def first_next(current: dict, waiting: int | None, failed: str, ok: bool,
+               busy: bool = False) -> tuple[dict | None, str, str]:
     """After a first item's run: (the next first item or None, the state: going, done or stopped, and why). waiting:
     what the town's readers left for a later run (None if it couldn't be read: the run stopped short of counting, or
     a source didn't answer); failed: the meeting sources the run couldn't fetch; ok: whether the run's data was
-    saved."""
-    n, left = int(current.get("first_run", 1)), int(current.get("first_left", 1)) - 1
+    saved; busy: whether a step of the run found its vendor's turns all taken (the engine's vendor_busy), so the run
+    read less than it could, and what it counted waiting can't be taken as the town's (a reader that never read
+    counts nothing). Such a run counts as none of the town's runs (first_busy_runs, never reset, is left out of
+    FIRST_MOST_RUNS and FIRST_UNSIZED_RUNS), nor a stall, its share spent as any run's, up to
+    BUSY_ATTEMPTS in a row (first_busy), and the next is sent BUSY_WAIT later (next_item). One more busy run after
+    those stops them, said why: never done on what a reader that never read counted."""
+    n = int(current.get("first_run", 1))
+    busy_runs = int(current.get("first_busy_runs", 0))
+    if busy and ok and not failed and int(current.get("first_busy", 0)) >= BUSY_ATTEMPTS:
+        # Never done on a count a reader that never read gave: the chain stops, said why.
+        return None, "stopped", f"a vendor was busy {BUSY_ATTEMPTS + 1} runs in a row, the last run {n}"
+    if busy and ok and not failed:
+        keep = {k: v for k, v in current.items() if k not in ("moved", "attempt", "batch_id", "not_before")}
+        sized = bool(current.get("first_sized", True))
+        runs = max(1, int(current.get("first_left", 1))) if sized else FIRST_UNSIZED_SPLIT
+        # The run's share isn't given back: a first run is the whole update, so its summaries may have spent it on the
+        # town's backlog while one step waited, and what they spent isn't in the run's report (the cost log keeps it,
+        # privately). The first fetches' spend stays within the dispatch's share (share_of), the next run given its
+        # part of what's left.
+        return keep | next_shares(current, runs) | {
+            "run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1,
+            "first_busy": int(current.get("first_busy", 0)) + 1, "first_busy_runs": busy_runs + 1}, \
+            "going", f"run {n} found a vendor busy: not counted, run {n + 1} sent later"
+    # The town's own runs: those that weren't put off by a busy vendor.
+    counted = n - busy_runs
+    left = int(current.get("first_left", 1)) - 1
     by, sized = current.get("first_by", "runs"), bool(current.get("first_sized", True))
     if not ok:
         return None, "stopped", f"run {n} didn't save the town's data"
     if failed:
         return None, "stopped", f"run {n} couldn't fetch meetings from: {failed}"
     if waiting == 0:
-        return None, "done", f"nothing left waiting after {n} runs"
+        return None, "done", f"nothing left waiting after {counted} runs"
     before = current.get("first_waiting")
     stalls = int(current.get("first_stalls", 0)) + 1 if waiting is not None and before is not None and waiting >= before \
         else 0
@@ -509,27 +574,22 @@ def first_next(current: dict, waiting: int | None, failed: str, ok: bool) -> tup
     # runs left: what's waiting, at that pace.
     if not sized and waiting is not None and current.get("first_counted") and before is not None and before > waiting:
         read = before - waiting
-        left, sized = min(math.ceil(waiting / read), FIRST_MOST_RUNS - n), True
-        sized_now = f" ({read} read a run: at most {n + left} runs)"
-    if not sized and n >= FIRST_UNSIZED_RUNS:
-        return None, "stopped", (f"after {n} runs, no two counts in a row went down, so how many more runs the backlog "
-                                 f"needs couldn't be told; {'an unknown number' if waiting is None else waiting} "
+        left, sized = min(math.ceil(waiting / read), FIRST_MOST_RUNS - counted), True
+        sized_now = f" ({read} read a run: at most {counted + left} runs)"
+    if not sized and counted >= FIRST_UNSIZED_RUNS:
+        return None, "stopped", (f"after {counted} runs, no two counts in a row went down, so how many more runs the "
+                                 f"backlog needs couldn't be told; {'an unknown number' if waiting is None else waiting} "
                                  f"still waiting")
     if left < 1:
         most = "the most asked for" if by != FIRST_BACKLOG else \
-            f"the most there may be ({FIRST_MOST_RUNS})" if n >= FIRST_MOST_RUNS else "as many as the backlog asked for"
-        return None, "stopped", (f"after {n} runs, {most}, "
+            f"the most there may be ({FIRST_MOST_RUNS})" if counted >= FIRST_MOST_RUNS else "as many as the backlog asked for"
+        return None, "stopped", (f"after {counted} runs, {most}, "
                                  f"{'an unknown number' if waiting is None else waiting} still waiting")
     keep = {k: v for k, v in current.items() if k not in ("moved", "attempt", "batch_id", "not_before")}
     # The next run's shares: what's left of the dispatch's spread over the runs left, or half of it while their
-    # number isn't known. An item sent before this was kept (no first_..._left) keeps its own.
-    runs = left if sized else FIRST_UNSIZED_SPLIT
-    shares = {}
-    for k in ("allowance_share", "backlog_share"):
-        if f"first_{k}_left" in current:
-            rest = str(current[f"first_{k}_left"] or "")
-            shares |= {k: share_of(rest, runs), f"first_{k}_left": share_less(rest, share_of(rest, runs))}
-    return keep | shares | {"run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1,
+    # number isn't known.
+    shares = next_shares(current, left if sized else FIRST_UNSIZED_SPLIT)
+    return keep | shares | {"run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1, "first_busy": 0,
                             "first_left": left, "first_sized": sized, "first_counted": waiting is not None,
                             "first_waiting": waiting if waiting is not None else before, "first_stalls": stalls}, \
         "going", f"run {n} done, {'an unknown number' if waiting is None else waiting} waiting{sized_now}: " \
@@ -537,13 +597,16 @@ def first_next(current: dict, waiting: int | None, failed: str, ok: bool) -> tup
 
 
 def next_item(current: dict, waiting: int | None, failed: str, ok: bool, commit: str, after: float,
-              now: float) -> tuple[dict | None, str, str]:
+              now: float, busy: bool = False, wait=random.uniform) -> tuple[dict | None, str, str]:
     """first_next()'s next item, at the commit given (if any), and not before `after` (a collect queued behind this
-    one: the next waits for it): the same for its first send and a retry's."""
-    nxt, state, why = first_next(current, waiting, failed, ok)
+    one: the next waits for it), nor, after a run that found a vendor busy, BUSY_WAIT from now: the same for its
+    first send and a retry's."""
+    nxt, state, why = first_next(current, waiting, failed, ok, busy)
     if nxt is not None:
         if commit:
             nxt["commit"] = commit
+        if int(nxt.get("first_busy", 0)) > int(current.get("first_busy", 0)):
+            after = max(after, now + wait(*BUSY_WAIT))
         if after > now:
             nxt["not_before"] = int(after)
     return nxt, state, why
@@ -602,7 +665,7 @@ def handed_on(table, current: dict) -> int | None:
 
 
 def again(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, ok: bool, prefix: str,
-          after: float = 0, commit: str = "", env=os.environ, now=None) -> str:
+          after: float = 0, commit: str = "", env=os.environ, now=None, busy: bool = False) -> str:
     """After a first item's run: the next item sent with the mark, or the first fetches' end written and told. Returns
     the state. after: the earliest the next item may run (a collect queued behind this one: the next waits for it);
     commit: the network's commit the next runs at (main's latest), if given. Any error ends them, said so."""
@@ -615,20 +678,20 @@ def again(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, 
             if later == n + 1:
                 # The mark is the next run's but its send may not have happened (the job stopped between the two):
                 # sent again, with the same dedup id, so a copy already on the queue is dropped or found done.
-                nxt, _, _ = next_item(current, waiting, failed, ok, commit, after, now)
+                nxt, _, _ = next_item(current, waiting, failed, ok, commit, after, now, busy)
                 if nxt is None:
                     # This retry ends them (its run decided otherwise): the mark handed to a run that won't come is
                     # let go, and the end written and told as any.
                     unmark(table, {"kind": current["kind"], "town": current["town"],
                                    "run": f"{str(current['run']).split('~')[0]}~{later}"})
                     return first_after(sqs, table, s3, sns, current, waiting, failed, ok, prefix, after, commit, env,
-                                       now, queue, handed)
+                                       now, queue, handed, busy)
                 if (not_sent := send(sqs, queue, [nxt]).get(current["town"])):
                     print(f"First fetches of {current['town']}: run {later} sent again: {not_sent}", file=sys.stderr)
             print(f"First fetches of {current['town']}: run {later} was sent already (this job is a retry); nothing more.")
             return "going"
         return first_after(sqs, table, s3, sns, current, waiting, failed, ok, prefix, after, commit, env, now,
-                           queue, handed)
+                           queue, handed, busy)
     except Exception as e:  # botocore's errors: the first fetches end, written and told, rather than stop unsaid
         if handed.get("nxt") is not None and not handed.get("sent"):
             try:
@@ -655,8 +718,8 @@ def error_code(e: Exception) -> str:
 
 
 def first_after(sqs, table, s3, sns, current: dict, waiting: int | None, failed: str, ok: bool, prefix: str,
-                after: float, commit: str, env, now: float, queue: str, handed: dict) -> str:
-    nxt, state, why = next_item(current, waiting, failed, ok, commit, after, now)
+                after: float, commit: str, env, now: float, queue: str, handed: dict, busy: bool = False) -> str:
+    nxt, state, why = next_item(current, waiting, failed, ok, commit, after, now, busy)
     if nxt is not None:
         if not hand_over(table, current, nxt, now):
             nxt, state, why = None, "stopped", "another run of the town was queued: run the first fetches again after it"
@@ -763,18 +826,29 @@ def limits() -> dict[str, int]:
     return json.loads(LIMITS.read_text()) if LIMITS.exists() else {}
 
 
-def acquire(table, vendor: str, holder: str, limit: int, clock=time.time, sleep=time.sleep) -> bool:
+def live(found: dict, now: float) -> tuple[dict[str, int], dict[str, str]]:
+    """A vendor item's holders whose lease hasn't run out, and the job each was taken by."""
+    holders = {h: int(e) for h, e in (found.get("holders") or {}).items() if int(e) > now}
+    return holders, {h: j for h, j in (found.get("jobs") or {}).items() if h in holders}
+
+
+def acquire(table, vendor: str, holder: str, limit: int, clock=time.time, sleep=time.sleep,
+            job: str | None = None) -> bool:
     """A turn at the vendor, waiting up to GATE_WAIT for one; True once taken. The vendor's item holds each holder's
-    lease's end and a version, so two workers that read it at once can't both take its last turn."""
+    lease's end, the job that took it (renew()), and a version, so two workers that read it at once can't both take
+    its last turn."""
+    job = os.environ.get("AWS_BATCH_JOB_ID", "") if job is None else job
     deadline = clock() + GATE_WAIT
     key = f"vendor:{vendor}"
     while True:
         now = clock()
         found = table.get_item(Key={"key": key}, ConsistentRead=True).get("Item") or {}
-        holders = {h: int(e) for h, e in (found.get("holders") or {}).items() if int(e) > now}
+        holders, jobs = live(found, now)
         if holder in holders or len(holders) < limit:
             holders[holder] = int(now + LEASE_SECONDS)
-            if write(table, key, holders, found.get("version")):
+            if job:
+                jobs[holder] = job
+            if write(table, key, holders, found.get("version"), jobs):
                 return True
             continue  # another worker wrote first: read again
         if now >= deadline:
@@ -786,16 +860,104 @@ def release(table, vendor: str, holder: str, clock=time.time, tries: int = 5) ->
     key = f"vendor:{vendor}"
     for _ in range(tries):
         found = table.get_item(Key={"key": key}, ConsistentRead=True).get("Item") or {}
-        holders = {h: int(e) for h, e in (found.get("holders") or {}).items() if h != holder and int(e) > clock()}
-        if write(table, key, holders, found.get("version")):
+        holders, jobs = live(found, clock())
+        holders.pop(holder, None)
+        jobs.pop(holder, None)
+        if write(table, key, holders, found.get("version"), jobs):
             return
 
 
-def write(table, key: str, holders: dict[str, int], version) -> bool:
+def running(holder: str, host: str | None = None) -> bool:
+    """Whether a holder (the engine's VendorGate: "<host>:<pid>:<id>") is a process still running on this machine.
+    A step's process killed at its timeout never gives its turn back (atexit isn't run), and a job's earlier attempt
+    (the same job id, after a Spot interruption) ran on another machine: neither is renewed."""
+    name, _, rest = holder.partition(":")
+    pid = rest.partition(":")[0]
+    if name != (host or socket.gethostname()) or not pid.isdigit():
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def renew(table, job: str, clock=time.time, tries: int = 5, alive=running) -> int:
+    """Each turn the job holds, at each vendor given a limit, whose process still runs, renewed for LEASE_SECONDS
+    from now; how many."""
+    renewed = 0
+    for vendor in limits():
+        key = f"vendor:{vendor}"
+        for _ in range(tries):
+            now = clock()
+            found = table.get_item(Key={"key": key}, ConsistentRead=True).get("Item") or {}
+            holders, jobs = live(found, now)
+            mine = [h for h, j in jobs.items() if j == job and alive(h)]
+            if not mine:
+                break
+            holders.update({h: int(now + LEASE_SECONDS) for h in mine})
+            if write(table, key, holders, found.get("version"), jobs):
+                renewed += len(mine)
+                break
+    return renewed
+
+
+def read_report(path: Path | None) -> dict:
+    """A town run's report (pipeline.network run --reports), or {} if there's none or it isn't one: a run that
+    stopped short has nothing to put off."""
+    try:
+        report = json.loads(path.read_text()) if path else {}
+    except (OSError, ValueError):
+        return {}
+    return report if isinstance(report, dict) else {}
+
+
+def busy_steps(report: dict) -> list[str]:
+    """The steps of a town run's update that found every turn at their vendor taken; none from a report that isn't
+    shaped as one."""
+    update = report.get("update") if isinstance(report, dict) else None
+    steps = update.get("steps") if isinstance(update, dict) else None
+    if not isinstance(steps, list):
+        return []
+    return [s["name"] for s in steps if isinstance(s, dict) and isinstance(s.get("name"), str)
+            and s.get("error_kind") == "vendor_busy"]
+
+
+def defer(sqs, current: dict, steps: list[str], now: float, env=os.environ, wait=random.uniform,
+          summary_steps: tuple[str, ...] = ()) -> str | None:
+    """The town's daily item for `steps` alone (those that found their vendor busy), on the queue in the town's
+    group, BUSY_WAIT later; why not, else None. Its attempts count on from the item it follows.
+
+    With summary_steps (the engine's network.FOLLOW_ON_STEPS, from the image the worker runs: none from an engine
+    without them), it also summarizes what it fetches, where the run it follows did (all sources or the meetings),
+    one document at a time with that run's allowance share: not a batch of its own, since the run it follows may have
+    one waiting for its collect; and no backlog share, so it summarizes only what it fetched, not the town's older
+    documents. The engine runs none of those steps when the others found their vendor busy again."""
+    attempt = int(current.get("busy_attempt", 0)) + 1
+    if attempt > BUSY_ATTEMPTS:
+        return f"its vendor's turns were all taken {BUSY_ATTEMPTS} times after the first"
+    keep_ = {k: v for k, v in current.items() if not k.startswith("first_") and k not in
+             ("moved", "attempt", "batch_id", "not_before", "prefix", "batch")}
+    summarized = current.get("sources") in ("", "all", "meetings", None) and (
+        not current.get("steps") or any(s in summary_steps for s in current["steps"]))
+    # The summary steps read the town's saved documents from its storage and ask the model's API, neither through the
+    # vendor gate: they never come back vendor_busy themselves (busy_steps gives only fetch steps).
+    fetches = list(dict.fromkeys(s for s in steps if s not in summary_steps))
+    if not fetches:
+        return None  # Nothing to fetch again: summary steps alone have nothing new to summarize.
+    named = [*fetches, *(s for s in summary_steps if summarized)]
+    nxt = keep_ | {"kind": "daily", "fetch": True, "steps": named, "busy_attempt": attempt,
+                   "not_before": int(now + wait(*BUSY_WAIT)), "backlog_share": "0"}
+    return send(sqs, env["DAILY_QUEUE_URL"], [nxt]).get(current["town"])
+
+
+def write(table, key: str, holders: dict[str, int], version, jobs: dict[str, str] | None = None) -> bool:
     """The vendor's holders, if no one wrote since `version` was read; False if someone did."""
     try:
         table.put_item(
-            Item={"key": key, "holders": holders, "version": int(version or 0) + 1},
+            Item={"key": key, "holders": holders, "version": int(version or 0) + 1, **({"jobs": jobs} if jobs else {})},
             ConditionExpression="attribute_not_exists(#k)" + (" OR version = :v" if version is not None else ""),
             ExpressionAttributeNames={"#k": "key"},
             **({"ExpressionAttributeValues": {":v": version}} if version is not None else {}))
@@ -841,6 +1003,10 @@ def main() -> int:
                         f"backlog needs, at most {FIRST_MOST_RUNS} (one town: add-town.yml's)")
     for name in ("keep", "hold", "ran", "finish"):
         sub.add_parser(name)
+    b = sub.add_parser("busy")
+    b.add_argument("report", type=Path, help="the town's run report (pipeline.network run --reports)")
+    b.add_argument("--summary-step", action="append", default=[],
+                   help="a step a put-off item runs after the others (the engine's network.FOLLOW_ON_STEPS)")
     m = sub.add_parser("moved")
     m.add_argument("commit", help="a later commit on main that pins the image's engine")
     f = sub.add_parser("follow")
@@ -854,6 +1020,8 @@ def main() -> int:
     a.add_argument("--after", type=float, default=0, help="the earliest the next item may run (epoch seconds)")
     a.add_argument("--prefix", default="", help="the town's prefix in the town data bucket")
     a.add_argument("--commit", default="", help="the network's commit the next run is at (main's latest)")
+    a.add_argument("--report", type=Path, help="the run's report: a step that found its vendor busy (busy_steps) "
+                   "makes the run count as none of the first fetches' runs")
     e = sub.add_parser("ended")
     e.add_argument("why")
     e.add_argument("--prefix", default="")
@@ -880,7 +1048,20 @@ def main() -> int:
     if args.command == "dispatch":
         return dispatch(args, sqs, daily_table(), boto3.client("ecr", config=config))
     if args.command == "keep":
-        keep(sqs)
+        keep(sqs, table=daily_table() if os.environ.get("DAILY_TABLE") else None)
+    elif args.command == "busy":
+        current = item()
+        steps = busy_steps(read_report(args.report))
+        if not steps or current.get("kind") != "daily":
+            return 0
+        if not [s for s in steps if s not in args.summary_step]:
+            print(f"{current['town']}: only summary steps were busy ({', '.join(steps)}); nothing put off")
+            return 0
+        why = defer(sqs, current, steps, time.time(), summary_steps=tuple(args.summary_step))
+        if why:
+            print(f"::warning::{current['town']}: {', '.join(steps)} not put off for later: {why}")
+            return 1
+        print(f"{current['town']}: {', '.join(steps)} put off for later (their vendor's turns were all taken)")
     elif args.command == "hold":
         hold(sqs)
     elif args.command == "ran":
@@ -907,8 +1088,9 @@ def main() -> int:
             first_told(sns, os.environ.get("ALERTS_TOPIC_ARN", ""), status)
             return 0
         waiting = int(args.waiting) if args.waiting.isdigit() else None
+        busy = bool(args.report and busy_steps(read_report(args.report)))
         again(sqs, daily_table(), s3, sns, current, waiting, args.failed, not args.not_saved, args.prefix, args.after,
-              args.commit)
+              args.commit, busy=busy)
     elif args.command == "follow":
         batch_id = str(json.loads(args.batch_file.read_text()).get("id") or "")
         why = follow(sqs, item(), batch_id, time.time()) if batch_id else "the batch file names no batch"

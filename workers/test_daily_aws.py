@@ -443,5 +443,264 @@ class AlertsSend(unittest.TestCase):
             self.assertEqual(d.alerts("salem.example", self.record, env={}, at="2026-12-14T10:05:00+00:00"), 1)
 
 
+class VendorLimits(unittest.TestCase):
+    def test_limits_are_named_as_the_engine_asks(self):
+        # The engine asks the gate by its vendor's or host's name, lower case, anything but letters, digits and dots
+        # made a hyphen (pipeline/http.py gate_slug): a key written otherwise would never be asked for.
+        for vendor, limit in d.limits().items():
+            self.assertRegex(vendor, r"^[a-z0-9.]+(-[a-z0-9.]+)*$")
+            self.assertTrue(isinstance(limit, int) and limit >= 1, vendor)
+        # The Open Meetings portal's reader's own vendor name (its Reader), one town at a time.
+        self.assertEqual(d.limits().get("opengov"), 1)
+
+
+class VendorTable:
+    """The daily table's vendor items, written only over the version last read, as DynamoDB's condition does."""
+
+    def __init__(self):
+        self.items = {}
+
+    def get_item(self, Key, ConsistentRead=True):
+        return {"Item": json.loads(json.dumps(self.items[Key["key"]]))} if Key["key"] in self.items else {}
+
+    def put_item(self, Item, ConditionExpression=None, ExpressionAttributeNames=None, ExpressionAttributeValues=None):
+        current = self.items.get(Item["key"])
+        if current is not None and (ExpressionAttributeValues or {}).get(":v") != current["version"]:
+            raise Conditional()
+        self.items[Item["key"]] = json.loads(json.dumps(Item))
+
+
+class Clock:
+    def __init__(self, t=1_000_000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, seconds):
+        self.t += seconds
+
+
+class VendorGate(unittest.TestCase):
+    def setUp(self):
+        self.table, self.clock = VendorTable(), Clock()
+        self.conditional = d.conditional_failed
+        d.conditional_failed = lambda e: isinstance(e, Conditional)
+        self.limits = d.limits
+        d.limits = lambda: {"opengov": 1}
+
+    def tearDown(self):
+        d.conditional_failed = self.conditional
+        d.limits = self.limits
+
+    def take(self, holder, job):
+        return d.acquire(self.table, "opengov", holder, 1, clock=self.clock, sleep=self.clock.sleep, job=job)
+
+    def test_a_turn_is_kept_while_its_job_runs_and_freed_soon_after_it_stops(self):
+        self.assertTrue(self.take("a", "job-1"))
+        # Its job's keeper renews it every KEEP_EVERY: past the lease, it's still held.
+        for _ in range(6):
+            self.clock.t += d.KEEP_EVERY
+            self.assertEqual(d.renew(self.table, "job-1", clock=self.clock, alive=lambda h: True), 1)
+        self.assertFalse(self.take("b", "job-2"))
+        # The job is killed: no more renewals, and the turn is free within the lease, not hours.
+        self.clock.t += d.LEASE_SECONDS - d.GATE_WAIT + 1
+        self.assertTrue(self.take("b", "job-2"))
+        self.assertLess(d.LEASE_SECONDS, 3600)
+        # Another job's keeper renews nothing of it.
+        self.assertEqual(d.renew(self.table, "job-1", clock=self.clock, alive=lambda h: True), 0)
+
+    def test_a_dead_process_turn_isnt_renewed(self):
+        import os
+        import socket
+        here = socket.gethostname()
+        self.assertTrue(d.running(f"{here}:{os.getpid()}:abc"))
+        self.assertFalse(d.running(f"other-machine:{os.getpid()}:abc"))
+        self.assertFalse(d.running(f"{here}:999999999:abc"))
+        # A step killed at its timeout left its turn: its job's keeper doesn't keep it up.
+        self.assertTrue(self.take(f"{here}:999999999:abc", "job-1"))
+        self.assertEqual(d.renew(self.table, "job-1", clock=self.clock), 0)
+        self.clock.t += d.LEASE_SECONDS + 1
+        self.assertTrue(self.take("b", "job-2"))
+
+    def test_release_lets_the_next_town_in(self):
+        self.assertTrue(self.take("a", "job-1"))
+        d.release(self.table, "opengov", "a", clock=self.clock)
+        self.assertTrue(self.take("b", "job-2"))
+        self.assertEqual(self.table.items["vendor:opengov"]["jobs"], {"b": "job-2"})
+
+
+class Sent:
+    def __init__(self):
+        self.sent = []
+
+    def send_message_batch(self, QueueUrl, Entries):
+        self.sent += [json.loads(e["MessageBody"]) | {"_dedup": e["MessageDeduplicationId"]} for e in Entries]
+        return {}
+
+
+class PutOff(unittest.TestCase):
+    report = {"update": {"steps": [
+        {"name": "Fetch meetings", "ok": True},
+        {"name": "Fetch Open Meetings portal meetings", "ok": False, "error_kind": "vendor_busy"},
+        {"name": "Fetch BoardBook meetings", "ok": False, "error_kind": "timeout"}]}}
+    item = {"kind": "daily", "town": "pawtucket-ri", "commit": "abc", "run": "77", "fetch": True, "deploy": True,
+            "sources": "", "sample": True, "force": False, "batch": True, "allowance_share": "0.02",
+            "backlog_share": "0.01"}
+    # The engine's network.FOLLOW_ON_STEPS, as daily-town.sh reads them from the image.
+    summary = ("Summarize agendas", "Write digest subject")
+
+    def test_busy_steps(self):
+        self.assertEqual(d.busy_steps(self.report), ["Fetch Open Meetings portal meetings"])
+        self.assertEqual(d.busy_steps({"update": None}), [])
+
+    def test_a_busy_step_is_put_off_alone_and_later(self):
+        sqs, env = Sent(), {"DAILY_QUEUE_URL": "q"}
+        steps = d.busy_steps(self.report)
+        self.assertIsNone(d.defer(sqs, self.item, steps, 1000.0, env=env, wait=lambda a, b: a,
+                                  summary_steps=self.summary))
+        [nxt] = sqs.sent
+        self.assertEqual((nxt["kind"], nxt["steps"], nxt["busy_attempt"], nxt["not_before"]),
+                         ("daily", ["Fetch Open Meetings portal meetings", *self.summary], 1, 1000 + d.BUSY_WAIT[0]))
+        self.assertTrue(nxt["deploy"] and nxt["fetch"])
+        # It summarizes what it fetches, one at a time with the run's allowance share: no batch of its own, since the
+        # run it follows may have one waiting for its collect, and no backlog share, so only what it fetched.
+        self.assertNotIn("batch", nxt)
+        self.assertEqual((nxt["allowance_share"], nxt["backlog_share"]), ("0.02", "0"))
+        # Its own id: not taken for the item it follows, nor for its own later attempts.
+        self.assertNotEqual(nxt["_dedup"], d.dedup(self.item))
+        nxt.pop("_dedup")
+        d.defer(sqs, nxt, steps, 2000.0, env=env, wait=lambda a, b: b, summary_steps=self.summary)
+        self.assertEqual(sqs.sent[-1]["busy_attempt"], 2)
+        self.assertEqual(sqs.sent[-1]["steps"], nxt["steps"])
+        self.assertNotEqual(sqs.sent[-1]["_dedup"], d.dedup(nxt))
+        # At most BUSY_ATTEMPTS.
+        last = dict(nxt, busy_attempt=d.BUSY_ATTEMPTS)
+        self.assertIn("taken", d.defer(sqs, last, steps, 3000.0, env=env))
+
+
+    def test_a_run_of_figures_alone_isnt_summarized_again(self):
+        sqs = Sent()
+        d.defer(sqs, dict(self.item, sources="figures"), ["Fetch tax bill"], 1000.0, env={"DAILY_QUEUE_URL": "q"},
+                summary_steps=self.summary)
+        self.assertEqual(sqs.sent[0]["steps"], ["Fetch tax bill"])
+
+    def test_an_engine_without_follow_on_steps_gets_no_summary_steps(self):
+        sqs = Sent()
+        d.defer(sqs, self.item, ["Fetch Open Meetings portal meetings"], 1000.0, env={"DAILY_QUEUE_URL": "q"})
+        self.assertEqual(sqs.sent[0]["steps"], ["Fetch Open Meetings portal meetings"])
+
+    def test_summary_steps_alone_arent_put_off(self):
+        sqs = Sent()
+        self.assertIsNone(d.defer(sqs, self.item, ["Summarize agendas"], 1000.0, env={"DAILY_QUEUE_URL": "q"},
+                                  summary_steps=self.summary))
+        self.assertEqual(sqs.sent, [])
+
+    def test_put_off_again_sends_only_the_busy_steps(self):
+        # A put-off item for two steps, one of which read this time: the next is for the one still busy.
+        sqs, env = Sent(), {"DAILY_QUEUE_URL": "q"}
+        current = dict(self.item, busy_attempt=1, steps=["Fetch Open Meetings portal meetings",
+                                                         "Fetch BoardBook meetings", *self.summary])
+        d.defer(sqs, current, ["Fetch BoardBook meetings"], 1000.0, env=env, summary_steps=self.summary)
+        self.assertEqual(sqs.sent[0]["steps"], ["Fetch BoardBook meetings", *self.summary])
+        # One sent without summary steps (a summaries batch was waiting) isn't given them later either.
+        d.defer(sqs, dict(current, steps=["Fetch BoardBook meetings"]), ["Fetch BoardBook meetings"], 2000.0, env=env,
+                summary_steps=self.summary)
+        self.assertEqual(sqs.sent[1]["steps"], ["Fetch BoardBook meetings"])
+
+    def test_a_report_that_isnt_one(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            for text in ("[1, 2]", "not json", '{"update": ["x"]}', '{"update": {"steps": ["x"]}}',
+                         '{"update": {"steps": {"name": "x"}}}', '{"update": {"steps": "x"}}',
+                         '{"update": {"steps": [{"error_kind": "vendor_busy"}]}}',
+                         '{"update": {"steps": [{"name": 3, "error_kind": "vendor_busy"}]}}'):
+                path = Path(folder) / "report.json"
+                path.write_text(text)
+                self.assertEqual(d.busy_steps(d.read_report(path)), [])
+            self.assertEqual(d.read_report(Path(folder) / "none.json"), {})
+
+
+class MarkTable:
+    def __init__(self, mark=None):
+        self.mark = mark
+
+    def get_item(self, Key, ConsistentRead=True):
+        return {"Item": self.mark} if self.mark else {}
+
+
+class PutOffMoved(unittest.TestCase):
+    item = {"kind": "daily", "town": "pawtucket-ri", "commit": "abc", "run": "77", "busy_attempt": 2,
+            "steps": ["Fetch Open Meetings portal meetings"]}
+
+    def test_a_put_off_item_moves_to_a_newer_commit_without_a_mark(self):
+        # The run it follows took the town's mark away when it finished.
+        new, why = d.moved(MarkTable(), self.item, "def", 1000.0)
+        self.assertEqual((new["commit"], new["moved"], new["steps"]), ("def", True, self.item["steps"]))
+        # A later send has marked the town: it runs the town whole, these steps included.
+        later = {"run": "78", "until": 5000}
+        self.assertIsNone(d.moved(MarkTable(later), self.item, "def", 1000.0)[0])
+        # A daily item without busy_attempt still needs its own mark, as before.
+        plain = {k: v for k, v in self.item.items() if k not in ("busy_attempt", "steps")}
+        self.assertIsNone(d.moved(MarkTable(), plain, "def", 1000.0)[0])
+        self.assertIsNotNone(d.moved(MarkTable({"run": "77", "until": 5000}), plain, "def", 1000.0)[0])
+
+
+class FirstFetchesBusy(unittest.TestCase):
+    item = {"kind": "first", "town": "providence-ri", "run": "R", "first_run": 3, "first_left": 10,
+            "first_by": "backlog", "first_sized": True, "first_waiting": 500, "first_stalls": 1, "first_counted": True}
+
+    def test_a_run_that_met_a_busy_vendor_counts_as_none(self):
+        nxt, state, why = d.next_item(self.item, 500, "", True, "", 0, 1000.0, busy=True, wait=lambda a, b: a)
+        self.assertEqual(state, "going")
+        # Not a run of the town's (first_left as it was), nor a stall; its own run id; BUSY_WAIT later.
+        self.assertEqual((nxt["first_run"], nxt["first_left"], nxt["first_stalls"], nxt["first_waiting"]), (4, 10, 1, 500))
+        self.assertEqual((nxt["run"], nxt["first_busy"], nxt["not_before"]), ("R~4", 1, 1000 + d.BUSY_WAIT[0]))
+        # The same count again, without busy: a stall, as before (the second in a row stops them).
+        self.assertEqual(d.first_next(nxt, 500, "", True)[1], "stopped")
+        # A run that read after: the busy count starts again.
+        after = d.first_next(nxt, 400, "", True)[0]
+        self.assertEqual((after["first_busy"], after["first_left"]), (0, 9))
+
+    def test_a_busy_run_that_counts_nothing_waiting_isnt_done(self):
+        # A reader that never read (its vendor busy) counts nothing: not the town's backlog read.
+        nxt, state, _ = d.first_next(self.item, 0, "", True, busy=True)
+        self.assertEqual((state, nxt["first_busy"]), ("going", 1))
+
+    def test_busy_runs_arent_counted_toward_the_most_runs(self):
+        # Run 4 of a town that met a busy vendor in 3 of them: an unsized run counts 1 of FIRST_UNSIZED_RUNS.
+        item = dict(self.item, first_run=d.FIRST_UNSIZED_RUNS + 2, first_busy_runs=3, first_sized=False,
+                    first_counted=False, first_busy=0)
+        nxt, state, why = d.first_next(item, 450, "", True)
+        self.assertEqual(state, "going", why)
+        tired = dict(item, first_busy_runs=0)
+        self.assertEqual(d.first_next(tired, 450, "", True)[1], "stopped")
+        busy, _, _ = d.first_next(item, 450, "", True, busy=True)
+        self.assertEqual(busy["first_busy_runs"], 4)
+        # Never reset: still there after a run that reads.
+        self.assertEqual(d.first_next(busy, 400, "", True)[0]["first_busy_runs"], 4)
+
+    def test_a_busy_run_spends_its_share_as_any_run(self):
+        # A first run is the whole update: its summaries may have spent its share while one step waited. Nothing is
+        # given back, so the first fetches never spend more than the dispatch's share.
+        rest, given = "0.08", "0.02"  # a share as it is written: what's left, and this run's part
+        item = dict(self.item, first_allowance_share_left=rest, allowance_share=given, first_left=4)
+        nxt, _, _ = d.first_next(item, 500, "", True, busy=True)
+        self.assertEqual((nxt["allowance_share"], nxt["first_allowance_share_left"]),
+                         (d.share_of(rest, 4), d.share_less(rest, d.share_of(rest, 4))))
+        spent = float(given)
+        for _ in range(d.BUSY_ATTEMPTS):
+            spent += float(nxt["allowance_share"])
+            nxt = d.first_next(nxt, 500, "", True, busy=True)[0] or nxt
+        self.assertLessEqual(spent, float(rest) + float(given) + 1e-9)
+
+    def test_busy_runs_past_busy_attempts_stop_never_done(self):
+        tired = dict(self.item, first_busy=d.BUSY_ATTEMPTS)
+        for waiting in (0, 450, None):
+            nxt, state, why = d.next_item(tired, waiting, "", True, "", 0, 1000.0, busy=True)
+            self.assertEqual((nxt, state), (None, "stopped"))
+            self.assertIn("busy", why)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -184,19 +184,23 @@ source_name = "Montpelier Roxbury Public Schools"
 since = "2026-01-01"
 board = "School Board"
 
-# The calendar's names: "MRPS School Board Meeting", and its committees'
-# ("Policy Committee Meeting", "Operations Committee", "MRPS Superintendent
-# Evaluation Committee Meeting", "Negotiations Committee Meeting", and the
-# Equity and Engagement Committee's, written four ways, "E&E Committee
-# Meeting" among them).
+# The board's committees, each the calendar's events that name it ("Policy
+# Committee Meeting", "MRPS Policy Committee School Board Meeting",
+# "Operations Committee", "MRPS Superintendent Evaluation Committee
+# Meeting", "Equity & Engagement Committee"), whatever else the title
+# says; an event naming none of them and naming the board ("MRPS School
+# Board Meeting", "Annual MRPS School Board Planning Meeting") is the
+# board's.
+committees = [
+  "School Board Policy Committee",
+  "School Board Operations Committee",
+  "School Board Superintendent Evaluation Committee",
+  "School Board Negotiations Committee",
+  "School Board Equity and Engagement Committee",
+]
+
+# The Equity and Engagement Committee's short name, "E&E Committee Meeting".
 [ical_meetings.bodies]
-"School Board Meeting" = "School Board"
-"Policy Committee" = "School Board Policy Committee"
-"Operations Committee" = "School Board Operations Committee"
-"Superintendent Evaluation Committee" = "School Board Superintendent Evaluation Committee"
-"Negotiations Committee" = "School Board Negotiations Committee"
-"Equity and Engagement Committee" = "School Board Equity and Engagement Committee"
-"Equity & Engagement Committee" = "School Board Equity and Engagement Committee"
 "E&E Committee" = "School Board Equity and Engagement Committee"
 
 # Agenda and minutes PDFs live in the network's documents bucket, not in git

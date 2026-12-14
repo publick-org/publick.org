@@ -61,6 +61,10 @@ for share in ("allowance_share", "backlog_share"):
 attempt = item.get("attempt", 0)
 if not isinstance(attempt, int):
     raise SystemExit(f"Not an attempt: {attempt!r}")
+# A daily item put off for some steps alone (daily_aws.py busy): the engine's update steps, by name.
+steps = item.get("steps") or []
+if not (isinstance(steps, list) and all(isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9 ,'()/-]{1,80}", n) for n in steps)):
+    raise SystemExit(f"Not a list of steps: {steps!r}")
 values = {"FOLDER": town, "KIND": kind, "NETWORK_COMMIT": item.get("commit", ""), "SOURCES": sources,
           "FETCH": "1" if item.get("fetch") else "", "DEPLOY": "1" if item.get("deploy") else "",
           "SAMPLE": "1" if item.get("sample") else "", "FORCE": "1" if item.get("force") else "",
@@ -68,6 +72,7 @@ values = {"FOLDER": town, "KIND": kind, "NETWORK_COMMIT": item.get("commit", "")
           "BACKLOG_SHARE": str(item.get("backlog_share") or ""), "ATTEMPT": str(attempt),
           "FIRST": "1" if kind == "first" else "", "PREFIX": str(item.get("prefix") or "")}
 print("\n".join(f"{k}={shlex.quote(v)}" for k, v in values.items()))
+print("STEPS=(" + " ".join(shlex.quote(n) for n in steps) + ")")
 PY
 ); then
   give_up "The item can't be read."
@@ -138,6 +143,20 @@ print(town_data.prefix(load_config(DEFAULT_TOWN)))') || PREFIX=""
 # without it would publish the town before its data passes the launch check.
 safe_first=""
 python -c 'from pipeline import town_data; town_data.why_not_empty' 2>/dev/null && safe_first=1
+# The engine runs named steps alone (pipeline.network run --step) from the release with network.all_busy: an older
+# one would refuse the option, so an item for named steps waits for it, and no step is put off before it.
+named_steps=""
+python -c 'from pipeline.network import all_busy' 2>/dev/null && named_steps=1
+# The steps a put-off item runs after the others to summarize what they fetch: the image's engine's own list
+# (network.FOLLOW_ON_STEPS), none from an engine without it, which would run them, and publish, even when the others
+# found their vendor busy again.
+summary_steps=()
+if out=$(python -c 'from pipeline.network import FOLLOW_ON_STEPS; print("\n".join(FOLLOW_ON_STEPS))' 2>/dev/null); then
+  mapfile -t summary_steps <<< "$out"
+fi
+if [ "${#STEPS[@]}" != 0 ] && [ -z "$named_steps" ]; then
+  give_up "The image's engine ($PUBLICK_ENGINE_VERSION) can't run named steps alone (network run --step): the steps put off for $TOWN (${STEPS[*]}) are read by its next daily run. Not run." 0
+fi
 if [ -n "$FIRST" ]; then
   [ -n "$safe_first" ] || give_up "The image's engine ($PUBLICK_ENGINE_VERSION) has no safe --first (town_data.why_not_empty): a town's first fetches wait for one that does. Not run."
   python -c 'from pipeline.network import launch_held' 2>/dev/null ||
@@ -178,6 +197,21 @@ if ! town_data pull ${FIRST:+--first} 2>&1 | tee "$pulled"; then
   give_up "$TOWN's data couldn't be pulled; not run."
 fi
 
+# A put-off item's summary steps aren't run while the town has a summaries batch waiting (the run it follows sent it,
+# for its collect): summarizing now would collect that batch first, waiting on it, and send what it hadn't finished one
+# at a time. Its documents are summarized by the collect, or the town's next run.
+if [ "${#STEPS[@]}" != 0 ] && [ -f "$data/summary-batch.json" ]; then
+  kept=()
+  for name in "${STEPS[@]}"; do
+    summary=""
+    for step in "${summary_steps[@]}"; do [ "$name" = "$step" ] && summary=1; done
+    [ -n "$summary" ] || kept+=("$name")
+  done
+  STEPS=("${kept[@]}")
+  # Nothing left to run (an item of summary steps alone): finished unrun, not run as a whole daily run.
+  [ "${#STEPS[@]}" != 0 ] || give_up "$TOWN's put-off steps were summary steps alone, with a summaries batch waiting: nothing to run." 0
+fi
+
 # The run as the towns job gives it (network.yml), with the vendors' turns taken through the gate.
 export PUBLICK_VENDOR_GATE="python3 $root/workers/daily_aws.py gate"
 if [ -n "$ALLOWANCE_SHARE" ]; then
@@ -192,6 +226,7 @@ case "$KIND" in
   daily | first)
     [ -n "$FETCH" ] && args+=(--fetch)
     [ -n "$SOURCES" ] && [ "$SOURCES" != all ] && args+=(--sources "$SOURCES")
+    for name in "${STEPS[@]}"; do args+=(--step "$name"); done
     [ -n "$FORCE" ] && args+=(--force)
     [ -n "$SAMPLE" ] && args+=(--sample-checks)
     ;;
@@ -262,7 +297,8 @@ PY
     [ "$(git -C "$root" show FETCH_HEAD:engine-version 2>/dev/null | tr -d '[:space:]')" = "${PUBLICK_ENGINE_VERSION:-}" ]; then
     head=$(git -C "$root" rev-parse FETCH_HEAD)
   fi
-  if ! aws_py again --waiting "$waiting" --failed "$failed" --after "$after" --prefix "$PREFIX" ${head:+--commit "$head"}; then
+  if ! aws_py again --waiting "$waiting" --failed "$failed" --after "$after" --prefix "$PREFIX" ${head:+--commit "$head"} \
+      --report "/tmp/reports/$FOLDER.json"; then
     aws_py ended "run $(python3 -c 'import json, os; print(json.loads(os.environ["ITEM"]).get("first_run", 1))') ended, but whether the first fetches go on couldn't be decided (daily_aws.py again failed)" --prefix "$PREFIX" || true
   fi
   first_decided=1
@@ -279,10 +315,17 @@ town_data push || give_up "$TOWN's run finished but its data couldn't be pushed.
 
 # Summaries sent as a batch are collected once it's due: a collect, behind this item in the town's group.
 followed=""
-if [ "$KIND" != publish ] && [ -n "$BATCH" ] && [ -f "$data/summary-batch.json" ]; then
+if [ "$KIND" != publish ] && [ -n "$BATCH" ] && [ "${#STEPS[@]}" = 0 ] && [ -f "$data/summary-batch.json" ]; then
   if aws_py follow "$data/summary-batch.json"; then followed=1; else status=1; fi
 fi
 first_again
+
+# A daily run's steps that found their vendor's turns all taken (other towns reading it) are put off to later the same
+# day, those steps alone, in the town's group (daily_aws.py busy), rather than failing for the day. A first item's
+# next run reads them again anyway.
+if [ "$KIND" = daily ] && [ "${status:-0}" != 124 ] && [ -n "$named_steps" ]; then
+  aws_py busy "/tmp/reports/$FOLDER.json" "${summary_steps[@]/#/--summary-step=}" || echo "::warning::$TOWN's steps put off by a busy vendor weren't queued again; the next day's run reads them." >&2
+fi
 
 aws_py finish
 

@@ -28,7 +28,9 @@ rest for a person (the engine's `pipeline/new_town.py`):
   Center, and its calendars, by name) or has a CivicClerk portal; two or
   three minutes files, and whether they're scans; SeeClickFix's places named
   for the town. It stops at a browser check, and at a meeting platform the
-  engine doesn't read, and says so.
+  engine doesn't read, and says so. It asks the school district's site (the
+  homepage's link to it, or `--school-site`) once, and says when it answers
+  with a browser check, and when it's Finalsite's.
 - **Steps 2 and 3:** the BLS series and the Census place in any state, and
   the state's own codes for `[finance]` and `[schools]` (the engine's
   `pipeline/states/<state>/lookups.py`): the DLS name and DOR code and DESE
@@ -83,7 +85,11 @@ left. Then publish (step 7).
       board's Diligent Community, BoardBook or SharpSchool pages; the engine's
       `docs/configuration.md` lists every reader, each a `[<source>_meetings]`
       table. Not yet: BoardDocs, nested Drive folders; leave the board out
-      and say so in the pull request.
+      and say so in the pull request. A Finalsite district's site answers
+      with a browser check since December 2026, so nothing on it reads: use
+      the city clerk's posting of the School Committee where there is one
+      (Malden's and Lowell's listings carry it); otherwise leave the board
+      out and say so.
 - [ ] **Minutes.** Download two or three. A scanned PDF (no text to select)
       is transcribed by the model; note how many pages a year that would
       be. Minutes as Word files aren't read.
