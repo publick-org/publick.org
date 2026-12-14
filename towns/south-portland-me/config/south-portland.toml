@@ -75,7 +75,7 @@ status = "live"
 slug = "budget"
 title = "City budget"
 nav = "Budget"
-summary = "The city's tax rate and what the property tax raises, compared with Maine's other towns, and the average single-family tax bill."
+summary = "The city's tax rate and what the property tax raises, compared with Maine's other towns."
 status = "live"
 
 [[sections]]
@@ -287,16 +287,15 @@ doe_district = "South Portland Public Schools"
 district_name = "South Portland Public Schools"
 
 # Tax rate, property tax, and the city's budget (pipeline/states/me/), from
-# Maine Revenue Services' figures, where the city is "SOUTH PORTLAND"; the
-# average single-family bill is calculated from them and the Maine GeoLibrary's
-# parcel table, where South Portland is GEOCODE 05220 and codes its
-# single-family homes 1010, "SINGLE FAM" in the city's assessing database
-# (gis.vgsi.com/southportlandme). The city's own budget books are in its
-# Archive Center (Municipal Budgets).
+# Maine Revenue Services' figures, where the city is "SOUTH PORTLAND". There's
+# no average single-family tax bill: South Portland's rows in the Maine
+# GeoLibrary's parcel table (GEOCODE 05220) have land values but no building
+# values, so its homes' assessed values can't be added up, and the tax bill's
+# keys (megis_geocode, single_family_use) are left out, as for Portland,
+# Westbrook, and Biddeford. The city's own budget books are in its Archive
+# Center (Municipal Budgets).
 [finance]
 mrs_municipality = "South Portland"
-megis_geocode = "05220"
-single_family_use = ["1010"]
 budget_documents_url = "https://www.southportland.gov/Archive.aspx?AMID=46"
 
 # Housing: Census building permits (state and place FIPS codes), American
