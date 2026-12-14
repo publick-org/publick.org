@@ -126,8 +126,9 @@ source_name = "City of Boston"
 since = "2026-09-01"
 # The council's joint hearings are titled "City Council Committees on Public
 # Safety and Criminal Justice and Government Operations Hearing", some without
-# "Joint".
-joint_pattern = '\bjoint\b|\bcommittees\b'
+# "Joint", or "City Council Committee on Arts, Culture, ... and Committee on
+# Government Operations Hearing".
+joint_pattern = '\bjoint\b|\bcommittees\b|\bcommittee on\b.*\band\s+(?:the\s+)?committee on\b'
 exclude_pattern = 'Charter School|Charter Public|Boston Prep\b|KIPP|Collegiate|UP Academy|DSNCS|Boston Arts Academy|School Site Council|Massachusetts Development|Massachusetts Association|MassDOT|MassHire|Mass\. Department|Commonwealth of|Middlesex Canal|Homeland Security Region|County Conservation District|Conservation Districts|State Hospital CAC|Neighborhood Council|Cannabis Establishment|Marijuana|Abutters|Community Outreach|Early Voted Ballots|Ballot Processing|Voting Machine Testing|Department Testing|Election Warrants|Election Officer|Member Vacancy|Tree Removal|OPM (Selection|Shortlist)|Schematic Report|Design Program|Boston Gas|Property Owners|Public Utilities|Entertainment (Application|Informational|Violation)'
 
 # Words in the notices' titles -> boards. The council's committees are named
