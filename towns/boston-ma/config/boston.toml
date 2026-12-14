@@ -125,15 +125,16 @@ governing_body = "City Council"
 site_url = "https://www.boston.gov"
 page_url = "https://www.boston.gov/public-notices"
 source_name = "City of Boston"
-# Meetings and agendas are collected from here on, the first of the month
-# summaries begin with.
-since = "2026-09-01"
+# Meetings and agendas are collected from here on, the first of the year;
+# summaries begin later ([summaries] since). The council's roll calls are
+# placed at the meetings recorded from here on.
+since = "2026-01-01"
 # The council's joint hearings are titled "City Council Committees on Public
 # Safety and Criminal Justice and Government Operations Hearing", some without
 # "Joint", or "City Council Committee on Arts, Culture, ... and Committee on
 # Government Operations Hearing".
 joint_pattern = '\bjoint\b|\bcommittees\b|\bcommittee on\b.*\band\s+(?:the\s+)?committee on\b'
-exclude_pattern = 'Charter School|Charter Public|Boston Prep\b|KIPP|Collegiate|UP Academy|DSNCS|Boston Arts Academy|School Site Council|Massachusetts Development|Massachusetts Association|MassDOT|MassHire|Mass\. Department|Commonwealth of|Middlesex Canal|Homeland Security Region|County Conservation District|Conservation Districts|State Hospital CAC|Neighborhood Council|Cannabis Establishment|Marijuana|Abutters|Community Outreach|Early Voted Ballots|Ballot Processing|Voting Machine Testing|Department Testing|Election Warrants|Election Officer|Member Vacancy|Tree Removal|OPM (Selection|Shortlist)|Schematic Report|Design Program|Boston Gas|Property Owners|Public Utilities|Entertainment (Application|Informational|Violation)'
+exclude_pattern = 'Charter School|Charter Public|Boston Prep\b|KIPP|Collegiate|UP Academy|DSNCS|Boston Arts Academy|School Site Council|Massachusetts Development|Massachusetts Association|MassDOT|Office of Outdoor Advertising|MassHire|Mass\. Department|Commonwealth of|Middlesex Canal|Homeland Security Region|County Conservation District|Conservation Districts|State Hospital CAC|Neighborhood Council|Cannabis Establishment|Marijuana|Abutters|Community Outreach|Early Voted Ballots|Ballot Processing|Voting Machine Testing|Department Testing|Election Warrants|Election Officer|Member Vacancy|Tree Removal|OPM (Selection|Shortlist)|Schematic Report|Design Program|Boston Gas|Property Owners|Public Utilities|Entertainment (Application|Informational|Violation)'
 
 # Words in the notices' titles -> boards. The council's committees are named
 # by their own words, so a joint hearing's title, which names the second
@@ -219,6 +220,7 @@ exclude_pattern = 'Charter School|Charter Public|Boston Prep\b|KIPP|Collegiate|U
 "Election Commissioners" = "Board of Election Commissioners"
 "Elections Commissioners" = "Board of Election Commissioners"
 "Finance Commission" = "Boston Finance Commission"
+"City of Boston Finance Meeting" = "Boston Finance Commission"
 "Retirement Board Meeting" = "Boston Retirement Board"
 "Retirement Board Administrative Session" = "Boston Retirement Board"
 "Water and Sewer Commission" = "Boston Water and Sewer Commission"
@@ -242,7 +244,7 @@ exclude_pattern = 'Charter School|Charter Public|Boston Prep\b|KIPP|Collegiate|U
 page_url = "https://www.boston.gov/departments/inspectional-services/zoning-board-appeal"
 school = false
 source_name = "City of Boston"
-since = "2026-09-01"
+since = "2026-01-01"
 body = "Zoning Board of Appeal"
 sections = '^meeting minutes$|^full board meeting videos$'
 one_meeting_a_day = true
@@ -257,7 +259,7 @@ meetings_folder = "19_k-3D0kns_n13G0cq0XzdDLgOLsDAO3"
 posted_on = "the Conservation Commission's Google Drive folder"
 school = false
 source_name = "City of Boston"
-since = "2026-09-01"
+since = "2026-01-01"
 body = "Conservation Commission"
 #
 # To fill in: the City Council's minutes, which need an engine reader for the
