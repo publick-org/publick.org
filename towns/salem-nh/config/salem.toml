@@ -1,0 +1,222 @@
+# Site configuration for Salem, New Hampshire. Everything town-specific lives
+# here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Started on 2026-12-14 by the engine's helper (python -m pipeline.new_town),
+# from Londonderry's config.
+#
+# Salem's website runs on CivicPlus. Its boards post agendas and minutes in
+# the Agenda Center: the Town Council (an agenda, and its materials as a
+# separate packet), the Budget Committee, the Planning Board, the Zoning
+# Board of Adjustment and the town's other boards and committees. The boards'
+# own calendars list their meetings before the agendas are posted, with times
+# and places ([meetings.civicplus]). Agendas and minutes are text PDFs.
+#
+# The School Board isn't read. The Salem School District (SAU 57) posts its
+# agendas and minutes on one page of its ParentSquare website
+# (www.sau57.org/meetings-agendas), each linked by its month, day and kind
+# ("December 8 Regular Meeting"), with the year only in the school-year
+# headings above them ("2026-27 Meeting Notices & Agendas"), and agendas and
+# minutes told apart by their section, not their label. The engine's page
+# reader ([page_meetings]) takes a meeting's date, year included, from its
+# link's label, so it can't read this page. The district's "School Board
+# Portal" is a LibGuides guide, which no reader takes either.
+#
+# No recordings run: see the note after [summaries] below. There is no 311
+# section: the town takes service requests through forms on its website,
+# which publish no data (the About page's absences). Its tax rate and tax
+# bill are New Hampshire's (the engine's pipeline/states/nh/), and so are its
+# school figures.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Salem Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Salem "
+domain = "salem-nh.publick.org"
+tagline = "Public data on how Salem, New Hampshire decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to town government in Salem, New Hampshire"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "salem-nh@publick.org"
+user_agent = "salem-nh.publick.org (+https://salem-nh.publick.org/about/)"
+
+# From the town website's stylesheets (www.salemnh.gov): its most used color
+# (76 uses), and a darker shade of it; the most used of another hue (29 uses);
+# primary_soft a light tint of primary. Each passes every pair in the engine's
+# site/color-pairs.toml (python -m pipeline.contrast; on white, 9.4, 15.0, 5.1
+# to 1).
+[site.colors]
+primary = "#38475e"
+primary_dark = "#1f2734"
+primary_soft = "#ebedef"
+accent = "#687248"
+
+[town]
+name = "Salem"
+state_abbr = "NH"
+official_site = "https://www.salemnh.gov"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "Every town board and committee meeting on the town's calendars and in its Agenda Center, with agendas, and minutes from January 2026 on."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "The Salem School District's state test results, cost per pupil and graduation rate, with the state's."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "Town budget"
+nav = "Budget"
+summary = "The town's property tax rate and where the tax goes, what it raises per resident, and the average single-family tax bill."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "salem-nh"
+
+# Public meetings, from the town's calendars and its Agenda Center. The Town
+# Council is the town's governing body.
+[meetings]
+base_url = "https://www.salemnh.gov"
+archive_url = "https://www.salemnh.gov/AgendaCenter"
+archive_name = "town's Agenda Center"
+governing_body = "Town Council"
+# The town's site resets some connections (5 of the helper's); a slower pace
+# and the client's retries help. Its robots.txt asks for 10 seconds between
+# requests, which the engine's client keeps to.
+request_delay = 5.0
+max_event_pages = 40
+
+# The town's calendars, read month by month: the meetings the town lists
+# before their agendas are posted, with their times and places. Read: the
+# calendars whose events, over the last three months and the next three,
+# were mostly meetings (each board has its own). Not read, with no meetings
+# in that time: 275th Anniversary Commission Calendar, Building Committee,
+# Capital Improvement Program (CIP) Committee, Communications Committee,
+# Community Events, Depot Village Advisory Committee (DVAC), Energy
+# Committee, Historic District Commission, Joint Loss Management Committee,
+# Master Plan Steering Committee, Museum Committee, Police Department
+# Building Committee, Road Committee, Senior Center, Town Holiday, Trustees of
+# Trust Fund; and the Main Calendar, one of whose five events was a meeting.
+[meetings.civicplus]
+calendars = ["Budget Committee", "Conservation Commission", "Economic Development Committee", "Ethics Committee", "Finance Committee", "Municipal Buildings Advisory Committee (MBAC)", "Planning Board", "Recreation Advisory Committee", "Town Council", "Transfer Station Study Committee", "Zoning Board"]
+# Some of their events aren't meetings: only titles with a word for a public
+# body (the engine's list, fetch_meetings.BOARD_WORD) are kept.
+boards_only = true
+# A meeting on the calendar and in the Agenda Center is shown once.
+
+# Calendar names renamed to the board's usual name, the Agenda Center's.
+[meetings.aliases]
+"MBAC Committee" = "Municipal Buildings Advisory Committee"
+
+[meetings.agenda_center]
+base_url = "https://www.salemnh.gov"
+# The first run lists meetings from here, and minutes are collected from here
+# on.
+since = "2026-01-01"
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "salem-nh"
+
+# The town's data folder is kept in the town data bucket alone, not in git: each run pulls it
+# from the bucket and saves it there (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+# Its README.md and static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its daily runs, by workers on AWS Batch (workers/daily-town.sh), not by
+# GitHub jobs. No recordings run: see the note after [summaries] below.
+[runs]
+daily = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history.
+[summaries]
+since = "2026-09-14"
+
+# No [recordings] yet: the Town Council's and the boards' meetings are
+# recorded by Salem Community Television (SCTV-17), whose videos are on its
+# Cablecast site (salem.cablecast.tv), linked from the Agenda Center. They
+# aren't read for this town yet; a [recordings] table with a Cablecast
+# source, and recordings = "aws" in [runs], add them.
+
+# Schools: the New Hampshire Department of Education's statewide figures.
+[schools]
+doe_district = "Salem"
+district_name = "Salem School District"
+
+# Tax rate, property tax, and the average single-family tax bill
+# (pipeline/states/nh/), from the New Hampshire DRA's tax rates in the
+# engine's yearly statewide figures and NH GRANIT's parcel map. The town's
+# budgets, a book a year, are in the Archive Center's "Finance - Budgets".
+[finance]
+dra_municipality = "Salem"
+budget_documents_url = "https://www.salemnh.gov/Archive.aspx?AMID=40"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids). Salem is a Census county
+# subdivision, Salem town (33-015-66660).
+[housing]
+bps_mcd = "66660"
+census_geo = "06000US3301566660"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CS3366660000000, Salem town, NH). Town rates are not seasonally adjusted;
+# the state series is shown for context.
+[labor]
+local_series = "LAUCS336666000000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (Agenda Center)", file = "meetings/status.json", max_days = 2 },
+]
+
+# The About page's "What this site doesn't cover". No 311 section: the town
+# takes service requests through its website's Request Tracker ("Report a
+# Concern") and Form Center ("Report a Problem"), which publish no data, and
+# SeeClickFix has no place named for it.
+[absences]
+311 = "The town takes service requests through forms on its own website, whose requests aren't made public, so there's no data to show."
+officials = "Salem's elected officials aren't listed here yet."
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]
