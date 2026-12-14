@@ -1,0 +1,350 @@
+# Site configuration for Providence, Rhode Island. Everything town-specific
+# lives here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Started by the engine's helper (python -m pipeline.new_town), which found
+# the city's WordPress events calendar, and finished by hand; the calendar's
+# events aren't the boards' meetings.
+#
+# The City Clerk posts the City Council's, the School Board's and the city's
+# boards' meetings, with their agendas, minutes and videos, on a Granicus IQM2
+# portal (providenceri.iqm2.com), which the site reads ([iqm2_meetings]). The
+# few city bodies it doesn't list file their notices, agendas and minutes with
+# the Secretary of State's Open Meetings portal, as every Rhode Island public
+# body does, and are read from there ([opengov_meetings]). The city takes
+# service requests through its own PVD311 system (311.providenceri.gov), which
+# has no public data, so the site has no 311 section ([absences]). Tax rates
+# and levy are from the Division of Municipal Finance ([finance]; Rhode Island
+# has no tax bill source), school figures from the Department of Education
+# ([schools]), and housing and unemployment from the Census and BLS, as for
+# every town.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Providence Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Providence "
+domain = "providence-ri.publick.org"
+tagline = "Public data on how Providence, Rhode Island decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to city government in Providence, Rhode Island"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "providence-ri@publick.org"
+user_agent = "providence-ri.publick.org (+https://providence-ri.publick.org/about/)"
+
+# From the city website's stylesheets (providenceri.gov, its figpress-child
+# theme): its most used color, a dark teal (#10475a, 10.1 to 1 on white), the
+# same teal darkened, a light tint of it, and its orange (#e57025) darkened to
+# pass (4.6 to 1).
+[site.colors]
+primary = "#10475a"
+primary_dark = "#0b313e"
+primary_soft = "#eaf2f5"
+accent = "#bc5716"
+
+[town]
+name = "Providence"
+state_abbr = "RI"
+official_site = "https://www.providenceri.gov"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "When the City Council, its committees, the city's boards and commissions, and the School Board meet, from the City Clerk's meeting portal, with agendas, and minutes from July 2026 on."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Graduation, attendance, state test results, and spending per pupil compared with the state."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "City budget"
+nav = "Budget"
+summary = "The city's property tax rates, what the property tax raises, and property tax per resident, compared with the state."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The mayor and the City Council, by office and by ward, and how to reach them."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# What the site doesn't cover, on the About page.
+[absences]
+311 = "The city takes service requests through its own PVD311 system, which has no public data."
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "providence-ri"
+
+# Public meetings: the City Clerk's IQM2 portal, and the Open Meetings portal
+# for the bodies it doesn't list (below).
+[meetings]
+governing_body = "City Council"
+calendar_url = "https://providenceri.iqm2.com/Citizens/Calendar.aspx"
+archive_url = "https://providenceri.iqm2.com/Citizens/Default.aspx"
+archive_name = "City Clerk's meeting portal"
+
+# Agenda and minutes PDFs, in the network's documents bucket.
+[storage]
+prefix = "providence-ri"
+
+# The town's data folder is kept in the town data bucket alone, not in git: each run pulls it
+# from the bucket and saves it there (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+# Its README.md and static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its daily runs by workers on AWS Batch (workers/daily-town.sh), not by
+# GitHub jobs. No recordings job: see [recordings], below.
+[runs]
+daily = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history.
+[summaries]
+since = "2026-09-01"
+
+# No [recordings] yet: the City Council's and the boards' videos are on the
+# City Clerk's IQM2 portal, streamed from Granicus (archive-stream.granicus.com),
+# which the engine doesn't transcribe yet; each meeting's page links its video.
+
+# How residents can take part, per board, shown on its meeting pages. From
+# the City Council's How to Participate page.
+[participation."City Council"]
+comment = "Anyone may submit testimony. Testimony for a public hearing is due by 3 p.m. two business days before the hearing."
+written = "Testimony can be emailed to the City Clerk at cityclerk@providenceri.gov."
+source_title = "the City Council's How to Participate page"
+source_url = "https://council.providenceri.gov/connect/how-to-participate/"
+video_title = "the City Clerk's meeting portal"
+video_url = "https://providenceri.iqm2.com/Citizens/Default.aspx"
+
+# Every board the City Clerk posts, from the calendar of the Clerk's IQM2
+# portal ([iqm2_meetings]): each meeting with its agenda, its minutes and its
+# video, the agenda and minutes packets left out. A board keeps the portal's
+# name but those below: the City Council's committees named as the council's,
+# and the School Board as the city's pages call it, its committees (a meeting
+# Type of "Finance Committee", "Policy Committee") named after it ("School
+# Board Finance Committee"). Left out: the Providence/Cranston Workforce
+# Development Board and its committees, a regional board the City Clerk posts
+# for. The portal's robots.txt asks for 60 seconds between requests, which the
+# reader keeps: a day's run is a calendar request or two and the day's new
+# documents.
+[iqm2_meetings]
+host = "providenceri.iqm2.com"
+page_url = "https://providenceri.iqm2.com/Citizens/Default.aspx"
+source_name = "Providence City Clerk"
+since = "2026-07-01"
+exclude = [
+  "Providence/Cranston Workforce Development Board",
+  "Workforce Solutions Executive Committee",
+  "Workforce Solutions Finance Committee",
+  "WIOA Oversight Committee",
+]
+
+[iqm2_meetings.bodies]
+"Special Committee on Ways and Means" = "City Council Special Committee on Ways and Means"
+"Ordinance Committee" = "City Council Ordinance Committee"
+"Public Works Committee" = "City Council Public Works Committee"
+"Claims Committee" = "City Council Claims Committee"
+"City Property Committee" = "City Council City Property Committee"
+"Rules Committee" = "City Council Rules Committee"
+"URRP Committee" = "City Council URRP Committee"
+"Special Committee on Health, Opportunity, Prosperity and Education (HOPE)" = "City Council Special Committee on Health, Opportunity, Prosperity and Education"
+"Special Committee for Commemorative Works" = "City Council Special Committee for Commemorative Works"
+"Providence School Board" = "School Board"
+"Park Commissioners" = "Board of Park Commissioners"
+"Providence External Review Authority (PERA)" = "Providence External Review Authority"
+"Sustainability Commission (Formerly Environmental Sustainability Task Force)" = "Sustainability Commission"
+"Retirement Board Medical Sub-Committee" = "Retirement Board Medical Subcommittee"
+"Special Committee on Environment and Resiliency" = "City Council Special Committee on Environment and Resiliency"
+
+# From the Secretary of State's Open Meetings portal, each public body named
+# exactly as the portal names it (as its meeting pages name them, August to
+# December 2026): the city's bodies the Clerk's portal doesn't list, and three
+# boards whose agendas or minutes the Clerk's portal doesn't link (the City
+# Plan Commission's agendas and minutes, the Zoning Board of Review's and the
+# Historic District Commission's minutes), whose meetings there are shown
+# once, with both listings. Bodies that file under Providence but aren't the
+# city's own boards (the Housing Authority, the Convention Authority, the
+# Thayer Street District Management Authority, a charter school) are left out.
+[opengov_meetings]
+page_url = "https://opengov.sos.ri.gov/OpenMeetingsPublic/OpenMeetingDashboard?subtopmenuId=201"
+source_name = "Rhode Island Open Meetings portal"
+since = "2026-07-01"
+
+[opengov_meetings.bodies]
+"Providence City Plan Commission" = "City Plan Commission"
+"Providence Zoning Board of Review" = "Zoning Board of Review"
+"Providence Historic District Commission" = "Historic District Commission"
+"Providence Downtown Design Review Committee" = "Downtown Design Review Committee"
+"Providence Human Relations Commission" = "Human Relations Commission"
+"Providence Redevelopment Agency" = "Redevelopment Agency"
+"Providence Green and Complete Streets Advisory Council" = "Green and Complete Streets Advisory Council"
+"Providence Public Building Authority" = "Public Building Authority"
+"Providence School Building Committee" = "School Building Committee"
+"Providence School Board Health and Wellness Committee" = "School Board Health and Wellness Committee"
+"Providence School board Career and Technical Committee" = "School Board Career and Technical Committee"
+"Providence School Board - Student Safety and Health Subcommittee" = "School Board Student Safety and Health Subcommittee"
+
+# Tax rates, levy, and assessed values (pipeline/states/ri/), from the
+# Division of Municipal Finance's statewide tables, where the city is
+# "Providence". Rhode Island publishes no average single-family tax bill. The
+# city's Finance page links its adopted budget book and financial reports.
+[finance]
+dmf_municipality = "Providence"
+budget_documents_url = "https://www.providenceri.gov/finance/"
+
+# School district figures from the Rhode Island Department of Education
+# (RIDE), where Providence's district code is 28 (the LEA sheet of RIDE's
+# 2025-26 graduation rate file).
+[schools]
+ride_district = 28
+district_name = "Providence Public Schools"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids).
+[housing]
+bps_place = "59000"
+census_geo = "16000US4459000"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CT4459000000000, Providence city, RI). City rates are not seasonally
+# adjusted; the state series is shown for context.
+[labor]
+local_series = "LAUCT445900000000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (City Clerk's portal)", file = "meetings/iqm2_status.json", max_days = 2 },
+  { label = "Meetings (Open Meetings portal)", file = "meetings/opengov_status.json", max_days = 2 },
+]
+
+# Who represents you (the Officials page). Kept by hand from official city
+# websites; checked is the date the list was last checked against them. Only
+# city-issued email addresses, and the mayor's office phone. The School Board
+# isn't listed: since January 2025 it has five members appointed by the mayor
+# and five elected from its five regions (the city's School Board Election
+# Information page), and the school department's website, which lists them,
+# can't be read automatically.
+[officials]
+checked = "2026-12-13"
+# The next municipal election: Tuesday, November 5, 2030. The mayor and the
+# City Council are elected for four years at the general election on the
+# Tuesday after the first Monday in November, every fourth year from 1982
+# (the Home Rule Charter, section 202). The election of November 3, 2026 is
+# recorded in the bodies' incoming members.
+next_election = "2030-11-05"
+# The ward file is data/static/providence-precincts-2022.geojson (RIGIS): the
+# city's voting precincts, each with its ward (RIGIS's Ward).
+wards_file = "providence-precincts-2022.geojson"
+wards_publisher = "RIGIS"
+wards_year = 2022
+wards_url = "https://www.arcgis.com/home/item.html?id=9104ca2e5e9b4cdb9985e8935ef2514d"
+
+# The Office of the Mayor's page, which gives the office's phone and no email
+# address.
+[[officials.bodies]]
+name = "Mayor"
+url = "https://www.providenceri.gov/mayors-office/"
+note = "Elected citywide for four years."
+members = [
+  { name = "Brett P. Smiley", seat = "Citywide", term_ends = "2027-01", phone = "(401) 421-2489" },
+]
+
+# The official results of the November 3, 2026 general election (Rhode Island
+# Board of Elections, electionresults.ri.gov, "Providence: Mayor", official
+# results as of November 25, 2026). Terms begin on the first Monday in January
+# after the election (the Home Rule Charter, section 202).
+[officials.bodies.incoming]
+takes_office = "2027-01-04"
+members = [
+  { name = "David Morales", seat = "Citywide", term_ends = "2031-01", phone = "(401) 421-2489" },
+]
+
+# Names, wards and officers from the City Council's Members page. Its members'
+# pages give no email addresses.
+[[officials.bodies]]
+name = "City Council"
+url = "https://council.providenceri.gov/council/members/"
+note = "Fifteen members, one elected from each ward, for four years."
+members = [
+  { name = "Rachel Miller", seat = "Ward 13", ward = 13, role = "President", term_ends = "2027-01" },
+  { name = "John Goncalves", seat = "Ward 1", ward = 1, role = "Senior Deputy Majority Leader", term_ends = "2027-01" },
+  { name = "Jill S. Davidson", seat = "Ward 2", ward = 2, term_ends = "2027-01" },
+  { name = "Sue AnderBois", seat = "Ward 3", ward = 3, role = "Deputy Majority Whip", term_ends = "2027-01" },
+  { name = "Justin Roias", seat = "Ward 4", ward = 4, term_ends = "2027-01" },
+  { name = "Jo-Ann Ryan", seat = "Ward 5", ward = 5, term_ends = "2027-01" },
+  { name = "Miguel Sanchez", seat = "Ward 6", ward = 6, role = "Majority Whip", term_ends = "2027-01" },
+  { name = "Ana Vargas", seat = "Ward 7", ward = 7, term_ends = "2027-01" },
+  { name = "James Taylor", seat = "Ward 8", ward = 8, term_ends = "2027-01" },
+  { name = "Juan M. Pichardo", seat = "Ward 9", ward = 9, role = "President Pro Tempore", term_ends = "2027-01" },
+  { name = "Pedro Espinal", seat = "Ward 10", ward = 10, role = "Majority Leader", term_ends = "2027-01" },
+  { name = "Mary Kay Harris", seat = "Ward 11", ward = 11, role = "Deputy Majority Leader", term_ends = "2027-01" },
+  { name = "Althea Graves", seat = "Ward 12", ward = 12, term_ends = "2027-01" },
+  { name = "Shelley Peterson", seat = "Ward 14", ward = 14, term_ends = "2027-01" },
+  { name = "Oscar Vargas", seat = "Ward 15", ward = 15, term_ends = "2027-01" },
+]
+
+# The official results of the November 3, 2026 general election (Rhode Island
+# Board of Elections, electionresults.ri.gov, "Providence: City Council Ward 1"
+# to "Ward 15", official results as of November 25, 2026). Members re-elected
+# are named as the council's page names them. Officers are chosen when the
+# new council organizes, so none is given.
+[officials.bodies.incoming]
+takes_office = "2027-01-04"
+members = [
+  { name = "Miguel Martinez Youngs", seat = "Ward 1", ward = 1, term_ends = "2031-01" },
+  { name = "Jill S. Davidson", seat = "Ward 2", ward = 2, term_ends = "2031-01" },
+  { name = "Yulyana Torres", seat = "Ward 3", ward = 3, term_ends = "2031-01" },
+  { name = "Justin Roias", seat = "Ward 4", ward = 4, term_ends = "2031-01" },
+  { name = "Jacqueline Goldman", seat = "Ward 5", ward = 5, term_ends = "2031-01" },
+  { name = "Miguel Sanchez", seat = "Ward 6", ward = 6, term_ends = "2031-01" },
+  { name = "David D. Marshall", seat = "Ward 7", ward = 7, term_ends = "2031-01" },
+  { name = "James Taylor", seat = "Ward 8", ward = 8, term_ends = "2031-01" },
+  { name = "Juan M. Pichardo", seat = "Ward 9", ward = 9, term_ends = "2031-01" },
+  { name = "Pedro Espinal", seat = "Ward 10", ward = 10, term_ends = "2031-01" },
+  { name = "Brian Guzman", seat = "Ward 11", ward = 11, term_ends = "2031-01" },
+  { name = "Althea Graves", seat = "Ward 12", ward = 12, term_ends = "2031-01" },
+  { name = "Annajane E. Yolken", seat = "Ward 13", ward = 13, term_ends = "2031-01" },
+  { name = "Shelley Peterson", seat = "Ward 14", ward = 14, term_ends = "2031-01" },
+  { name = "Oscar Vargas", seat = "Ward 15", ward = 15, term_ends = "2031-01" },
+]
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]
