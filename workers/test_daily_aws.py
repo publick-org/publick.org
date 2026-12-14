@@ -450,8 +450,8 @@ class VendorLimits(unittest.TestCase):
         for vendor, limit in d.limits().items():
             self.assertRegex(vendor, r"^[a-z0-9.]+(-[a-z0-9.]+)*$")
             self.assertTrue(isinstance(limit, int) and limit >= 1, vendor)
-        # The Open Meetings portal's reader has no vendor of its own: its turns are the host's, one town at a time.
-        self.assertEqual(d.limits().get("opengov.sos.ri.gov"), 1)
+        # The Open Meetings portal's reader's own vendor name (its Reader), one town at a time.
+        self.assertEqual(d.limits().get("opengov"), 1)
 
 
 class VendorTable:
@@ -487,14 +487,14 @@ class VendorGate(unittest.TestCase):
         self.conditional = d.conditional_failed
         d.conditional_failed = lambda e: isinstance(e, Conditional)
         self.limits = d.limits
-        d.limits = lambda: {"opengov.sos.ri.gov": 1}
+        d.limits = lambda: {"opengov": 1}
 
     def tearDown(self):
         d.conditional_failed = self.conditional
         d.limits = self.limits
 
     def take(self, holder, job):
-        return d.acquire(self.table, "opengov.sos.ri.gov", holder, 1, clock=self.clock, sleep=self.clock.sleep, job=job)
+        return d.acquire(self.table, "opengov", holder, 1, clock=self.clock, sleep=self.clock.sleep, job=job)
 
     def test_a_turn_is_kept_while_its_job_runs_and_freed_soon_after_it_stops(self):
         self.assertTrue(self.take("a", "job-1"))
@@ -525,9 +525,9 @@ class VendorGate(unittest.TestCase):
 
     def test_release_lets_the_next_town_in(self):
         self.assertTrue(self.take("a", "job-1"))
-        d.release(self.table, "opengov.sos.ri.gov", "a", clock=self.clock)
+        d.release(self.table, "opengov", "a", clock=self.clock)
         self.assertTrue(self.take("b", "job-2"))
-        self.assertEqual(self.table.items["vendor:opengov.sos.ri.gov"]["jobs"], {"b": "job-2"})
+        self.assertEqual(self.table.items["vendor:opengov"]["jobs"], {"b": "job-2"})
 
 
 class Sent:

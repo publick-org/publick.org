@@ -121,9 +121,10 @@ QUEUED_HOURS = 30
 # A turn at a vendor: given back by the process at its end, or let go when its lease runs out. The lease is short,
 # and kept up while the job runs by its keeper (keep(), every KEEP_EVERY), which renews each turn its job holds: a job
 # killed outright (a Spot interruption, Batch's timeout) stops renewing, and its turn is free within LEASE_SECONDS,
-# not hours. A wait for one gives up before the engine's 20 minutes.
+# not hours. A wait for one is short: a step that finds no turn is put off for later (BUSY_WAIT), so a job doesn't
+# hold its slot waiting.
 LEASE_SECONDS = 20 * 60
-GATE_WAIT = 15 * 60
+GATE_WAIT = 90
 # A step that found every turn at its vendor taken (the engine's error_kind vendor_busy) isn't failed for the day: the
 # town's run is put off, that step alone (the engine's --step), BUSY_WAIT later, at random within it so towns put off
 # together come back apart, at most BUSY_ATTEMPTS times.

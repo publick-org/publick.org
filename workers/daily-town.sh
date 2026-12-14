@@ -143,6 +143,13 @@ print(town_data.prefix(load_config(DEFAULT_TOWN)))') || PREFIX=""
 # without it would publish the town before its data passes the launch check.
 safe_first=""
 python -c 'from pipeline import town_data; town_data.why_not_empty' 2>/dev/null && safe_first=1
+# The engine runs named steps alone (pipeline.network run --step) from the release with network.all_busy: an older
+# one would refuse the option, so an item for named steps waits for it, and no step is put off before it.
+named_steps=""
+python -c 'from pipeline.network import all_busy' 2>/dev/null && named_steps=1
+if [ "${#STEPS[@]}" != 0 ] && [ -z "$named_steps" ]; then
+  give_up "The image's engine ($PUBLICK_ENGINE_VERSION) can't run named steps alone (network run --step): the steps put off for $TOWN (${STEPS[*]}) are read by its next daily run. Not run." 0
+fi
 if [ -n "$FIRST" ]; then
   [ -n "$safe_first" ] || give_up "The image's engine ($PUBLICK_ENGINE_VERSION) has no safe --first (town_data.why_not_empty): a town's first fetches wait for one that does. Not run."
   python -c 'from pipeline.network import launch_held' 2>/dev/null ||
@@ -293,7 +300,7 @@ first_again
 # A daily run's steps that found their vendor's turns all taken (other towns reading it) are put off to later the same
 # day, those steps alone, in the town's group (daily_aws.py busy), rather than failing for the day. A first item's
 # next run reads them again anyway.
-if [ "$KIND" = daily ] && [ "${status:-0}" != 124 ]; then
+if [ "$KIND" = daily ] && [ "${status:-0}" != 124 ] && [ -n "$named_steps" ]; then
   aws_py busy "/tmp/reports/$FOLDER.json" || echo "::warning::$TOWN's steps put off by a busy vendor weren't queued again; the next day's run reads them." >&2
 fi
 
