@@ -31,6 +31,12 @@ none (the engine's pipeline/recording_share.py, from the run record). That is
 shown, never counted toward the town's status: a town whose council isn't
 recorded isn't delayed.
 
+It also says when the share of a town's agendas and minutes of the last week
+that couldn't be read in full jumped above its own earlier share (the engine's
+network.read_failure_notes(), from the run record's counts): one rule for every
+town, from its own numbers. That is shown too, never counted toward its status:
+the data still arrives, and the summaries may miss some of it.
+
 It never shows what running the network costs or how much data it keeps:
 those aren't for the towns' readers.
 
@@ -81,6 +87,12 @@ def is_launched(root: Path, name: str, record: dict) -> bool:
 
 # Each town's meetings of the last four weeks with a recording found, from its run record ("recording_share").
 from pipeline import recording_share
+try:
+    # What the page says of a town whose share of documents that couldn't be read jumped, from its run record.
+    from pipeline.network import read_failure_notes
+except ImportError:  # An engine from before the counts: nothing to say.
+    def read_failure_notes(record: dict | None) -> list[str]:
+        return []
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -292,6 +304,8 @@ def town_section(t: dict, state: str) -> str:
         if line:
             parts.append(f"<p>{escape(line)}</p>")
         parts += [f'<p class="small">{escape(n)}</p>' for n in recording_share.status_notes(counts)]
+        # Documents that couldn't be read in full: shown, never counted toward its status, as recordings aren't.
+        parts += [f'<p class="small">{escape(n)}</p>' for n in read_failure_notes(record)]
     found = notes(t, state)
     if state == "none":
         parts.append(f"<p>{escape(found[0])}</p>")
