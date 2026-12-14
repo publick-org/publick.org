@@ -98,6 +98,15 @@ status = "live"
 [analytics]
 prefix = "boston-ma"
 
+# The meetings section: its links and the governing body. The city has no
+# calendar or portal the [meetings] readers take; its meetings are all from
+# its public notices ([drupal_meetings], below).
+[meetings]
+calendar_url = "https://www.boston.gov/public-notices"
+archive_url = "https://www.boston.gov/archived-public-notices"
+archive_name = "city's archived public notices"
+governing_body = "City Council"
+
 # Public meetings, from the notices boston.gov posts for every Open Meeting
 # Law meeting in the city (about 1,200 a year), read through its JSON:API:
 # the City Council and its committees, and the boards whose decisions
@@ -369,23 +378,23 @@ next_election = "2027-11-02"
 # wards, 275 precincts. The council's nine districts are made of precincts
 # and split wards (the council's 2022 redistricting page; the city's list of
 # elected officials gives each district's wards and precincts), so a district
-# seat is linked to no ward (wards = []).
+# seat names its district, not a ward.
 wards_file = "boston-precincts-2022.geojson"
 wards_publisher = "MassGIS"
 wards_year = "2022"
 wards_url = "https://gis.data.mass.gov/maps/aec5130790814ace94438d3bcf23cf9a"
 
-# To fill in: needs publick-engine #604, merged into the engine but not yet
-# in the release the network runs (engine-version). The council districts
-# beside the wards, from the city's 2023 district boundaries (an ArcGIS layer
-# whose DISTRICT property is 1 to 9); each district councillor's entry below
-# already names its district. Uncomment once engine-version includes it.
-# [officials.districts]
-# url = "https://services.arcgis.com/sFnw0xNflSi8J0uh/arcgis/rest/services/CityCouncilDistricts_2023_5_25/FeatureServer/0"
-# property = "DISTRICT"
-# publisher = "City of Boston"
-# year = 2023
-# page = "https://data.boston.gov/dataset/city-council-districts-2023-2032"
+# The council districts beside the wards, from the city's 2023 district
+# boundaries (an ArcGIS layer whose DISTRICT property is 1 to 9); each
+# district councillor's entry below names its district (publick-engine #604,
+# on the engine's main branch since 2026-12-14, after the release the network
+# runs).
+[officials.districts]
+url = "https://services.arcgis.com/sFnw0xNflSi8J0uh/arcgis/rest/services/CityCouncilDistricts_2023_5_25/FeatureServer/0"
+property = "DISTRICT"
+publisher = "City of Boston"
+year = 2023
+page = "https://data.boston.gov/dataset/city-council-districts-2023-2032"
 
 # The Mayor's page (elected in 2021, re-elected on November 4, 2025: the
 # Election Department's official results). The phone is the Mayor's Office's;
@@ -405,17 +414,17 @@ members = [
 [[officials.bodies]]
 name = "City Council"
 url = "https://www.boston.gov/departments/city-council"
-note = "Thirteen councillors elected for two years: nine from districts and four at large. The council elects its President. The districts are made of precincts and don't follow ward lines, so the district seats aren't listed under a ward."
+note = "Thirteen councillors elected for two years: nine from districts and four at large. The council elects its President. The districts are made of precincts and don't follow ward lines."
 members = [
-  { name = "Liz Breadon", seat = "District 9", role = "President", district = "9", wards = [], email = "liz.breadon@boston.gov" },
-  { name = "Gabriela Coletta Zapata", seat = "District 1", district = "1", wards = [], email = "gabriela.coletta@boston.gov" },
-  { name = "Edward M. Flynn", seat = "District 2", district = "2", wards = [], email = "ed.flynn@boston.gov" },
-  { name = "John FitzGerald", seat = "District 3", district = "3", wards = [], email = "john.fitzgerald@boston.gov" },
-  { name = "Brian Worrell", seat = "District 4", district = "4", wards = [], email = "brian.worrell@boston.gov" },
-  { name = "Enrique J. Pepén", seat = "District 5", district = "5", wards = [], email = "enrique.pepen@boston.gov" },
-  { name = "Benjamin J. Weber", seat = "District 6", district = "6", wards = [], email = "benjamin.weber@boston.gov" },
-  { name = "Miniard Culpepper", seat = "District 7", district = "7", wards = [], email = "miniard.culpepper@boston.gov" },
-  { name = "Sharon Durkan", seat = "District 8", district = "8", wards = [], email = "sharon.durkan@boston.gov" },
+  { name = "Liz Breadon", seat = "District 9", role = "President", district = "9", email = "liz.breadon@boston.gov" },
+  { name = "Gabriela Coletta Zapata", seat = "District 1", district = "1", email = "gabriela.coletta@boston.gov" },
+  { name = "Edward M. Flynn", seat = "District 2", district = "2", email = "ed.flynn@boston.gov" },
+  { name = "John FitzGerald", seat = "District 3", district = "3", email = "john.fitzgerald@boston.gov" },
+  { name = "Brian Worrell", seat = "District 4", district = "4", email = "brian.worrell@boston.gov" },
+  { name = "Enrique J. Pepén", seat = "District 5", district = "5", email = "enrique.pepen@boston.gov" },
+  { name = "Benjamin J. Weber", seat = "District 6", district = "6", email = "benjamin.weber@boston.gov" },
+  { name = "Miniard Culpepper", seat = "District 7", district = "7", email = "miniard.culpepper@boston.gov" },
+  { name = "Sharon Durkan", seat = "District 8", district = "8", email = "sharon.durkan@boston.gov" },
   { name = "Ruthzee Louijeune", seat = "At-large", email = "ruthzee.louijeune@boston.gov" },
   { name = "Julia M. Mejia", seat = "At-large", email = "julia.mejia@boston.gov" },
   { name = "Erin J. Murphy", seat = "At-large", email = "erin.murphy@boston.gov" },
