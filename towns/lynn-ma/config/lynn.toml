@@ -1,0 +1,317 @@
+# Site configuration for Lynn, Massachusetts. Everything town-specific lives
+# here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Started on 2026-12-13 by the engine's helper (python -m pipeline.new_town),
+# from Westford's config.
+# The City Council, its committees, the School Committee, and the city's
+# boards and commissions post their agendas and minutes on the city's
+# CivicLive website (www.lynnma.gov): its Municipal Meetings page links a page
+# for each, and each page has a document library, a folder a year, read as
+# [civiclive_meetings]. Each file's meeting is read from its name.
+# Lynn Community Television (LCTV) records the City Council's, the School
+# Committee's and several boards' meetings and posts them on its YouTube
+# channel, read as [recordings]. The city takes 311 requests on SeeClickFix;
+# it isn't read yet (no [seeclickfix]).
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Lynn Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Lynn "
+domain = "lynn-ma.publick.org"
+tagline = "Public data on how Lynn, Massachusetts decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to city government in Lynn, Massachusetts"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "lynn-ma@publick.org"
+user_agent = "lynn-ma.publick.org (+https://lynn-ma.publick.org/about/)"
+
+# From the city website (www.lynnma.gov): its theme's stylesheets come back
+# empty, so these are the colors its page sets for its accessibility toolbar,
+# navy (#052942) as primary and gold (#ffcf4b), darkened to pass on white, as
+# the accent; primary_dark a darker navy and primary_soft a light tint. Each
+# passes the engine's site/color-pairs.toml (python -m pipeline.contrast).
+[site.colors]
+primary = "#052942"
+primary_dark = "#031a2b"
+primary_soft = "#e6eaee"
+accent = "#8a6400"
+
+[town]
+name = "Lynn"
+state_abbr = "MA"
+official_site = "https://www.lynnma.gov"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "When the City Council, its committees, the School Committee, and the city's boards and commissions meet, with agendas, and minutes from January 2026 on."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Graduation, attendance, and MCAS results compared with the state."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "City budget"
+nav = "Budget"
+summary = "Where general fund money comes from and how it is spent, reserves, and the property tax limit."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, affordable housing, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The mayor, City Council, and School Committee, by office and by ward, and how to reach them."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "lynn-ma"
+
+# Public meetings, from the city's website ([civiclive_meetings] below).
+[meetings]
+governing_body = "City Council"
+calendar_url = "https://www.lynnma.gov/community/municipal_meetings_page"
+archive_url = "https://www.lynnma.gov/community/municipal_meetings_page"
+archive_name = "city's website"
+
+[meetings.aliases]
+# Names a file gives for a board other than its page's (python -m
+# pipeline.listings): none are needed in the current listings.
+
+# Every board's agendas and minutes, from the document libraries of the pages
+# the Municipal Meetings page links: the School Committee's among them. A
+# library has a folder a year; a file's board is its page's, unless its name
+# begins with another board's or a committee's.
+[civiclive_meetings]
+index_url = "https://www.lynnma.gov/community/municipal_meetings_page"
+source_name = "City of Lynn"
+since = "2026-01-01"
+# Pages that aren't one public body's own meetings: the parent advisory
+# council, the cable access corporation, the emergency management
+# department's page, the shared page of the community development
+# corporations' boards, and notices of public hearings.
+exclude = [
+  "Lynn PAC",
+  "Community Television Inc.",
+  "Emergency Management",
+  "CMCC | CDC Boards",
+  "Public Hearings | Other",
+]
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "lynn-ma"
+
+# The town's data folder is kept in the town data bucket alone, not in git: each run pulls it
+# from the bucket and saves it there (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
+# Its README.md and static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
+[runs]
+recordings = "aws"
+daily = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history.
+[summaries]
+since = "2026-09-01"
+
+# The meetings below, transcribed from their recordings for a summary the day
+# after, until the minutes come (the engine's pipeline/recordings.py).
+[recordings]
+since = "2026-12-13"
+
+# Lynn Community Television's YouTube channel ("@lynncommunitytv"), among news,
+# events and candidate forums: the School Committee, and the Licensing
+# Commission, Zoning Board of Appeals, Board of Health, Council on Aging and
+# Disability Commission ("Lynn School Committee Meeting | December 10, 2026").
+# Titles name the board and the meeting's date. The City Council's are matched
+# by the next source.
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCvTqaRye1kNWpfsuniCjPvg"
+boards = "listed"
+
+# The same channel, for the titles "listed" doesn't match: the council's
+# evening, which names its committees too ("Lynn City Council Meeting &
+# Committee Meetings | December 8, 2026"), and a board its titles name as the
+# city's page doesn't ("Lynn Water & Sewer Commission Meeting | November 9,
+# 2026"). A video is kept once, whichever source finds it.
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCvTqaRye1kNWpfsuniCjPvg"
+
+[recordings.sources.boards]
+"City Council" = '\bCity Council Meeting\b'
+"Water Sewer Commission" = '\bWater (?:&|and) Sewer Commission\b'
+
+# The council's "Rule of the Lynn City Council with respect to Public
+# Comment", on its Public Comment Session page: the second meeting of the
+# month, 5:45 p.m., five speakers of three minutes, signed up online, then in
+# person; residents only. Its page: "Meetings are televised live on Local
+# Access Cable ... Please check LCTV's Website"; LCTV posts them on YouTube.
+[participation."City Council"]
+comment = "Lynn residents can speak on any matter during a Public Comment Session at 5:45 p.m. before the council's second meeting of the month (generally the fourth Tuesday, except in July and August). Sign up online through the city's website, giving your name, address and subject; if slots remain, an in-person sign-up sheet is in the Council Chamber that day. There are no more than five speakers, of three minutes each, and no one may speak at successive public comment sessions. An interpreter can be requested at sign-up."
+written = "Residents unable to attend because of a disability may sign up as one of the five speakers and send their comments by email to publiccomment@lynnma.gov or by mail; they are read during Public Comment and must fit within three minutes."
+source_title = "Public Comment Session (City of Lynn)"
+source_url = "https://www.lynnma.gov/city_government/citycouncil/public_comment"
+video_title = "Lynn Community Television (LCTV) on YouTube"
+video_url = "https://www.youtube.com/@lynncommunitytv"
+
+# Lynn Public Schools' Meetings page ("Meetings are open to the public", at
+# 195 Market Street; LCTV's live stream, Comcast channel 22, Verizon channel
+# 37, and its video archive) and the committee's agendas ("There will be an open mic session at
+# 6:45 p.m. and the ... Regular meeting will begin immediately following the
+# open mic"). No page the district posts says how to sign up or how long each
+# speaker has.
+[participation."School Committee"]
+comment = "Meetings are open to the public. Regular meetings are held at 195 Market Street; their agendas announce an open mic session at 6:45 p.m., with the meeting beginning right after it."
+source_title = "Meetings (Lynn Public Schools)"
+source_url = "https://www.lynnschools.org/meetings"
+video_title = "Lynn Community Television (LCTV) on YouTube; also live on Comcast channel 22 and Verizon channel 37"
+video_url = "https://www.youtube.com/playlist?list=PLMEdb3lGhMhh1KiQ39fXsFvzA8UhNwAs6"
+
+# School district figures from the state's education data portal (DESE).
+[schools]
+district_code = "01630000"
+district_name = "Lynn Public Schools"
+
+# Tax bill and budget figures (Mass. Division of Local Services). Some DLS
+# reports take the name, others the DOR code.
+[finance]
+dls_municipality = "Lynn"
+dls_code = "163"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids), and the state's
+# Subsidized Housing Inventory PDF (the town's name as the PDF lists it).
+[housing]
+bps_place = "37490"
+census_geo = "16000US2537490"
+shi_name = "Lynn"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CT2537490000000, Lynn city, MA). City rates are not seasonally adjusted; the
+# state series is shown for context.
+[labor]
+local_series = "LAUCT253749000000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (city website)", file = "meetings/civiclive_status.json", max_days = 2 },
+]
+
+# No [seeclickfix] or 311 section yet (the header says why): the city's
+# Report an Issue page; SeeClickFix's place for Lynn is 9850
+# (https://seeclickfix.com/lynn).
+
+# Who represents you (the Officials page). Kept by hand from official city and
+# school websites; checked is the date the list was last checked against them.
+# Only city- and school-issued email addresses, and the mayor's office phone.
+[officials]
+checked = "2026-12-13"
+# The next regular municipal election: the city charter holds it on the first
+# Tuesday following the first Monday in November in each odd-numbered year
+# (2025's was November 4).
+next_election = "2027-11-02"
+# The ward file is data/static/lynn-precincts-2022.geojson (MassGIS).
+wards_file = "lynn-precincts-2022.geojson"
+wards_publisher = "MassGIS"
+wards_year = "2022"
+wards_url = "https://gis.data.mass.gov/maps/aec5130790814ace94438d3bcf23cf9a"
+
+# Elected on November 4, 2025, unopposed (the Election Commission's official
+# results), for four years from January (the city charter). The email address
+# and the office's phone from the Mayor's Staff page.
+[[officials.bodies]]
+name = "Mayor"
+url = "https://www.lynnma.gov/city_government/mayor"
+note = "Elected citywide for four years. Chairs the School Committee."
+members = [
+  { name = "Jared C. Nicholson", seat = "Citywide", term_ends = "2030-01", email = "jared.nicholson@lynnma.gov", phone = "(781) 586-6850" },
+]
+
+# Elected on November 4, 2025 (the Election Commission's official results);
+# names, the President, the Vice President and email addresses as the City
+# Council Members page gives them. The phone numbers on that page are left
+# out: they're listed with home addresses.
+[[officials.bodies]]
+name = "City Council"
+url = "https://www.lynnma.gov/city_government/citycouncil/councilors"
+note = "Eleven councillors elected for two years: one from each of the seven wards, and four at-large."
+members = [
+  { name = "Peter D. Meaney", seat = "Ward 1", ward = 1, term_ends = "2028-01", email = "Peter.Meaney@lynnma.gov" },
+  { name = "Obed A. Matul", seat = "Ward 2", ward = 2, term_ends = "2028-01", email = "Obed.Matul@lynnma.gov" },
+  { name = "Constantino \"Coco\" Alinsug", seat = "Ward 3", ward = 3, role = "President", term_ends = "2028-01", email = "Coco.Alinsug@lynnma.gov" },
+  { name = "Natasha S. Megie-Maddrey", seat = "Ward 4", ward = 4, term_ends = "2028-01", email = "Natasha.Megie-Maddrey@lynnma.gov" },
+  { name = "Cardeliz Paez", seat = "Ward 5", ward = 5, term_ends = "2028-01", email = "Cardeliz.Paez@lynnma.gov" },
+  { name = "Frederick W. Hogan", seat = "Ward 6", ward = 6, role = "Vice President", term_ends = "2028-01", email = "Frederick.Hogan@lynnma.gov" },
+  { name = "Jordan T. Avery", seat = "Ward 7", ward = 7, term_ends = "2028-01", email = "Jordan.Avery@lynnma.gov" },
+  { name = "Brian P. LaPierre", seat = "At-large", term_ends = "2028-01", email = "Brian.LaPierre@lynnma.gov" },
+  { name = "Hong L. Net", seat = "At-large", term_ends = "2028-01", email = "Hong.Net@lynnma.gov" },
+  { name = "Brian M. Field", seat = "At-large", term_ends = "2028-01", email = "Brian.Field@lynnma.gov" },
+  { name = "Nicole D. McClain", seat = "At-large", term_ends = "2028-01", email = "Nicole.Mcclain@lynnma.gov" },
+]
+
+# Elected on November 4, 2025 (the Election Commission's official results);
+# names, the Vice Chair and email addresses as Lynn Public Schools' School
+# Committee Members page gives them (its list spells one name "Oritz"; its
+# subcommittee list and the results have "Ortiz"). Four members list only a
+# personal address, so none is given for them.
+[[officials.bodies]]
+name = "School Committee"
+url = "https://www.lynnschools.org/members"
+note = "Six members elected at-large for two years, with the Mayor as Chair."
+members = [
+  { name = "Jared C. Nicholson", seat = "Mayor", role = "Chair", term_ends = "2030-01", email = "jared.nicholson@lynnma.gov" },
+  { name = "Lorraine Gately", seat = "At-large", role = "Vice Chair", term_ends = "2028-01" },
+  { name = "Brian Castellanos", seat = "At-large", term_ends = "2028-01" },
+  { name = "Brenda Ortiz McGrath", seat = "At-large", term_ends = "2028-01", email = "Mcgrathb@lynnschools.org" },
+  { name = "Lenny Pena", seat = "At-large", term_ends = "2028-01" },
+  { name = "Andrea Satterwhite", seat = "At-large", term_ends = "2028-01" },
+  { name = "Tristan Smith", seat = "At-large", term_ends = "2028-01", email = "Smithtr@lynnschools.org" },
+]
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]

@@ -9,7 +9,10 @@
 # the city's boards and commissions post their meetings, agendas, and minutes
 # on the city's CivicClerk portal (bristolct.portal.civicclerk.com), read as
 # [meetings.civicclerk], as Medford's and Portland's are; the council's
-# minutes are text PDFs. The Board of Education posts its agendas on
+# minutes are text PDFs. From December 2026 the city posts their agendas on
+# its Granicus site instead (bristolct.granicus.com, embedded in the city's
+# Agendas and Minutes page), read as [granicus_meetings]; the portal still
+# lists the meetings, with their times and places. The Board of Education posts its agendas on
 # BoardBook ([boardbook_meetings]) and its minutes on the district's website
 # (ParentSquare SmartSites, [page_meetings]); its meetings ahead are listed
 # from the year's schedule on the district's BOE Calendar page
@@ -235,6 +238,36 @@ board_from_category = true
 # the Early Childhood Collaborative's and the Code Enforcement Committee's
 # meetings, which their titles don't say).
 exclude_pattern = '^Tree Hearing\b|\bCitation (Appeals )?Hearings?\b|\bFlood Action Plan\b|^General$'
+
+# The city's meetings from November 2026 on, with their agendas, from its
+# Granicus site (bristolct.granicus.com), which the city's Agendas and
+# Minutes page (bristolct.gov/1273) embeds. The city stopped posting agendas
+# on the CivicClerk portal after November 20, 2026: the portal's meetings
+# since December 3 have none. One view lists every board's recordings and
+# upcoming meetings; a row's board is read from its name, by the boards and
+# aliases above and the names below. Its agendas are web pages, not PDFs.
+[granicus_meetings]
+host = "bristolct.granicus.com"
+page_url = "https://www.bristolct.gov/1273/28873/Agendas-and-Minutes"
+source_name = "City of Bristol"
+since = "2026-11-01"
+# Left out: recordings titled by their date alone ("12.02.26 - Arts & Culture
+# Media", "City Council 12-8-2026"), video of a meeting listed under its own
+# name, and the citation hearing officer's hearings ("Citation Hearings"),
+# which aren't a meeting of a city body.
+exclude_pattern = '^\d{1,2}\.\d{1,2}\.\d{2} - |\d{1,2}-\d{1,2}-\d{4}$|Citation Hearings'
+
+[[granicus_meetings.views]]
+view_id = 1
+
+# Names the view gives a board, other than the boards and aliases above.
+[granicus_meetings.views.bodies]
+"Banking and Audit Committee" = "Board of Finance Banking & Audit Committee"
+"Board of Library Directors" = "Library Board of Directors"
+"Board of Water Commission" = "Board of Water Commissioners"
+"Conservation/Inland Wetlands" = "Conservation Commission/Inland Wetlands and Watercourses Agency"
+"Economic and Community Development" = "Economic and Community Development Board"
+"Joint Meeting of City Council & Board of Finance" = "Joint Meeting of the City Council and Board of Finance"
 
 # The Board of Education's meetings and its committees', with their agendas,
 # from the district's page on BoardBook Premier (meetings.boardbook.org,
