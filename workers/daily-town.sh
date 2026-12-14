@@ -208,6 +208,8 @@ if [ "${#STEPS[@]}" != 0 ] && [ -f "$data/summary-batch.json" ]; then
     [ -n "$summary" ] || kept+=("$name")
   done
   STEPS=("${kept[@]}")
+  # Nothing left to run (an item of summary steps alone): finished unrun, not run as a whole daily run.
+  [ "${#STEPS[@]}" != 0 ] || give_up "$TOWN's put-off steps were summary steps alone, with a summaries batch waiting: nothing to run." 0
 fi
 
 # The run as the towns job gives it (network.yml), with the vendors' turns taken through the gate.

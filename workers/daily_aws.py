@@ -14,7 +14,8 @@ and the commands its workers use.
               doesn't wait for them: each town's run record, which
               its job pushes, is what the home job reads, then or at its next run. It says how many items wait, and
               how many went to the dead-letter queue.
-    keep      (a worker) Keeps its item hidden while the run goes on, every 10 minutes, until stopped.
+    keep      (a worker) Keeps its item hidden while the run goes on, and renews its job's vendor turns, every 5 minutes
+              (KEEP_EVERY), until stopped.
     hold      (a worker stopped by a signal) Hides its item for HOLD_SECONDS, so Batch's next attempt of the job,
               not a new job, runs the town again.
     ran       (a worker, first) Exits 4 if the item has already been finished: a job given it again with a handle
@@ -230,6 +231,13 @@ def share_of(share: str, runs: int) -> str:
         return share
     # Rounded down, so the parts never add up to more than the share.
     return f"{math.floor(float(share) / runs * 1e10) / 1e10:.10f}".rstrip("0").rstrip(".") or "0"
+
+
+def share_plus(share: str, back: str) -> str:
+    """A share with a part given back: "" stays "" (no share)."""
+    if not share:
+        return share
+    return f"{float(share) + float(back or 0):.10f}".rstrip("0").rstrip(".") or "0"
 
 
 def share_less(share: str, given: str) -> str:
@@ -532,15 +540,22 @@ def first_next(current: dict, waiting: int | None, failed: str, ok: bool,
     saved; busy: whether a step of the run found its vendor's turns all taken (the engine's vendor_busy), so the run
     read less than it could, and what it counted waiting can't be taken as the town's (a reader that never read
     counts nothing). Such a run counts as none of the town's runs (first_busy_runs, never reset, is left out of
-    FIRST_MOST_RUNS and FIRST_UNSIZED_RUNS), nor a stall, up to BUSY_ATTEMPTS in a row (first_busy), and the next is
-    sent BUSY_WAIT later (next_item), with its share of what's left of the dispatch's."""
+    FIRST_MOST_RUNS and FIRST_UNSIZED_RUNS), nor a stall, its share given back before the next is given one, up to
+    BUSY_ATTEMPTS in a row (first_busy), and the next is sent BUSY_WAIT later (next_item). One more busy run after
+    those stops them, said why: never done on what a reader that never read counted."""
     n = int(current.get("first_run", 1))
     busy_runs = int(current.get("first_busy_runs", 0))
-    if busy and ok and not failed and int(current.get("first_busy", 0)) < BUSY_ATTEMPTS:
+    if busy and ok and not failed and int(current.get("first_busy", 0)) >= BUSY_ATTEMPTS:
+        # Never done on a count a reader that never read gave: the chain stops, said why.
+        return None, "stopped", f"a vendor was busy {BUSY_ATTEMPTS + 1} runs in a row, the last run {n}"
+    if busy and ok and not failed:
         keep = {k: v for k, v in current.items() if k not in ("moved", "attempt", "batch_id", "not_before")}
         sized = bool(current.get("first_sized", True))
         runs = max(1, int(current.get("first_left", 1))) if sized else FIRST_UNSIZED_SPLIT
-        return keep | next_shares(current, runs) | {
+        # The run's share given back first (it read little of what it was given for), then spread again.
+        back = {**current, **{f"first_{k}_left": share_plus(str(current[f"first_{k}_left"] or ""), str(current.get(k) or ""))
+                              for k in ("allowance_share", "backlog_share") if f"first_{k}_left" in current}}
+        return keep | next_shares(back, runs) | {
             "run": f"{str(current['run']).split('~')[0]}~{n + 1}", "first_run": n + 1,
             "first_busy": int(current.get("first_busy", 0)) + 1, "first_busy_runs": busy_runs + 1}, \
             "going", f"run {n} found a vendor busy: not counted, run {n + 1} sent later"
@@ -906,10 +921,14 @@ def read_report(path: Path | None) -> dict:
 
 
 def busy_steps(report: dict) -> list[str]:
-    """The steps of a town run's update that found every turn at their vendor taken."""
+    """The steps of a town run's update that found every turn at their vendor taken; none from a report that isn't
+    shaped as one."""
     update = report.get("update") if isinstance(report, dict) else None
     steps = update.get("steps") if isinstance(update, dict) else None
-    return [s["name"] for s in steps or [] if isinstance(s, dict) and s.get("error_kind") == "vendor_busy"]
+    if not isinstance(steps, list):
+        return []
+    return [s["name"] for s in steps if isinstance(s, dict) and isinstance(s.get("name"), str)
+            and s.get("error_kind") == "vendor_busy"]
 
 
 def defer(sqs, current: dict, steps: list[str], now: float, env=os.environ, wait=random.uniform,
@@ -929,8 +948,10 @@ def defer(sqs, current: dict, steps: list[str], now: float, env=os.environ, wait
              ("moved", "attempt", "batch_id", "not_before", "prefix", "batch")}
     summarized = current.get("sources") in ("", "all", "meetings", None) and (
         not current.get("steps") or any(s in summary_steps for s in current["steps"]))
-    named = [*dict.fromkeys(s for s in steps if s not in summary_steps),
-             *(s for s in summary_steps if summarized)]
+    fetches = list(dict.fromkeys(s for s in steps if s not in summary_steps))
+    if not fetches:
+        return None  # Nothing to fetch again: summary steps alone have nothing new to summarize.
+    named = [*fetches, *(s for s in summary_steps if summarized)]
     nxt = keep_ | {"kind": "daily", "fetch": True, "steps": named, "busy_attempt": attempt,
                    "not_before": int(now + wait(*BUSY_WAIT)), "backlog_share": "0"}
     return send(sqs, env["DAILY_QUEUE_URL"], [nxt]).get(current["town"])

@@ -590,6 +590,12 @@ class PutOff(unittest.TestCase):
         d.defer(sqs, self.item, ["Fetch Open Meetings portal meetings"], 1000.0, env={"DAILY_QUEUE_URL": "q"})
         self.assertEqual(sqs.sent[0]["steps"], ["Fetch Open Meetings portal meetings"])
 
+    def test_summary_steps_alone_arent_put_off(self):
+        sqs = Sent()
+        self.assertIsNone(d.defer(sqs, self.item, ["Summarize agendas"], 1000.0, env={"DAILY_QUEUE_URL": "q"},
+                                  summary_steps=self.summary))
+        self.assertEqual(sqs.sent, [])
+
     def test_put_off_again_sends_only_the_busy_steps(self):
         # A put-off item for two steps, one of which read this time: the next is for the one still busy.
         sqs, env = Sent(), {"DAILY_QUEUE_URL": "q"}
@@ -605,7 +611,10 @@ class PutOff(unittest.TestCase):
     def test_a_report_that_isnt_one(self):
         import tempfile
         with tempfile.TemporaryDirectory() as folder:
-            for text in ("[1, 2]", "not json", '{"update": ["x"]}', '{"update": {"steps": ["x"]}}'):
+            for text in ("[1, 2]", "not json", '{"update": ["x"]}', '{"update": {"steps": ["x"]}}',
+                         '{"update": {"steps": {"name": "x"}}}', '{"update": {"steps": "x"}}',
+                         '{"update": {"steps": [{"error_kind": "vendor_busy"}]}}',
+                         '{"update": {"steps": [{"name": 3, "error_kind": "vendor_busy"}]}}'):
                 path = Path(folder) / "report.json"
                 path.write_text(text)
                 self.assertEqual(d.busy_steps(d.read_report(path)), [])
@@ -671,18 +680,25 @@ class FirstFetchesBusy(unittest.TestCase):
         # Never reset: still there after a run that reads.
         self.assertEqual(d.first_next(busy, 400, "", True)[0]["first_busy_runs"], 4)
 
-    def test_a_busy_run_takes_its_share_off_whats_left(self):
-        rest = "0.10"  # a tenth of the dispatch's, as a share is written
-        item = dict(self.item, first_allowance_share_left=rest, first_left=4)
+    def test_a_busy_run_gives_its_share_back_before_the_next_is_given_one(self):
+        rest, given = "0.08", "0.02"  # a share as it is written: what's left, and this run's part
+        item = dict(self.item, first_allowance_share_left=rest, allowance_share=given, first_left=4)
         nxt, _, _ = d.first_next(item, 500, "", True, busy=True)
+        whole = d.share_plus(rest, given)
         self.assertEqual((nxt["allowance_share"], nxt["first_allowance_share_left"]),
-                         (d.share_of(rest, 4), d.share_less(rest, d.share_of(rest, 4))))
+                         (d.share_of(whole, 4), d.share_less(whole, d.share_of(whole, 4))))
+        # Eight busy runs in a row leave the dispatch's share as it was, not halved or worn down each time.
+        for _ in range(d.BUSY_ATTEMPTS - 1):
+            nxt, _, _ = d.first_next(nxt, 500, "", True, busy=True)
+        total = float(nxt["allowance_share"]) + float(nxt["first_allowance_share_left"])
+        self.assertAlmostEqual(total, float(whole), places=8)
 
-    def test_busy_counts_as_a_run_after_busy_attempts(self):
+    def test_busy_runs_past_busy_attempts_stop_never_done(self):
         tired = dict(self.item, first_busy=d.BUSY_ATTEMPTS)
-        nxt, _, _ = d.next_item(tired, 450, "", True, "", 0, 1000.0, busy=True)
-        self.assertEqual((nxt["first_left"], nxt["first_busy"]), (9, 0))
-        self.assertNotIn("not_before", nxt)
+        for waiting in (0, 450, None):
+            nxt, state, why = d.next_item(tired, waiting, "", True, "", 0, 1000.0, busy=True)
+            self.assertEqual((nxt, state), (None, "stopped"))
+            self.assertIn("busy", why)
 
 
 if __name__ == "__main__":
