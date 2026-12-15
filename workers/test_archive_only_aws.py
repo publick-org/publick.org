@@ -15,8 +15,20 @@ from test_daily_aws import Table  # noqa: E402
 
 # 2026-12-15 at 01:00 UTC: outside the daily runs' hours.
 NIGHT = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc).timestamp()
-ENV = {"ARCHIVE_QUEUE_URL": "https://sqs/archive.fifo", "ENGINE_IMAGE_REPOSITORY": "x/engine",
+ENV = {"ARCHIVE_ONLY_QUEUE_URL": "https://sqs/archive-only.fifo", "ENGINE_IMAGE_REPOSITORY": "x/engine",
        "ENGINE_VERSION": "1.2.3"}
+
+
+def engine_dir(code="v1"):
+    """An engine whose config-writing code is `code`."""
+    root = Path(tempfile.mkdtemp())
+    (root / "pipeline").mkdir()
+    for name in o.CONFIG_CODE:
+        (root / name).write_text(code)
+    return root
+
+
+ENGINE = engine_dir()
 COMMIT = "a" * 40
 
 
@@ -66,7 +78,7 @@ def bucket(on=True, towns=(town("5003175", "barre-vt", 8500), town("5061225", "r
 
 def dispatch(b, sqs=None, table=None, now=NIGHT):
     sqs, table = sqs or Sqs(), table or Table()
-    status = o.dispatch("vt", COMMIT, "77", b, sqs, table, Ecr(), env=ENV, now=now)
+    status = o.dispatch("vt", COMMIT, "77", b, sqs, table, Ecr(), ENGINE, env=ENV, now=now)
     return status, sqs, table
 
 
@@ -87,7 +99,7 @@ class Dispatch(unittest.TestCase):
         b = bucket()
         barre = town("5003175", "barre-vt", 8500)
         b.client.objects["archive-config/vt/5003175.json"] = json.dumps({
-            "at": "2026-12-14T01:00:00+00:00", "no_config": "no reader", "for": o.written_for(barre, "1.2.3")}).encode()
+            "at": "2026-12-14T01:00:00+00:00", "no_config": "no reader", "for": o.written_for(barre, o.config_code(ENGINE))}).encode()
         _, sqs, _ = dispatch(b)
         self.assertEqual([json.loads(e["MessageBody"])["town"] for _, e in sqs.sent], ["vt-5061225"])
         _, sqs, _ = dispatch(b, now=NIGHT + 8 * 86400)
@@ -98,13 +110,14 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(status, 0)
         bodies = [json.loads(e["MessageBody"]) for _, e in sqs.sent]
         self.assertEqual([b["town"] for b in bodies], ["vt-5061225", "vt-5003175"])
-        self.assertEqual({b["kind"] for b in bodies}, {"archive"})
+        self.assertEqual({b["kind"] for b in bodies}, {"archive-only"})
         self.assertEqual(bodies[0]["state"], "vt")
         self.assertEqual(bodies[0]["geoid"], "5061225")
         self.assertEqual(bodies[0]["entry"]["slug"], "rutland-city-vt")
         after = datetime(2026, 12, 15, 4, 15, tzinfo=timezone.utc).timestamp()
         self.assertEqual({b["not_before"] for b in bodies}, {after})
-        self.assertEqual([e["MessageGroupId"] for _, e in sqs.sent], ["vt-5061225:archive", "vt-5003175:archive"])
+        self.assertEqual([e["MessageGroupId"] for _, e in sqs.sent], ["vt-5061225:archive-only",
+                                                                         "vt-5003175:archive-only"])
         # Sent again the same night, nothing goes twice: each is still queued.
         status, again, _ = dispatch(bucket(), table=table)
         self.assertEqual(again.sent, [])
@@ -135,12 +148,12 @@ def engine(code, config="", stderr="", hang=False):
     return fake, calls
 
 
-ITEM = {"kind": "archive", "town": "vt-5003175", "state": "vt", "geoid": "5003175", "commit": COMMIT, "run": "77",
+ITEM = {"kind": "archive-only", "town": "vt-5003175", "state": "vt", "geoid": "5003175", "commit": COMMIT, "run": "77",
         "entry": town("5003175", "barre-vt")}
 
 
-def prepare(b, out, now=NIGHT, run=None, engine_version="1.2.3", item=ITEM):
-    return o.prepare(item, b, Path("/network"), out, Path("/engine"), engine_version, now=now, run=run)
+def prepare(b, out, now=NIGHT, run=None, engine=ENGINE, item=ITEM):
+    return o.prepare(item, b, Path("/network"), out, engine, now=now, run=run)
 
 
 class Prepare(unittest.TestCase):
@@ -168,10 +181,10 @@ class Prepare(unittest.TestCase):
         prepare(b, Path(tempfile.mkdtemp()), NIGHT + 40 * 86400, run)
         self.assertEqual(len(calls), 1)
         # And at once for another engine, or an entry that changed.
-        prepare(b, Path(tempfile.mkdtemp()), NIGHT + 86400, run, engine_version="1.2.4")
+        prepare(b, Path(tempfile.mkdtemp()), NIGHT + 86400, run, engine=engine_dir("v2"))
         self.assertEqual(len(calls), 2)
         changed = {**ITEM, "entry": {**ITEM["entry"], "off": ["town/agendas/agendacenter"]}}
-        prepare(b, Path(tempfile.mkdtemp()), NIGHT + 86400, run, engine_version="1.2.4", item=changed)
+        prepare(b, Path(tempfile.mkdtemp()), NIGHT + 86400, run, engine=engine_dir("v2"), item=changed)
         self.assertEqual(len(calls), 3)
 
     def test_no_config_is_kept_a_week_and_the_item_is_over(self):
@@ -229,6 +242,76 @@ class Prepare(unittest.TestCase):
                     {**ITEM, "entry": town("5061225", "rutland-city-vt")}):
             with self.assertRaises(ValueError):
                 o.item_of(json.dumps(bad))
+
+
+
+class Runs(unittest.TestCase):
+    def test_a_town_caught_up_lately_rests_and_one_with_more_to_do_is_sent(self):
+        b = bucket()
+        run, _ = engine(0, "[town]\n")
+        out = Path(tempfile.mkdtemp())
+        prepare(b, out, run=run)
+        (out / "summary.json").write_text(json.dumps({"more_now": False, "listing_complete": True, "errors": []}))
+        o.finish(ITEM, b, out, now=NIGHT)
+        kept = json.loads(b.client.objects["archive-config/vt/5003175.json"])
+        self.assertTrue(kept["caught_up"] and kept["config"])
+        _, sqs, _ = dispatch(b, now=NIGHT + 86400)
+        self.assertEqual([json.loads(e["MessageBody"])["town"] for _, e in sqs.sent], ["vt-5061225"])
+        _, sqs, _ = dispatch(b, now=NIGHT + 11 * 86400)
+        self.assertEqual(len(sqs.sent), 2)
+        # A run with more to do is sent the next night.
+        (out / "summary.json").write_text(json.dumps({"more_now": True, "errors": []}))
+        o.finish(ITEM, b, out, now=NIGHT)
+        _, sqs, _ = dispatch(b, now=NIGHT + 86400)
+        self.assertEqual(len(sqs.sent), 2)
+        # A config written again keeps the town's last run.
+        prepare(b, Path(tempfile.mkdtemp()), NIGHT + 86400, run, engine=engine_dir("v3"))
+        self.assertIn("ran_at", json.loads(b.client.objects["archive-config/vt/5003175.json"]))
+
+    def test_the_quiet_hours_come_from_the_job_and_may_wrap_midnight(self):
+        at = datetime(2026, 12, 15, 23, 30, tzinfo=timezone.utc).timestamp()
+        self.assertFalse(o.quiet(at, {}))
+        self.assertTrue(o.quiet(at, {"ARCHIVE_QUIET_FROM": "1380", "ARCHIVE_QUIET_UNTIL": "60"}))
+        self.assertFalse(o.quiet(at - 3 * 3600, {"ARCHIVE_QUIET_FROM": "1380", "ARCHIVE_QUIET_UNTIL": "60"}))
+
+    def test_a_kept_config_stands_across_engine_releases_that_dont_change_its_code(self):
+        b = bucket()
+        run, calls = engine(0, "[town]\n")
+        prepare(b, Path(tempfile.mkdtemp()), run=run, engine=engine_dir("same"))
+        prepare(b, Path(tempfile.mkdtemp()), NIGHT + 86400, run, engine=engine_dir("same"))
+        self.assertEqual(len(calls), 1)
+
+    def test_a_run_with_its_listing_unfinished_isnt_caught_up(self):
+        b = bucket()
+        run, _ = engine(0, "[town]\n")
+        out = Path(tempfile.mkdtemp())
+        prepare(b, out, run=run)
+        (out / "summary.json").write_text(json.dumps({"more_now": False, "listing_complete": False, "errors": []}))
+        o.finish(ITEM, b, out, now=NIGHT)
+        self.assertFalse(json.loads(b.client.objects["archive-config/vt/5003175.json"])["caught_up"])
+
+    def test_a_town_whose_entry_changed_since_it_caught_up_is_sent(self):
+        b = bucket()
+        run, _ = engine(0, "[town]\n")
+        out = Path(tempfile.mkdtemp())
+        prepare(b, out, run=run)
+        (out / "summary.json").write_text(json.dumps({"more_now": False, "listing_complete": True, "errors": []}))
+        o.finish(ITEM, b, out, now=NIGHT)
+        b.client.objects["switches.json"] = json.dumps(
+            {"archive_only": True, "off": {"5003175:town/minutes/x": "drafts"}}).encode()
+        _, sqs, _ = dispatch(b, now=NIGHT + 86400)
+        self.assertEqual(len(sqs.sent), 2)
+
+    def test_the_config_code_follows_the_modules_it_imports(self):
+        root = engine_dir("from pipeline import agendacenter, civicplus\n")
+        (root / "pipeline" / "agendacenter.py").write_text("one")
+        first = o.config_code(root)
+        (root / "pipeline" / "agendacenter.py").write_text("two")
+        self.assertNotEqual(o.config_code(root), first)
+        (root / "pipeline" / "unrelated.py").write_text("x")
+        second = o.config_code(root)
+        (root / "pipeline" / "unrelated.py").write_text("y")
+        self.assertEqual(o.config_code(root), second)
 
 
 if __name__ == "__main__":

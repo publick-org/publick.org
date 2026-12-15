@@ -71,9 +71,10 @@ if ! fields=$(python3 - <<'PY'
 import json, os, re, shlex
 item = json.loads(os.environ["ITEM"])
 town, kind, commit = item.get("town", ""), item.get("kind", ""), item.get("commit", "")
-if not re.fullmatch(r"[a-z0-9-]+", town) or kind != "archive" or not re.fullmatch(r"[0-9a-f]{40}", commit):
+archive_only = kind == "archive-only"
+if (not re.fullmatch(r"[a-z0-9-]+", town) or kind not in ("archive", "archive-only")
+        or archive_only != ("geoid" in item) or not re.fullmatch(r"[0-9a-f]{40}", commit)):
     raise SystemExit(f"Not an item this script runs: {item!r}")
-archive_only = "geoid" in item
 print(f"FOLDER={shlex.quote(town)}\nNETWORK_COMMIT={shlex.quote(commit)}\nARCHIVE_ONLY={'yes' if archive_only else ''}")
 PY
 ); then
@@ -147,9 +148,12 @@ if [ -n "$ARCHIVE_ONLY" ]; then
   [ -n "${COVERAGE_BUCKET:-}" ] || give_up "$FOLDER: no COVERAGE_BUCKET for a town with no site of its own."
   work=$(mktemp -d)
   set +e
-  prepared=$(PUBLICK_ENGINE_VERSION="${PUBLICK_ENGINE_VERSION:-}" python3 "$root/workers/archive_only_aws.py" prepare \
-    --out "$work" --root "$root")
+  # In the background, waited for, so a signal (a Spot instance taken back) reaches the trap above while it reads the
+  # town's website.
+  python3 "$root/workers/archive_only_aws.py" prepare --out "$work" --root "$root" > "$work/prepared" &
+  wait $!
   ready=$?
+  prepared=$(cat "$work/prepared")
   set -e
   if [ "$ready" = 3 ] || [ "$ready" = 4 ]; then
     give_up "$FOLDER: not run (no config, or not on its state's list)." 0
@@ -160,6 +164,10 @@ if [ -n "$ARCHIVE_ONLY" ]; then
   export PUBLICK_TOWN_DIR="$work/towns/$slug" PUBLICK_NETWORK_DIR="$root"
   archive_args=(--archive-only "$work/entry.json" --verify "$work/verify.json" --municipalities
     "$root"/states/*/municipalities.csv)
+  # The run's summary, for when the town's next run is due (archive_only_aws.py finish), where the engine writes one.
+  if (cd /engine && python -m pipeline.document_archive --help) | grep -q -- --summary; then
+    archive_args+=(--summary "$work/summary.json")
+  fi
 else
   export PUBLICK_TOWN_DIR="$root/towns/$FOLDER" PUBLICK_NETWORK_DIR="$root"
 fi
@@ -216,7 +224,8 @@ end_run() {
   kill -TERM -- "-$run" 2>/dev/null || kill -TERM "$run" 2>/dev/null || true
   wait "$run" || true
   kill "$keeper" 2>/dev/null || true
-  save_check
+  # Credentials may be gone after a signal: the item's hold or finish comes first, whatever this does.
+  save_check || true
 }
 # An archive-only town's check, as the run left it, saved (archive_only_aws.py finish: only a whole check of its own).
 save_check() {

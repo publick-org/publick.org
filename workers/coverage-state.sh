@@ -10,13 +10,14 @@
 # network's defaults at that commit, and runs only where the image is the engine engine-version pins there: a job that
 # waited past an engine move is given up, and the next one runs it.
 #
-# Once the state's night is merged, its towns with no site of their own are sent to the archive queue
-# (workers/archive_only_aws.py dispatch, from the archive-towns/<st>.json the job wrote), where the job definition gives
-# ARCHIVE_QUEUE_URL; the dispatch itself sends nothing while switches.json doesn't switch them on. A send that fails
-# fails the job, after the night's merge is saved.
+# Once the state's night is merged, its towns with no site of their own are sent to the archive-only queue
+# (workers/archive_only_aws.py dispatch, from the archive-towns/<st>.json the job wrote), where the job definition
+# gives ARCHIVE_ONLY_QUEUE_URL; the dispatch itself sends nothing while switches.json doesn't switch them on. A send
+# that fails fails the job, after the night's merge is saved. They're sent when this job runs (coverage.yml).
 #
 # Given by the job: ITEM ({"commit", "state"}), COVERAGE_BUCKET and DOCUMENTS_BUCKET (the job definition's), and the
-# job's role; for the archive-only towns' sends, ARCHIVE_QUEUE_URL, DAILY_TABLE, ENGINE_IMAGE_REPOSITORY and
+# job's role; for the archive-only towns' sends, ARCHIVE_ONLY_QUEUE_URL, DAILY_TABLE, ENGINE_IMAGE_REPOSITORY,
+# ARCHIVE_QUIET_FROM and ARCHIVE_QUIET_UNTIL (the feeder's window for the archive, minutes of the UTC day) and
 # AWS_BATCH_JOB_ID.
 set -euo pipefail
 
@@ -49,7 +50,7 @@ commit=$(python3 -c 'import json, os; print(json.loads(os.environ["ITEM"]).get("
 cd /engine
 python3 -m pipeline.coverage_job "$state" --municipalities "$root/states/$state/municipalities.csv" \
   --network "$root" --bucket "$COVERAGE_BUCKET" --documents-bucket "$DOCUMENTS_BUCKET"
-if [ -n "${ARCHIVE_QUEUE_URL:-}" ]; then
+if [ -n "${ARCHIVE_ONLY_QUEUE_URL:-}" ]; then
   ENGINE_VERSION="$pinned" python3 "$root/workers/archive_only_aws.py" dispatch --state "$state" --commit "$commit" \
     --run "${AWS_BATCH_JOB_ID:?}"
 fi
