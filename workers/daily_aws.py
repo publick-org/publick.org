@@ -212,7 +212,10 @@ def split(matrix: dict, root: Path) -> dict:
 
 
 def group(kind: str, town: str) -> str:
-    return f"{town}:{'publish' if kind == 'publish' else 'daily'}"
+    """The item's message group and queued mark: its town's and its writer's. A publish has its own, and so does an
+    archive item (workers/archive_aws.py), on its own queue, as the feeder groups them; every other kind is the daily
+    writer's."""
+    return f"{town}:{kind if kind in ('publish', 'archive') else 'daily'}"
 
 
 def prefix_of(root: Path, town: str) -> str:
@@ -306,12 +309,12 @@ def conditional_failed(e: Exception) -> bool:
     return getattr(e, "response", {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException"
 
 
-def mark_queued(table, item: dict, now: float) -> bool:
-    """The town's group marked queued, unless an earlier send's mark still stands; True if marked."""
+def mark_queued(table, item: dict, now: float, hours: float = QUEUED_HOURS) -> bool:
+    """The town's group marked queued for `hours`, unless an earlier send's mark still stands; True if marked."""
     try:
         table.put_item(Item={"key": f"queued:{group(item['kind'], item['town'])}",
-                             "until": int(now + QUEUED_HOURS * 3600), "run": item["run"],
-                             "expires": int(now + QUEUED_HOURS * 3600 + 86400)},
+                             "until": int(now + hours * 3600), "run": item["run"],
+                             "expires": int(now + hours * 3600 + 86400)},
                        ConditionExpression="attribute_not_exists(#k) OR #u < :now",
                        ExpressionAttributeNames={"#k": "key", "#u": "until"},
                        ExpressionAttributeValues={":now": int(now)})
