@@ -15,6 +15,8 @@ on:
       - scripts/test_build_home.py
       - scripts/home_behind.py
       - scripts/test_home_behind.py
+      - scripts/test_run_failed.py
+      - .github/scripts/run-failed.sh
       # Whose schedule and home check scripts/test_home_behind.py checks.
       - .github/workflows/network.yml
       # What scripts/test_build_home.py reads: every town's config over the network's layers, with the engine.
@@ -31,6 +33,8 @@ on:
       - scripts/test_build_home.py
       - scripts/home_behind.py
       - scripts/test_home_behind.py
+      - scripts/test_run_failed.py
+      - .github/scripts/run-failed.sh
       # Whose schedule and home check scripts/test_home_behind.py checks.
       - .github/workflows/network.yml
       # What scripts/test_build_home.py reads: every town's config over the network's layers, with the engine.
@@ -75,6 +79,6 @@ jobs:
       - name: Archive report self-test
         run: python .github/scripts/archive-report.py --self-test
 
-      - run: python -m unittest scripts/test_build_home.py scripts/test_home_behind.py -v
+      - run: python -m unittest scripts/test_build_home.py scripts/test_home_behind.py scripts/test_run_failed.py -v
         env:
           PYTHONPATH: ${{ github.workspace }}/.publick-engine

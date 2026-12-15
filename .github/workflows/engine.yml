@@ -20,7 +20,9 @@
 #
 # If more towns fail, or anything but a town (the plan, say), nothing is
 # merged: the pull request stays open with its failed run, the towns stay on
-# the engine they have, and this workflow fails, which emails the owner. Fix
+# the engine they have, and this workflow fails: its alert job opens an issue
+# assigned to the ALERT_ASSIGNEE secret's account, or comments on the one open
+# for the same failure (a run the scheduler starts sends no failure email). Fix
 # the engine (the next day's release is checked the same way), or merge the
 # pull request by hand. Rolling back is moving engine-version back by hand.
 #
@@ -35,16 +37,16 @@
 name: Engine
 
 on:
-  schedule:
-    # 08:40 UTC: after the engine's daily release (08:20), before the first daily run (09:05).
-    - cron: "40 8 * * *"
+  # Started by the network's scheduler at 08:40 UTC: after the engine's daily release (08:20), before the
+  # first daily run (09:05). No GitHub schedule: GitHub starts scheduled runs hours late, which moved the
+  # engine in the evening, unattended.
   workflow_dispatch:
 
 permissions:
   contents: read
 
 # One at a time: a run force-pushes the pull request's branch, which cancels the checks another run is waiting
-# for (and GitHub can start the scheduled run hours late, while one run by hand is still waiting). A run that
+# for (a run by hand can start while the scheduler's is still waiting). A run that
 # waited starts from main as it is then, so once the first has merged, it finds nothing to move.
 concurrency:
   group: engine
@@ -189,3 +191,31 @@ jobs:
           gh pr merge "$number" --squash --match-head-commit "$sha" --delete-branch \
             || gh pr merge "$number" --merge --match-head-commit "$sha" --delete-branch
           echo "Merged #$number: every town${held:+ but ${held[*]}} moves to $newest on the push run that follows."
+
+  # A run the scheduler started that failed: an issue, or a comment on the one open for the same cause
+  # (.github/scripts/run-failed.sh). GitHub emails a failed run's notice to whoever started it, and the
+  # scheduler's GitHub App has no inbox.
+  alert:
+    needs: [move]
+    # Only a run the scheduler started: a person who started one gets GitHub's email.
+    if: failure() && endsWith(github.triggering_actor, '[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Open or comment on the issue for this failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW: Engine
+          JOBS: move
+          # Who the issue is assigned to; a secret, so the log doesn't name them. Unset, no one.
+          ALERT_ASSIGNEE: ${{ secrets.ALERT_ASSIGNEE }}
+        run: .github/scripts/run-failed.sh

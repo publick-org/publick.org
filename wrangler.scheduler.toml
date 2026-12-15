@@ -24,8 +24,7 @@ workers_dev = false
 # as written (a scheduler without it would take it for a daily run's start).
 # 05:23, 07:23, 13:23, 17:23 and 23:23 UTC: the recordings run (RECORDINGS_WORKFLOW), which
 # transcribes the meetings' recordings for their summaries; it must match RECORDINGS_CRON below,
-# as written (the scheduler takes any other cron for a daily run's start), and the schedule in
-# .github/workflows/recordings.yml.
+# as written (the scheduler takes any other cron for a daily run's start).
 crons = ["20 8 * * *", "40 8 * * *", "5 9-14 * * *", "50 * * * *", "23 5,7,13,17,23 * * *"]
 
 [vars]
@@ -45,10 +44,10 @@ ENGINE_REPOSITORY = "publick-org/publick-engine"
 RELEASE_WORKFLOW = "release.yml"
 ENGINE_WORKFLOW = "engine.yml"
 # The recordings run the scheduler starts at RECORDINGS_CRON, the one of the crons above that
-# starts it, as written there and in .github/workflows/recordings.yml. The engine's
+# starts it, as written there. The engine's
 # worker/scheduler.js reads it where it compares with env.RECORDINGS_CRON; an older one knows
 # only "23 5,7,9,13,17 * * *", so .github/workflows/worker.yml doesn't deploy the scheduler from
-# an engine-version without it, nor with this var missing from the crons or the workflow.
+# an engine-version without it, nor with this var missing from the crons.
 RECORDINGS_CRON = "23 5,7,13,17,23 * * *"
 RECORDINGS_WORKFLOW = "recordings.yml"
 # Who the "network stopped", "digest not sent" and "site down" issues are assigned to, ALERT_ASSIGNEE, is a

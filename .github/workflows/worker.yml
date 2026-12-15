@@ -58,8 +58,8 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      # The files at the top (the Workers' configs, engine-version), the recordings workflow (whose schedule
-      # the scheduler's RECORDINGS_CRON is checked against), and what the digest's towns are made from: the
+      # The files at the top (the Workers' configs, engine-version), the recordings workflow (checked to have no
+      # schedule of its own beside the scheduler's RECORDINGS_CRON), and what the digest's towns are made from: the
       # towns' configs, the settings they share (defaults/), and the script.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,8 +99,8 @@ jobs:
         run: |
           # The scheduler's files in the engine's worker/.
           scheduler_files=(worker/scheduler-index.js worker/scheduler.js worker/digest.js worker/search.js worker/package.json)
-          # The scheduler's config here, this workflow (how it's deployed), the recordings workflow whose schedule
-          # it repeats, and what the digest's towns are made from.
+          # The scheduler's config here, this workflow (how it's deployed), the recordings workflow it starts at
+          # RECORDINGS_CRON, and what the digest's towns are made from.
           scheduler_config=(wrangler.scheduler.toml .github/workflows/worker.yml .github/workflows/recordings.yml
                             'towns/*/config/*.toml' defaults scripts/digest_towns.py)
           scheduler=true; sites=true; old=""
@@ -200,19 +200,22 @@ jobs:
           DIGEST_TOWNS: ${{ steps.digest.outputs.towns }}
         run: |
           if [ -z "$SCHEDULER_GITHUB_TOKEN" ]; then
-            echo "::warning::SCHEDULER_GITHUB_TOKEN isn't set, so the scheduler isn't deployed; runs start on GitHub's schedule."
+            echo "::warning::SCHEDULER_GITHUB_TOKEN isn't set, so the scheduler isn't deployed."
             exit 0
           fi
-          # The recordings runs' cron (RECORDINGS_CRON) must be one of the scheduler's crons and the recordings
-          # workflow's schedule, as written, and engine-version's scheduler must read it: one that doesn't would
-          # take that cron for a daily run's start.
+          # The recordings runs' cron (RECORDINGS_CRON) must be one of the scheduler's crons, the recordings workflow
+          # must have no GitHub schedule (the scheduler starts it; GitHub's ran hours late, each a full run), and
+          # engine-version's scheduler must read RECORDINGS_CRON: one that doesn't would take it for a daily run's
+          # start.
           python - <<'PY'
           import re, sys, tomllib
           config = tomllib.load(open("wrangler.scheduler.toml", "rb"))
           cron = config.get("vars", {}).get("RECORDINGS_CRON")
           workflow = re.findall(r'^\s*- cron: "([^"]+)"', open(".github/workflows/recordings.yml").read(), re.M)
-          if cron and (cron not in config["triggers"]["crons"] or workflow != [cron]):
-              sys.exit(f"::error::RECORDINGS_CRON ({cron}) isn't one of the scheduler's crons and recordings.yml's schedule ({workflow}).")
+          if cron and cron not in config["triggers"]["crons"]:
+              sys.exit(f"::error::RECORDINGS_CRON ({cron}) isn't one of the scheduler's crons.")
+          if workflow:
+              sys.exit(f"::error::recordings.yml has a GitHub schedule ({workflow}): the scheduler starts it at RECORDINGS_CRON.")
           if cron and "env.RECORDINGS_CRON" not in open(".publick-engine/worker/scheduler.js").read():
               sys.exit("::error::engine-version's scheduler doesn't read RECORDINGS_CRON: it would start daily runs at the recordings runs' times.")
           PY
