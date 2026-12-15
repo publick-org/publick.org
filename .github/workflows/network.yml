@@ -2,15 +2,16 @@
 # The work is done by the engine (pipeline/network.py) at the version in
 # engine-version; this file only decides what runs when.
 #
-#   schedule   Daily runs, started on time every hour of the morning by the
-#              publick-scheduler Worker (wrangler.scheduler.toml; a
-#              workflow_dispatch with daily), with one GitHub schedule as a
-#              backup, since GitHub starts scheduled runs late or not at all.
+#   daily      Daily runs, started on time every hour of the morning by the
+#              network's scheduler (a workflow_dispatch with daily). There is
+#              no GitHub schedule: GitHub starts scheduled runs late or not at
+#              all.
 #              A daily run takes the towns that are due: those whose last
 #              full fetch (all their data, not a meetings run's) finished
-#              more than DUE_HOURS ago, oldest first. So
-#              a late or doubled start does no harm (a start with nothing due
-#              does nothing), and the next run makes up a missed one.
+#              more than DUE_HOURS ago, oldest first. So a doubled start
+#              does no harm (a start with nothing due does nothing), and the
+#              next run makes up a missed one; a start hours late would move
+#              the towns' fetch, which is why GitHub's schedule isn't used.
 #              Fetches, builds, checks, publishes, commits data.
 #              The browser (accessibility) checks run on a sample of each
 #              town's pages: every hand-written page, and the first and largest
@@ -76,11 +77,9 @@ name: Network
 run-name: ${{ inputs.first_fetches && format('First fetches of {0}', inputs.towns) || (inputs.home_check && 'Home page check' || '') }}
 
 on:
-  # A backup for the scheduler Worker's starts. Towns are picked by need, so this only matters when
-  # the Worker's didn't happen; it's late in the morning's starts, so it finds what they missed.
-  schedule:
-    - cron: "17 12 * * *"
-    # The only schedule: the plan takes every scheduled run for a daily run. The home check (above) is a dispatch.
+  # No GitHub schedule: the network's scheduler starts every daily run (a workflow_dispatch with daily).
+  # GitHub started scheduled runs many hours late, when they took the towns due then and moved the day's
+  # fetch to the evening. A scheduler that fails to start a run raises its own alarm.
   push:
     branches: [main]
     # Not for the data the daily run and the statewide fetch commit: each town was built and published
@@ -360,7 +359,8 @@ jobs:
           TOWNS: ${{ inputs.towns }}
           FETCH: ${{ inputs.fetch }}
           FIRST_FETCHES: ${{ inputs.first_fetches }}
-          # The home check: a dispatch with home_check. Every scheduled run is a daily run.
+          # The home check: a dispatch with home_check. A scheduled run would be a daily run (network.yml has no
+          # schedule).
           HOME_CHECK: ${{ inputs.home_check }}
           SOURCES: ${{ inputs.sources || 'all' }}
           BEFORE: ${{ github.event.before }}

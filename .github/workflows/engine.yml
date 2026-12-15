@@ -35,16 +35,16 @@
 name: Engine
 
 on:
-  schedule:
-    # 08:40 UTC: after the engine's daily release (08:20), before the first daily run (09:05).
-    - cron: "40 8 * * *"
+  # Started by the network's scheduler at 08:40 UTC: after the engine's daily release (08:20), before the
+  # first daily run (09:05). No GitHub schedule: GitHub starts scheduled runs hours late, which moved the
+  # engine in the evening, unattended.
   workflow_dispatch:
 
 permissions:
   contents: read
 
 # One at a time: a run force-pushes the pull request's branch, which cancels the checks another run is waiting
-# for (and GitHub can start the scheduled run hours late, while one run by hand is still waiting). A run that
+# for (a run by hand can start while the scheduler's is still waiting). A run that
 # waited starts from main as it is then, so once the first has merged, it finds nothing to move.
 concurrency:
   group: engine

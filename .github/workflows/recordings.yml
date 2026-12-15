@@ -25,10 +25,11 @@
 # runs at 05:23 and 07:23 UTC (about midnight and 2 a.m., US Eastern) and at
 # 13:23 UTC find them; 17:23 and 23:23 UTC (about noon and 6 p.m. Eastern)
 # find those posted during the day, so a meeting whose recording is posted the
-# afternoon after it is summarized that evening, not the next day. The publick-scheduler
-# Worker starts each run on time (wrangler.scheduler.toml, whose
-# RECORDINGS_CRON must be this schedule, as written); this workflow's own
-# schedule, which GitHub starts late or not at all, is the backup.
+# afternoon after it is summarized that evening, not the next day. The
+# network's scheduler (the engine's worker/edge/scheduler-jobs.mjs) starts
+# each run on time, at RECORDINGS_CRON (wrangler.scheduler.toml). This
+# workflow has no GitHub schedule: GitHub started its scheduled runs hours
+# late, each a full run.
 #
 # A town whose own config says `[runs] recordings = "aws"` isn't run here: the
 # aws job submits a job for it to the recordings queue on AWS Batch, where a
@@ -41,8 +42,7 @@
 name: Recordings
 
 on:
-  schedule:
-    - cron: "23 5,7,13,17,23 * * *"
+  # Started by the network's scheduler (RECORDINGS_CRON, above); no GitHub schedule.
   workflow_dispatch:
     inputs:
       towns:

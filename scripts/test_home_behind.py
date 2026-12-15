@@ -53,14 +53,23 @@ class BuiltTest(unittest.TestCase):
 
 
 class ScheduleTest(unittest.TestCase):
-    """network.yml's plan takes every scheduled run for a daily run, so the home check is a dispatch alone: a second
-    schedule would start daily runs all day."""
+    """network.yml's plan takes every scheduled run for a daily run, so the home check is a dispatch alone, and the
+    workflow has no GitHub schedule: the network's scheduler starts its daily runs, and GitHub started scheduled
+    runs hours late."""
 
-    def test_one_schedule_and_the_home_check_by_dispatch(self):
+    def test_no_schedule_and_the_home_check_by_dispatch(self):
         text = (ROOT / ".github" / "workflows" / "network.yml").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r'^\s*- cron: "([^"]+)"', text, re.M), ["17 12 * * *"])
+        self.assertEqual(re.findall(r'^\s*- cron: "([^"]+)"', text, re.M), [])
+        self.assertNotRegex(text, r"(?m)^\s+schedule\s*:\s*$|^on:.*\bschedule\b")
         self.assertNotIn("github.event.schedule", text)
         self.assertIn("HOME_CHECK: ${{ inputs.home_check }}", text)
+
+    def test_the_engine_and_recordings_workflows_have_no_schedule(self):
+        """The scheduler starts both; GitHub ran their schedules hours late, each a full run."""
+        for name in ("engine.yml", "recordings.yml"):
+            text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            self.assertEqual(re.findall(r'^\s*- cron: "([^"]+)"', text, re.M), [], name)
+            self.assertNotRegex(text, r"(?m)^\s+schedule\s*:\s*$|^on:.*\bschedule\b", name)
 
 
 class BehindTest(unittest.TestCase):

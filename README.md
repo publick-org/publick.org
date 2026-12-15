@@ -66,9 +66,8 @@ Worker, which picks the site by hostname: `gloucester-ma.publick.org` is
 `pipeline/deploy.py` and `worker/index.js`.
 
 - **Daily**, started every hour from 09:05 to 14:05 UTC by the
-  `publick-scheduler` Worker (`wrangler.scheduler.toml`), with one GitHub
-  schedule (12:17 UTC) as a backup, since GitHub starts those late or not at
-  all. Each start takes the towns that are due (their last full fetch,
+  network's scheduler. There is no GitHub schedule: GitHub starts scheduled
+  runs late or not at all. Each start takes the towns that are due (their last full fetch,
   daily or by hand, finished more than `DUE_HOURS`, 12, ago; a run that fetches
   only meetings doesn't count), oldest first; a start with nothing
   due does nothing, and the next start makes up a missed one.
@@ -112,8 +111,8 @@ Worker, which picks the site by hostname: `gloucester-ma.publick.org` is
   town when `engine-version` or a workflow changed), records that in their run
   records, and rebuilds the homepage and status page. Data isn't fetched.
 - **The engine, once a day, by itself** (`engine.yml`, 08:40 UTC): the
-  scheduler Worker starts the engine's release at 08:20 and this at 08:40
-  (GitHub's own schedules for both are a late backup). After the release, it opens a pull request moving `engine-version` to
+  network's scheduler starts the engine's release at 08:20 and this at 08:40.
+  After the release, it opens a pull request moving `engine-version` to
   it, waits for that pull request's run to build and check every town (every
   page of the canaries, the fewest towns with every kind of town between them,
   and a sample of the rest), and merges it if every town passes; the merge
