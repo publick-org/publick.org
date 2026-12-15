@@ -1,0 +1,235 @@
+"""archive_only_aws.py, with stand-ins for S3, SQS, DynamoDB and ECR: python -m unittest discover -s workers"""
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import archive_only_aws as o  # noqa: E402
+from test_archive_aws import Sqs  # noqa: E402
+from test_daily_aws import Table  # noqa: E402
+
+# 2026-12-15 at 01:00 UTC: outside the daily runs' hours.
+NIGHT = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc).timestamp()
+ENV = {"ARCHIVE_QUEUE_URL": "https://sqs/archive.fifo", "ENGINE_IMAGE_REPOSITORY": "x/engine",
+       "ENGINE_VERSION": "1.2.3"}
+COMMIT = "a" * 40
+
+
+class Missing(Exception):
+    pass
+
+
+class S3:
+    class exceptions:
+        NoSuchKey = Missing
+
+    def __init__(self, objects=None):
+        self.objects = dict(objects or {})
+        self.puts = []
+
+    def get_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise Missing(Key)
+        body = self.objects[Key]
+        return {"Body": type("B", (), {"read": lambda self: body})()}
+
+    def put_object(self, Bucket, Key, Body, ContentType):
+        self.objects[Key] = Body
+        self.puts.append(Key)
+
+
+class Ecr:
+    def describe_images(self, **k):
+        return {"imageDetails": [{"imageTags": ["current-daily", "engine-1.2.3"]}]}
+
+
+def town(geoid, slug, population=1000):
+    return {"geoid": geoid, "slug": slug, "name": slug.split("-")[0].title(), "kind": "town", "state": "VT",
+            "population": population, "namesake": False, "website": f"https://{slug}.example",
+            "prefix": f"archive-only/vt/{geoid}", "since": "2025-01-01",
+            "sources": [{"id": "town/agendas/agendacenter", "status": "opening"}], "off": []}
+
+
+def listing(*towns):
+    return json.dumps({"format": "publick-archive-towns", "version": 1, "state": "vt", "towns": list(towns)}).encode()
+
+
+def bucket(on=True, towns=(town("5003175", "barre-vt", 8500), town("5061225", "rutland-city-vt", 15000)), off=None):
+    return o.Bucket(S3({"switches.json": json.dumps({"archive_only": on, "off": off or {}}).encode(),
+                        "archive-towns/vt.json": listing(*towns)}), "coverage")
+
+
+def dispatch(b, sqs=None, table=None, now=NIGHT):
+    sqs, table = sqs or Sqs(), table or Table()
+    status = o.dispatch("vt", COMMIT, "77", b, sqs, table, Ecr(), env=ENV, now=now)
+    return status, sqs, table
+
+
+class Dispatch(unittest.TestCase):
+    def test_off_unless_the_switch_is_true(self):
+        for on in (False, "true", None):
+            status, sqs, _ = dispatch(bucket(on=on))
+            self.assertEqual((status, sqs.sent), (0, []))
+        status, sqs, _ = dispatch(o.Bucket(S3({"archive-towns/vt.json": listing(town("5003175", "barre-vt"))}), "c"))
+        self.assertEqual(sqs.sent, [])
+
+    def test_nothing_while_the_daily_runs_have_the_queue(self):
+        morning = datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc).timestamp()
+        status, sqs, _ = dispatch(bucket(), now=morning)
+        self.assertEqual((status, sqs.sent), (0, []))
+
+    def test_a_town_kept_as_having_no_config_isnt_sent_while_that_stands(self):
+        b = bucket()
+        barre = town("5003175", "barre-vt", 8500)
+        b.client.objects["archive-config/vt/5003175.json"] = json.dumps({
+            "at": "2026-12-14T01:00:00+00:00", "no_config": "no reader", "for": o.written_for(barre, "1.2.3")}).encode()
+        _, sqs, _ = dispatch(b)
+        self.assertEqual([json.loads(e["MessageBody"])["town"] for _, e in sqs.sent], ["vt-5061225"])
+        _, sqs, _ = dispatch(b, now=NIGHT + 8 * 86400)
+        self.assertEqual(len(sqs.sent), 2)
+
+    def test_each_town_largest_first_after_the_sites_send_in_its_own_group(self):
+        status, sqs, table = dispatch(bucket())
+        self.assertEqual(status, 0)
+        bodies = [json.loads(e["MessageBody"]) for _, e in sqs.sent]
+        self.assertEqual([b["town"] for b in bodies], ["vt-5061225", "vt-5003175"])
+        self.assertEqual({b["kind"] for b in bodies}, {"archive"})
+        self.assertEqual(bodies[0]["state"], "vt")
+        self.assertEqual(bodies[0]["geoid"], "5061225")
+        self.assertEqual(bodies[0]["entry"]["slug"], "rutland-city-vt")
+        after = datetime(2026, 12, 15, 4, 15, tzinfo=timezone.utc).timestamp()
+        self.assertEqual({b["not_before"] for b in bodies}, {after})
+        self.assertEqual([e["MessageGroupId"] for _, e in sqs.sent], ["vt-5061225:archive", "vt-5003175:archive"])
+        # Sent again the same night, nothing goes twice: each is still queued.
+        status, again, _ = dispatch(bucket(), table=table)
+        self.assertEqual(again.sent, [])
+
+    def test_not_before_is_the_next_one(self):
+        late = datetime(2026, 12, 15, 5, 0, tzinfo=timezone.utc).timestamp()
+        self.assertEqual(o.not_before(late), datetime(2026, 12, 16, 4, 15, tzinfo=timezone.utc).timestamp())
+
+    def test_a_list_of_another_state_or_format_is_refused(self):
+        b = o.Bucket(S3({"switches.json": b'{"archive_only": true}',
+                         "archive-towns/vt.json": json.dumps({"format": "x", "version": 1, "state": "vt"}).encode()}),
+                     "c")
+        with self.assertRaises(ValueError):
+            dispatch(b)
+
+
+def engine(code, config="", stderr="", hang=False):
+    """A stand-in for the engine's pipeline.archive_only config: its exit status, and the config it writes."""
+    calls = []
+
+    def fake(args, cwd=None, capture_output=None, text=None, timeout=None):
+        calls.append(args)
+        if hang:
+            raise subprocess.TimeoutExpired(args, timeout)
+        if code == 0:
+            Path(args[args.index("--out") + 1]).write_text(config)
+        return subprocess.CompletedProcess(args, code, "", stderr)
+    return fake, calls
+
+
+ITEM = {"kind": "archive", "town": "vt-5003175", "state": "vt", "geoid": "5003175", "commit": COMMIT, "run": "77",
+        "entry": town("5003175", "barre-vt")}
+
+
+def prepare(b, out, now=NIGHT, run=None, engine_version="1.2.3", item=ITEM):
+    return o.prepare(item, b, Path("/network"), out, Path("/engine"), engine_version, now=now, run=run)
+
+
+class Prepare(unittest.TestCase):
+    def setUp(self):
+        self.out = Path(tempfile.mkdtemp())
+
+    def test_a_config_written_kept_and_the_folder_made(self):
+        b = bucket()
+        run, calls = engine(0, '[town]\nname = "Barre"\n')
+        status, slug = prepare(b, self.out, run=run)
+        self.assertEqual((status, slug), (0, "barre-vt"))
+        self.assertIn("--geoid", calls[0])
+        folder = self.out / "towns" / "barre-vt"
+        self.assertIn("Barre", (folder / "config" / "barre-vt.toml").read_text())
+        self.assertEqual(json.loads((folder / "data" / "meetings" / "meetings.json").read_text()), {})
+        self.assertEqual(json.loads((self.out / "entry.json").read_text())["geoid"], "5003175")
+        self.assertFalse((self.out / "verify.json").exists())
+        kept = json.loads(b.client.objects["archive-config/vt/5003175.json"])
+        self.assertIn("Barre", kept["config"])
+        # The next night's run uses what was kept, without reading the website again.
+        run, calls = engine(0, "")
+        self.assertEqual(prepare(b, Path(tempfile.mkdtemp()), NIGHT + 86400, run), (0, "barre-vt"))
+        self.assertEqual(calls, [])
+        # A month on, it's read again.
+        prepare(b, Path(tempfile.mkdtemp()), NIGHT + 40 * 86400, run)
+        self.assertEqual(len(calls), 1)
+        # And at once for another engine, or an entry that changed.
+        prepare(b, Path(tempfile.mkdtemp()), NIGHT + 86400, run, engine_version="1.2.4")
+        self.assertEqual(len(calls), 2)
+        changed = {**ITEM, "entry": {**ITEM["entry"], "off": ["town/agendas/agendacenter"]}}
+        prepare(b, Path(tempfile.mkdtemp()), NIGHT + 86400, run, engine_version="1.2.4", item=changed)
+        self.assertEqual(len(calls), 3)
+
+    def test_no_config_is_kept_a_week_and_the_item_is_over(self):
+        b = bucket()
+        run, calls = engine(3, stderr="no config: the helper found no meeting reader on its website")
+        self.assertEqual(prepare(b, self.out, run=run), (3, None))
+        self.assertEqual(prepare(b, self.out, NIGHT + 86400, run), (3, None))
+        self.assertEqual(len(calls), 1)
+        prepare(b, self.out, NIGHT + 8 * 86400, run)
+        self.assertEqual(len(calls), 2)
+
+    def test_switched_off_since_it_was_sent_isnt_run_and_an_engine_error_is_one(self):
+        run, calls = engine(0, "[town]\n")
+        self.assertEqual(prepare(bucket(on=False), self.out, run=run), (4, None))
+        self.assertEqual(prepare(bucket(off={"5003175": "another town's"}), self.out, run=run), (4, None))
+        self.assertEqual(calls, [])
+        # A source switched off since: the run leaves it out.
+        prepare(bucket(off={"5003175:town/minutes/www.barre.gov": "drafts"}), self.out, run=run)
+        self.assertEqual(json.loads((self.out / "entry.json").read_text())["off"], ["town/minutes/www.barre.gov"])
+        run, _ = engine(1, stderr="Traceback")
+        with self.assertRaises(RuntimeError):
+            prepare(bucket(), self.out, run=run)
+
+    def test_a_website_that_hangs_is_no_config(self):
+        b = bucket()
+        run, _ = engine(0, hang=True)
+        self.assertEqual(prepare(b, self.out, run=run), (3, None))
+        self.assertIn("wasn't read within", json.loads(b.client.objects["archive-config/vt/5003175.json"])["no_config"])
+
+    def test_the_last_check_is_given_if_its_the_towns_and_the_new_one_saved(self):
+        def check(geoid="5003175", **more):
+            return json.dumps({"format": o.VERIFY_FORMAT, "version": 1, "geoid": geoid, "state": "vt", "sources": {},
+                               **more}).encode()
+        b = bucket()
+        b.client.objects["verify/vt/5003175.json"] = check()
+        run, _ = engine(0, "[town]\n")
+        prepare(b, self.out, run=run)
+        self.assertEqual((self.out / "verify.json").read_bytes(), check())
+        self.assertFalse(o.finish(ITEM, b, self.out))
+        (self.out / "verify.json").write_bytes(check(at="new"))
+        self.assertTrue(o.finish(ITEM, b, self.out))
+        self.assertEqual(b.client.objects["verify/vt/5003175.json"], check(at="new"))
+        # Another town's, or another version's, isn't given to the run (it checks afresh), nor saved.
+        for bad in (check("5061225"), check(version=2), b"{bad"):
+            b.client.objects["verify/vt/5003175.json"] = bad
+            out = Path(tempfile.mkdtemp())
+            prepare(b, out, run=run)
+            self.assertFalse((out / "verify.json").exists())
+        (self.out / "verify.json").write_bytes(check("5061225"))
+        self.assertFalse(o.finish(ITEM, b, self.out))
+
+    def test_only_an_archive_only_item_is_read(self):
+        self.assertEqual(o.item_of(json.dumps(ITEM))["geoid"], "5003175")
+        for bad in ({**ITEM, "town": "barre-vt"}, {**ITEM, "geoid": "12"}, {**ITEM, "kind": "daily"},
+                    {**ITEM, "entry": town("5061225", "rutland-city-vt")}):
+            with self.assertRaises(ValueError):
+                o.item_of(json.dumps(bad))
+
+
+if __name__ == "__main__":
+    unittest.main()
