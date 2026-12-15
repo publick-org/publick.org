@@ -384,9 +384,14 @@ PY
     record=""
     [ "$writer" = daily ] && [ -f "$data/run.json" ] && record="$data/run.json"
     if aws_py alerts "$host" ${record:+--record "$record"} && [ -n "$record" ]; then
-      if ! saving=$(town_data push ${push_only:+--only run.json} 2>&1); then
-        echo "$saving"
-        echo "::warning::$TOWN's address alerts send couldn't be saved in its run record."
+      # A save of run.json alone that fails or is refused (a folder whose last push didn't save every file) falls back
+      # to a full push, which saves it all the same.
+      if ! { [ -n "$push_only" ] && saving=$(town_data push --only run.json 2>&1); }; then
+        [ -z "$push_only" ] || { echo "$saving"; echo "Saving the run record by itself failed; pushing in full."; }
+        if ! saving=$(town_data push 2>&1); then
+          echo "$saving"
+          echo "::warning::$TOWN's address alerts send couldn't be saved in its run record."
+        fi
       fi
     fi
   fi
