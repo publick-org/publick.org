@@ -106,9 +106,8 @@ archive_url = "https://andoverma.gov/AgendaCenter"
 archive_name = "town's Agenda Center"
 governing_body = "Select Board"
 # The town's robots.txt asks every crawler to wait 10 seconds between
-# requests (Crawl-delay: 10), which the engine's client reads too.
-request_delay = 10.0
-max_event_pages = 40
+# requests (Crawl-delay: 10): the engine's client reads it and waits that
+# long, so no request_delay is set here.
 
 # The town calendar, read month by month: the meetings the town lists before
 # their agendas are posted, with their times and places. Its other calendars
@@ -119,6 +118,8 @@ calendars = ["Main Calendar"]
 # Some of its events aren't meetings: only titles with a word for a public
 # body (the engine's list, fetch_meetings.BOARD_WORD) are kept.
 boards_only = true
+# Two of the town's bodies whose names have none of those words.
+include_pattern = 'Pesticide Use Working Group|Towle Fund'
 # Not the town's boards: the regional bodies whose meetings the town lists
 # (the Greater Lawrence Sanitary District, the Greater Lawrence Technical
 # School, the Merrimack Valley Planning Commission, MassHire Merrimack Valley,
@@ -130,9 +131,11 @@ boards_only = true
 exclude_pattern = 'Greater Lawrence|\bGLTS\b|Merrimack Valley|MassHire|\bCREST\b|\bASC\b|Andover SC\b|School Council'
 
 # The calendar's names for boards the Agenda Center names otherwise, so a
-# meeting on both is shown once.
+# meeting on both is shown once; and the Agenda Center's "Council on Aging"
+# category, which holds the Council on Aging Advisory Board's agendas.
 [meetings.aliases]
 "Andover Tree Committee" = "Andover Town Tree Committee"
+"Council on Aging" = "Andover Council on Aging Advisory Board"
 "West Elem/Shawsheen SBC Close Out Subcommittee" = "West Elementary School Building Committee Subcommittee"
 
 [meetings.agenda_center]
@@ -154,6 +157,15 @@ exclude_categories = [
   "Andover School Committee (Meeting Notice)",
 ]
 
+# The Select Board's joint meetings with the Finance Committee and School
+# Committee ("Tri-Board Meeting"), posted under either board's category, named
+# as the town calendar names them.
+[meetings.agenda_center.committees."Finance Committee"]
+"Tri-Board" = "Tri-Board Meeting of the Finance Committee, School Committee & Select Board"
+
+[meetings.agenda_center.committees."Select Board"]
+"Tri-Board" = "Tri-Board Meeting of the Finance Committee, School Committee & Select Board"
+
 # The School Committee's meetings, from the school district's calendar feed
 # (Apptegy's Thrillshare), with their times. The feed's other events
 # (holidays, early release days, graduation) are left out. It gives its events
@@ -166,6 +178,7 @@ since = "2026-07-01"
 board = "School Committee"
 uid_changes = true
 committees = [
+  "School Committee Finance Subcommittee",
   "School Committee Policy Subcommittee",
 ]
 
@@ -173,7 +186,8 @@ committees = [
 # (Apptegy): a folder a school year, named "SC Minutes SY: 2025-2026", which
 # the engine's folder of years doesn't read as a year, so the year's folder is
 # given itself. The 2025-2026 folder holds the fall of 2026's minutes too (to
-# October 2026); a new folder, when the district starts one, is added here.
+# October 2026); a new folder, when the district starts one, goes in
+# other_pages, read with this one.
 [page_meetings]
 page_url = "https://www.aps1.net/documents/school-committee/meeting-minutes/school-committee-minutes/sc-minutes-sy%3A-2025-2026/18904158"
 source_name = "Andover Public Schools"
@@ -232,9 +246,9 @@ channel = "UCc2KxyCL9bnAOxCV-QJFnuQ"
 boards = "listed"
 
 # The same channel, for the Select Board's joint meetings with the Finance
-# Committee and School Committee, which the Agenda Center files as "Tri-Board
-# Meeting of the Finance Committee, School Committee & Select Board" and the
-# channel titles "Tri-Board Meeting - 12.02.2026". A video is kept once,
+# Committee and School Committee, named as the Agenda Center's committees
+# above name them, which the channel titles "Tri-Board Meeting -
+# 12.02.2026". A video is kept once,
 # whichever source finds it.
 [[recordings.sources]]
 platform = "youtube"
@@ -293,7 +307,8 @@ checked = "2026-12-15"
 # and March 24, 2026).
 next_election = "2027-03-23"
 # No wards: data/static/andover-precincts-2022.geojson (MassGIS) has the
-# voting precincts.
+# voting precincts, kept with the town's data as Westford's are; with no 311
+# data and no ward seats, no page reads it yet.
 
 # Names and officers as the Select Board's page gives them; terms from the
 # Town Clerk's official results (three years: Kevin T. Coffey and Ellen Marie
