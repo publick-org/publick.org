@@ -106,15 +106,10 @@ archive_url = "https://www.quincyma.gov/government/agendas___minutes/index.php"
 archive_name = "city's website"
 # The boards whose calendar events are meetings, as the events' titles name
 # them ("License Board Hearing", "Quincy Retirement Board Due Diligence
-# Meeting"). [revize_calendar_meetings.bodies] maps the names that differ.
+# Meeting"). [revize_calendar_meetings.bodies] maps the names that differ,
+# the City Council's committees among them.
 boards = [
   "City Council",
-  "City Council Finance Committee",
-  "City Council Ordinance Committee",
-  "City Council Oversight Committee",
-  "City Council Rules Committee",
-  "City Council Public Works Committee",
-  "City Council Muni-Tech Information Management Committee",
   "Affordable Housing Trust Committee",
   "Bicycle Commission",
   "Cemetery Board of Managers",
@@ -122,10 +117,8 @@ boards = [
   "Community Preservation Committee",
   "Conservation Commission",
   "Historical Commission",
-  "Invasive Species Management Committee",
   "License Board",
   "Planning Board",
-  "Quincy Arts Council",
   "Quincy Housing Authority Board of Commissioners",
   "Retirement Board",
   "School Committee",
@@ -188,9 +181,11 @@ skip_pages = [
 # place, and for the bodies with no Agendas & Minutes page on the city's site
 # (the Retirement Board and the Housing Authority link their own sites). The
 # School Committee's calendar lists its meetings and subcommittees' from
-# January 2027 on (the district's page of the year's dates has the fall's);
-# their agendas and minutes are on the district's site, which isn't read. Left out:
-# Elder Services, the Thomas Crane Library, Special Events, the Health
+# January 2027 on; their agendas and minutes are on the district's site,
+# which isn't read. (The district's page of the year's dates,
+# /school_committee/2026-2027_school_committee_meeting_calendar, has the
+# fall's too, but its address changes each school year, and the city's
+# calendar has the dates ahead.) Left out: Elder Services, the Thomas Crane Library, Special Events, the Health
 # Department and "City of Quincy" (events, early voting, ceremonies), and
 # Quincy College's (its board's documents are on the college's site).
 [revize_calendar_meetings]
@@ -202,12 +197,14 @@ server = "cms7.revize.com"
 # Not the city's boards' meetings: MassHire South Shore's workforce board and
 # the South Shore HOME Consortium (regional bodies), and the Planning
 # Department's neighborhood workshops. And the City Council's public hearings
-# ("Public Hearing - FY27 Tax Rate", "Public Hearings - Utility - Grant of
-# Locations"), held at its meetings, often half an hour before the meeting's
-# own time on the calendar: listed, each would be a second council meeting
-# that night, and QATV's recording of the night couldn't tell which is its
-# meeting. The hearings are on the council's agendas.
-exclude_pattern = 'Mass ?Hire|South Shore Home|Neighborhood Workshop|^Public Hearings? -'
+# on its own calendar ("Public Hearing - FY27 Tax Rate", "Public Hearings -
+# Utility - Grant of Locations", "Public Hearing - CO#2026-142 - Ordinance -
+# ..."), held at its meetings, often half an hour before the meeting's own
+# time on the calendar: listed, each would be a second council meeting that
+# night, and QATV's recording of the night couldn't tell which is its meeting.
+# The hearings are on the council's agendas. Other boards' hearings aren't
+# matched: only these subjects are.
+exclude_pattern = '^Mass ?Hire|^South Shore Home|Neighborhood Workshop|^Public Hearings? *[-–:] *(?:Utility|FY ?\d|CO ?#|Proposed Fiscal Year)'
 
 # Each calendar, and the board an event on it is when its title names no
 # other: the City Council's calendar lists its committees' meetings too,
@@ -215,7 +212,8 @@ exclude_pattern = 'Mass ?Hire|South Shore Home|Neighborhood Workshop|^Public Hea
 # Affordable Housing Trust's and Historical Commission's, each named in its
 # title, as are the shared Conservation Commission/Zoning Board calendar's
 # ("Zoning Board of Appeals", "Conservation Commission - Meeting
-# Rescheduled"). Its "Public Meetings" calendar is left out: the Arts Council's
+# Rescheduled"); an event there naming neither board would be filed as the
+# Zoning Board's, the calendar's fallback. Its "Public Meetings" calendar is left out: the Arts Council's
 # and the Invasive Species Management Committee's meetings on it are on their
 # Agendas & Minutes pages, beside MassHire's and a planning workshop.
 [revize_calendar_meetings.calendars]
@@ -232,14 +230,32 @@ exclude_pattern = 'Mass ?Hire|South Shore Home|Neighborhood Workshop|^Public Hea
 "Commission on Disabilities" = "Commission on Disabilities"
 
 [revize_calendar_meetings.bodies]   # names in the events' titles, and the board each is
+"Community Engagement Committee" = "City Council Community Engagement Committee"
+"Downtown and Economic Growth Committee" = "City Council Downtown and Economic Growth Committee"
+"Education Committee" = "City Council Education Committee"
+"Environmental and Public Health Committee" = "City Council Environmental and Public Health Committee"
 "Finance Committee" = "City Council Finance Committee"
+"Housing Committee" = "City Council Housing Committee"
+"Library and Historic Places Committee" = "City Council Library and Historic Places Committee"
+"Muni-Tech" = "City Council Muni-Tech Information Management Committee"
 "Ordinance Committee" = "City Council Ordinance Committee"
 "Oversight Committee" = "City Council Oversight Committee"
-"Rules Committee" = "City Council Rules Committee"
+"Park and Recreation Committee" = "City Council Park and Recreation Committee"
+"Public Buildings Committee" = "City Council Public Buildings Committee"
+"Public Safety Committee" = "City Council Public Safety Committee"
 "Public Works Committee" = "City Council Public Works Committee"
-"Muni-Tech" = "City Council Muni-Tech Information Management Committee"
-"Teaching & Learning Subcommittee" = "School Committee Teaching and Learning Subcommittee"
+"Rules Committee" = "City Council Rules Committee"
+"Senior Citizens Committee" = "City Council Senior Citizens Committee"
+"Veterans Services Committee" = "City Council Veterans Services Committee"
+"Affordable Housing Trust" = "Affordable Housing Trust Committee"
+# The School Committee's subcommittees, as its members page names them.
+"Athletics & Wellness" = "School Committee Athletics and Wellness Subcommittee"
+"Budget, Finance & Audit" = "School Committee Budget, Finance and Audit Subcommittee"
+"Equity, Diversity & Inclusion" = "School Committee Equity, Diversity and Inclusion Subcommittee"
+"Facilities, Transportation & Security" = "School Committee Facilities, Transportation and Security Subcommittee"
+"Policy Subcommittee" = "School Committee Policy Subcommittee"
 "Special Education Subcommittee" = "School Committee Special Education Subcommittee"
+"Teaching & Learning" = "School Committee Teaching and Learning Subcommittee"
 
 # Agenda and minutes PDFs live in the network's documents bucket, not in git
 # (see pipeline/documents.py for its keys or credentials).
@@ -285,22 +301,13 @@ since = "2026-12-15"
 # Appeals, the License Board, the Conservation Commission and the Board of
 # Registrars, among its own programs. Titles name the board and the date
 # ("Quincy City Council: December 7, 2026", "Quincy Planning Board: December
-# 9, 2026"); a meeting streamed live ("LIVE: Quincy School Committee: December
+# 9, 2026", "Quincy Board of License Commissioners: December 8, 2026", the
+# License Board's); a meeting streamed live ("LIVE: Quincy School Committee: December
 # 9, 2026") and uploaded again later is one meeting, transcribed once.
 [[recordings.sources]]
 platform = "youtube"
 channel = "UCdiI8kwOuy2wnqIHbX9c3tA"
 boards = "listed"
-
-# The same channel, for the License Board, which QATV titles by its formal
-# name ("Quincy Board of License Commissioners: December 8, 2026"). A video is
-# kept once, whichever source finds it.
-[[recordings.sources]]
-platform = "youtube"
-channel = "UCdiI8kwOuy2wnqIHbX9c3tA"
-
-[recordings.sources.boards]
-"License Board" = '\bBoard of License Commissioners\b'
 
 # School district figures from the state's education data portal (DESE).
 [schools]
