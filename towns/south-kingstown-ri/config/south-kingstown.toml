@@ -287,8 +287,11 @@ wards_publisher = "RIGIS"
 wards_year = 2022
 wards_url = "https://www.arcgis.com/home/item.html?id=9104ca2e5e9b4cdb9985e8935ef2514d"
 
-# The School Committee's meetings, agendas and minutes, from the Secretary of
-# State's Open Meetings portal, where the public body is named exactly so.
+# The School Committee's and its subcommittees' meetings, agendas and minutes,
+# from the Secretary of State's Open Meetings portal, each public body named
+# exactly as the portal names it ("Committee- Budget" and "Committee - Wellness"
+# as it spaces them). The four subcommittees are every other body the portal
+# has under the prefix that met in 2026.
 [opengov_meetings]
 page_url = "https://opengov.sos.ri.gov/OpenMeetingsPublic/OpenMeetingDashboard?subtopmenuId=201"
 source_name = "Rhode Island Open Meetings portal"
@@ -299,6 +302,10 @@ prefix = "South Kingstown School Committee"
 
 [opengov_meetings.bodies]
 "South Kingstown School Committee" = "School Committee"
+"South Kingstown School Committee- Budget & Finance Subcommittee" = "School Committee Budget and Finance Subcommittee"
+"South Kingstown School Committee- Policy & Planning Subcommittee" = "School Committee Policy and Planning Subcommittee"
+"South Kingstown School Committee - Transportation Subcommittee" = "School Committee Transportation Subcommittee"
+"South Kingstown School Committee - Wellness Subcommittee" = "School Committee Wellness Subcommittee"
 
 [freshness]
 sources = [
