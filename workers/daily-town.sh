@@ -36,12 +36,18 @@ export AWS_DEFAULT_REGION="${TOWN_DATA_REGION:-${AWS_DEFAULT_REGION:-}}"
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 aws_py() { python3 "$root/workers/daily_aws.py" "$@"; }
 # The item is over: deleted, with the town's queued mark, and the job ends with this status. A first item's first
-# fetches end with it, unless the item already decided whether they go on (first_decided).
+# fetches end with it, unless the item already decided whether they go on (first_decided). A collect given up
+# before its run for a cause a later try can be past (`give_up WHY STATUS again`: the image not its commit's
+# engine, its data not pulled) is sent again first, its next attempt at the same batch (daily_aws.py requeue, under
+# COLLECT_ATTEMPTS), at main's commit if the image's engine is the one main pins (later) and not the item's:
+# otherwise its batch would wait for the town's next daily run.
 PREFIX=""
 first_decided=""
+later=""
 give_up() {
   echo "$1" >&2
   if [ "${KIND:-}" = first ] && [ -z "$first_decided" ]; then aws_py ended "$1" --prefix "$PREFIX" || true; fi
+  if [ "${KIND:-}" = collect ] && [ "${3:-}" = again ]; then aws_py requeue ${later:+--commit "$later"} || true; fi
   aws_py finish || true
   exit "${2:-1}"
 }
@@ -102,12 +108,13 @@ if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ] || [ "${PUBLICK_IMAGE_FLAVOR:-
     git -C "$root" fetch -q --filter=tree:0 --depth=1 origin main &&
     head=$(git -C "$root" rev-parse FETCH_HEAD) &&
     [ "$(git -C "$root" show "$head:engine-version")" = "$PUBLICK_ENGINE_VERSION" ] &&
+    later=$head &&
     moved=$(aws_py moved "$head") &&
     git -C "$root" checkout -q "$head"; then
     echo "The image is engine $PUBLICK_ENGINE_VERSION; $NETWORK_COMMIT pins $pinned. Run at $head, main's, which pins the image's." >&2
     ITEM=$moved exec bash "$root/workers/daily-town.sh"
   fi
-  give_up "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown} (${PUBLICK_IMAGE_FLAVOR:-no flavor}); engine-version pins $pinned, daily. Not run."
+  give_up "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown} (${PUBLICK_IMAGE_FLAVOR:-no flavor}); engine-version pins $pinned, daily. Not run." 1 again
 fi
 
 export PUBLICK_TOWN_DIR="$root/towns/$FOLDER" PUBLICK_NETWORK_DIR="$root"
@@ -214,7 +221,7 @@ if ! town_data pull ${FIRST:+--first} 2>&1 | tee "$pulled"; then
   if [ -z "$FIRST" ] && [ -n "$safe_first" ] && grep -q -- "--first for a town's first run" "$pulled"; then
     give_up "$TOWN has no first fetch yet: run Add a town's first fetches (add-town.yml) for it. Not run."
   fi
-  give_up "$TOWN's data couldn't be pulled; not run."
+  give_up "$TOWN's data couldn't be pulled; not run." 1 again
 fi
 
 # A put-off item's summary steps aren't run while the town has a summaries batch waiting (the run it follows sent it,

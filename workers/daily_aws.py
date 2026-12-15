@@ -30,6 +30,11 @@ and the commands its workers use.
     follow    (a worker) Puts the item that follows on the queue: a collect of the town's summaries batch, due
               BATCH_WAIT later, in the town's group, behind this one. Its attempts count from 1 again for a new
               batch (one the last collect sent, such as its translations).
+    requeue   (a worker giving up a collect before its run: its image not the engine its commit pins, or its data
+              not pulled) `requeue [--commit COMMIT]`: puts the same batch's next collect on the queue, as
+              follow does, under COLLECT_ATTEMPTS, at COMMIT if given (main's, when it pins the image's engine and
+              the item's commit doesn't), else at the item's own. Without it the batch waits for the town's next
+              daily run, which can be more than a day off. Does nothing for an item that isn't a collect.
     again     (a worker, after a town's first fetch item, kind first) Decides from what the town's readers left waiting
               whether its first fetches go on, and if so puts the next first item on the first fetches' queue
               (FIRST_QUEUE_URL), handing the town's queued mark over to it in one conditional write. Writes where they
@@ -519,6 +524,16 @@ def follow(sqs, current: dict, batch_id: str, now: float, env=os.environ) -> str
     nxt = {k: v for k, v in current.items() if not k.startswith("first_")} | {"kind": "collect", "attempt": attempt, "batch_id": batch_id, "not_before": int(now + BATCH_WAIT)}
     failed = send(sqs, env["DAILY_QUEUE_URL"], [nxt])
     return failed.get(current["town"])
+
+
+def requeue(sqs, current: dict, now: float, commit: str = "", env=os.environ) -> str | None:
+    """A given-up collect's next attempt at the same batch on the queue (follow()), at `commit` if given, else the
+    item's own; why not, else None. An item that isn't a collect isn't sent again: a daily run's next send runs it."""
+    if current.get("kind") != "collect":
+        return "not a collect"
+    if not current.get("batch_id"):
+        return "the collect names no batch"
+    return follow(sqs, {**current, "commit": commit or current["commit"]}, current["batch_id"], now, env)
 
 
 def next_shares(current: dict, runs: int) -> dict:
@@ -1019,6 +1034,8 @@ def main() -> int:
     m.add_argument("commit", help="a later commit on main that pins the image's engine")
     f = sub.add_parser("follow")
     f.add_argument("batch_file", type=Path, help="the town's data/summary-batch.json")
+    r = sub.add_parser("requeue")
+    r.add_argument("--commit", default="", help="main's commit, when it pins the image's engine and the item's doesn't")
     s = sub.add_parser("split")
     s.add_argument("--root", type=Path, default=Path.cwd())
     a = sub.add_parser("again")
@@ -1105,6 +1122,16 @@ def main() -> int:
         if why:
             print(f"::warning::{item()['town']}: no collect sent: {why}")
             return 1
+    elif args.command == "requeue":
+        current = item()
+        why = requeue(sqs, current, time.time(), args.commit)
+        if why == "not a collect":
+            return 0
+        if why:
+            print(f"::warning::{current['town']}: the given-up collect wasn't sent again: {why}")
+            return 1
+        print(f"{current['town']}: the given-up collect sent again (attempt {int(current.get('attempt', 0)) + 1} "
+              f"of {COLLECT_ATTEMPTS}){' at ' + args.commit if args.commit else ''}")
     return 0
 
 
