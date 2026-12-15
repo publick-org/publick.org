@@ -22,25 +22,6 @@ export HOURS_START START_BY HOURS_END
 : "${ITEM:?}" "${COVERAGE_BUCKET:?}"
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 
-# Seconds left until HOURS_END; nothing when it's from START_BY to HOURS_START (UTC).
-left=$(python3 - <<'PY'
-import os
-from datetime import datetime, timedelta, timezone
-now = datetime.now(timezone.utc)
-def at(name):
-    h, m = map(int, os.environ[name].split(":"))
-    return now.replace(hour=h, minute=m, second=0, microsecond=0)
-if at("START_BY") <= now < at("HOURS_START"):
-    raise SystemExit(0)
-end = at("HOURS_END")
-print(int(((end if end > now else end + timedelta(days=1)) - now).total_seconds()))
-PY
-)
-if [ -z "$left" ]; then
-  echo "It's $(date -u +%H:%M) UTC: a source check starts only from $HOURS_START to $START_BY UTC. Not run." >&2
-  exit 3
-fi
-
 parsed=$(python3 - <<'PY'
 import json, os, re
 item = json.loads(os.environ["ITEM"])
@@ -62,7 +43,7 @@ PY
 )
 read -r state towns list <<<"$parsed"
 
-git -C "$root" sparse-checkout set --no-cone /workers/ /defaults/ /engine-version /towns/*/config/ "/states/$state/"
+git -C "$root" sparse-checkout set --no-cone /workers/ /defaults/ /engine-version '/towns/*/config/' "/states/$state/"
 for file in municipalities.csv websites.csv; do
   if [ ! -s "$root/states/$state/$file" ]; then
     echo "states/$state/$file isn't in this commit: nothing to check." >&2
@@ -74,6 +55,25 @@ pinned=$(cat "$root/engine-version")
 if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ]; then
   echo "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown}; engine-version pins $pinned. Not run." >&2
   exit 1
+fi
+
+# Seconds left until HOURS_END; nothing when it's from START_BY to HOURS_START (UTC).
+left=$(python3 - <<'PY'
+import os
+from datetime import datetime, timedelta, timezone
+now = datetime.now(timezone.utc)
+def at(name):
+    h, m = map(int, os.environ[name].split(":"))
+    return now.replace(hour=h, minute=m, second=0, microsecond=0)
+if at("START_BY") <= now < at("HOURS_START"):
+    raise SystemExit(0)
+end = at("HOURS_END")
+print(int(((end if end > now else end + timedelta(days=1)) - now).total_seconds()))
+PY
+)
+if [ -z "$left" ]; then
+  echo "It's $(date -u +%H:%M) UTC: a source check starts only from $HOURS_START to $START_BY UTC. Not run." >&2
+  exit 3
 fi
 
 case "$towns" in
