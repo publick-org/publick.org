@@ -29,6 +29,8 @@ defaults/states/<st>.toml     The settings every town in a state shares (its nam
                               glossary of its civic terms and laws, in each language)
 states/ma/                    Statewide sources, fetched once for every town: Massachusetts's DLS reports (other
                               states' figures are saved in the engine, or fetched by each town)
+states/<st>/municipalities.csv Every municipality of the state, from the Census Bureau's estimates (the engine's
+                              pipeline.municipalities), which the coverage job (workers/coverage-state.sh) reads
 wrangler.toml                 The Worker that serves every site from the sites bucket
 wrangler.scheduler.toml       The Worker that starts the daily runs on time, and checks every site loads, hourly
 scripts/import-town.sh        Copies a town's own repository into towns/ (how the first three towns moved in)
