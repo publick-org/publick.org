@@ -4,7 +4,7 @@
 #
 # Started by hand only. It submits the jobs with COVERAGE_ROLE and waits for them, printing each job's id and how it
 # ended; what a job did is in its own log on AWS. A state with a job still queued or running is refused, so a state
-# runs once at a time. It does nothing until COVERAGE_ROLE, COVERAGE_JOB_DEFINITION and
+# runs once at a time; so is a run from 07:35 to 14:35 UTC, while the daily runs have the job queue. It does nothing until COVERAGE_ROLE, COVERAGE_JOB_DEFINITION and
 # COVERAGE_JOB_QUEUE are set.
 name: Coverage
 
@@ -67,6 +67,12 @@ jobs:
           COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
+          # The daily runs have the job queue from 07:35 to 14:35 UTC: no coverage job is submitted then.
+          now=$(date -u +%H%M)
+          if [ "$((10#$now))" -ge 735 ] && [ "$((10#$now))" -lt 1435 ]; then
+            echo "::error::It's $now UTC: coverage jobs aren't submitted from 07:35 to 14:35 UTC, while the daily runs have the queue"
+            exit 1
+          fi
           all=$(ls states/*/municipalities.csv | cut -d/ -f2 | sort)
           wanted=$(echo "${STATES:-$all}" | tr ',[:upper:]' ' [:lower:]' | xargs -n1 | sort -u)
           if [ -z "$wanted" ]; then
