@@ -16,8 +16,7 @@
 #              town's pages: every hand-written page, and the first and largest
 #              of each kind of record page (the engine's site_checks/pages.py).
 #              Then republishes the homepage, for its status page (publick.org/status/).
-#   home check A schedule of its own, every 20 minutes (HOME_CHECK_CRON below), or a workflow_dispatch with
-#              home_check: rebuilds and republishes the homepage, and nothing else, when a town launched since
+#   home check A workflow_dispatch with home_check (not a schedule: a scheduled run is a daily run): rebuilds and republishes the homepage, and nothing else, when a town launched since
 #              it was built (scripts/home_behind.py). A new town's first fetches run on AWS Batch, and its
 #              launch gate puts the town up in one of those runs, after the Network run that queued them has
 #              ended, so no home job follows the launch. The check reads publick.org/sitemap.xml and the
@@ -74,16 +73,14 @@
 name: Network
 # A new town's first fetches are named for it, so a daily run can find them and leave the town to them.
 # The home check is named too, so the runs that wait for a daily or manual run don't wait for one.
-run-name: ${{ inputs.first_fetches && format('First fetches of {0}', inputs.towns) || ((inputs.home_check || github.event.schedule == '4,24,44 * * * *') && 'Home page check' || '') }}
+run-name: ${{ inputs.first_fetches && format('First fetches of {0}', inputs.towns) || (inputs.home_check && 'Home page check' || '') }}
 
 on:
   # A backup for the scheduler Worker's starts. Towns are picked by need, so this only matters when
   # the Worker's didn't happen; it's late in the morning's starts, so it finds what they missed.
   schedule:
     - cron: "17 12 * * *"
-    # HOME_CHECK_CRON: the home check (above), not a daily run. As written here, in run-name, in concurrency and in
-    # the plan step's HOME_CHECK, which tell it from the daily run's schedule by it.
-    - cron: "4,24,44 * * * *"
+    # The only schedule: the plan takes every scheduled run for a daily run. The home check (above) is a dispatch.
   push:
     branches: [main]
     # Not for the data the daily run and the statewide fetch commit: each town was built and published
@@ -189,7 +186,7 @@ on:
 # The home check queues apart too: it fetches and publishes no town, and in network-update a check would replace a
 # daily start waiting there. A newer check waiting replaces an older one.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('network-pr-{0}', github.event.number) || (github.event_name == 'push' && 'network-push' || (inputs.first_fetches && format('network-first-fetches-{0}', inputs.towns) || ((inputs.home_check || github.event.schedule == '4,24,44 * * * *') && 'network-home' || 'network-update'))) }}
+  group: ${{ github.event_name == 'pull_request' && format('network-pr-{0}', github.event.number) || (github.event_name == 'push' && 'network-push' || (inputs.first_fetches && format('network-first-fetches-{0}', inputs.towns) || (inputs.home_check && 'network-home' || 'network-update'))) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -363,8 +360,8 @@ jobs:
           TOWNS: ${{ inputs.towns }}
           FETCH: ${{ inputs.fetch }}
           FIRST_FETCHES: ${{ inputs.first_fetches }}
-          # The home check (HOME_CHECK_CRON, as written in the schedule, or a dispatch with home_check).
-          HOME_CHECK: ${{ inputs.home_check || github.event.schedule == '4,24,44 * * * *' }}
+          # The home check: a dispatch with home_check. Every scheduled run is a daily run.
+          HOME_CHECK: ${{ inputs.home_check }}
           SOURCES: ${{ inputs.sources || 'all' }}
           BEFORE: ${{ github.event.before }}
           BASE: ${{ github.event.pull_request.base.sha }}

@@ -15,7 +15,7 @@ on:
       - scripts/test_build_home.py
       - scripts/home_behind.py
       - scripts/test_home_behind.py
-      # Whose home check's cron scripts/test_home_behind.py checks is written alike everywhere.
+      # Whose schedule and home check scripts/test_home_behind.py checks.
       - .github/workflows/network.yml
       # What scripts/test_build_home.py reads: every town's config over the network's layers, with the engine.
       - "towns/*/config/**"
@@ -31,7 +31,7 @@ on:
       - scripts/test_build_home.py
       - scripts/home_behind.py
       - scripts/test_home_behind.py
-      # Whose home check's cron scripts/test_home_behind.py checks is written alike everywhere.
+      # Whose schedule and home check scripts/test_home_behind.py checks.
       - .github/workflows/network.yml
       # What scripts/test_build_home.py reads: every town's config over the network's layers, with the engine.
       - "towns/*/config/**"

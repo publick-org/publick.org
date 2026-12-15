@@ -1,5 +1,5 @@
-"""The towns launched since the published homepage was built: what network.yml's home check (its HOME_CHECK_CRON,
-or a dispatch with home_check) asks before it rebuilds publick.org.
+"""The towns launched since the published homepage was built: what network.yml's home check (a dispatch with
+home_check) asks before it rebuilds publick.org.
 
 A new town's first fetches run on AWS Batch, and its launch gate puts the town up in one of those runs, after its
 Network run has ended: no home job follows it. This says, cheaply, whether one has launched since, so the check
