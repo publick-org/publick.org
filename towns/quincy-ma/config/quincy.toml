@@ -1,0 +1,416 @@
+# Site configuration for Quincy, Massachusetts. Everything town-specific lives
+# here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Quincy's website runs on Revize. Each board and each City Council committee
+# has an "Agendas & Minutes" page, with a row a meeting linking its agenda, its
+# minutes and its QATV video; the city's calendar gives the meetings' times,
+# and lists a few bodies that post their documents elsewhere (the Retirement
+# Board, the Housing Authority). The School Committee's agendas and minutes are
+# on the school district's website (SharpSchool), as Google Docs linked from a
+# page for each meeting, which the engine doesn't read yet: its meetings are
+# listed from the city's calendar, and summarized from their recordings. Quincy
+# Access Television (QATV) records the meetings, on its YouTube channel. The
+# city takes service requests through its own request system, which publishes
+# nothing, so the site has no 311 section. The state sources (DLS, DESE, BLS,
+# Census, the Subsidized Housing Inventory) are the same as Malden's.
+#
+# Started on 2026-12-15 by the engine's helper (python -m pipeline.new_town),
+# from Fall River's config.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Quincy Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Quincy "
+domain = "quincy-ma.publick.org"
+tagline = "Public data on how Quincy, Massachusetts decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to city government in Quincy, Massachusetts"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "quincy-ma@publick.org"
+user_agent = "quincy-ma.publick.org (+https://quincy-ma.publick.org/about/)"
+
+# From the city website's stylesheets (www.quincyma.gov): its two most used
+# blues (18 and 12 uses), its navy for primary_dark and the brighter blue for
+# links and buttons; its gold (14 uses), darkened from #f5d00a to pass on
+# white, for the accent; primary_soft a light tint of primary. Each passes
+# every pair in the engine's site/color-pairs.toml (python -m
+# pipeline.contrast; on white, 9.0, 16.7, 4.6 to 1).
+[site.colors]
+primary = "#1441a6"
+primary_dark = "#051b47"
+primary_soft = "#e8ecf6"
+accent = "#897406"
+
+[town]
+name = "Quincy"
+state_abbr = "MA"
+official_site = "https://www.quincyma.gov"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "When the City Council, its committees, the School Committee, and the city's boards and commissions meet, with agendas, and minutes from July 2026 on. The School Committee's agendas and minutes are on the school district's website, so its meetings are summarized from their recordings."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Graduation, attendance, and MCAS results compared with the state."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "City budget"
+nav = "Budget"
+summary = "Where general fund money comes from and how it is spent, reserves, and the property tax limit."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, affordable housing, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The mayor, City Council, and School Committee, by office and by ward, and how to reach them."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "quincy-ma"
+
+# Public meetings, from the city's website (Revize): its boards' Agendas &
+# Minutes pages and its calendar.
+[meetings]
+governing_body = "City Council"
+calendar_url = "https://www.quincyma.gov/calendar.php"
+archive_url = "https://www.quincyma.gov/government/agendas___minutes/index.php"
+archive_name = "city's website"
+# The boards whose calendar events are meetings, as the events' titles name
+# them ("License Board Hearing", "Quincy Retirement Board Due Diligence
+# Meeting"). [revize_calendar_meetings.bodies] maps the names that differ.
+boards = [
+  "City Council",
+  "City Council Finance Committee",
+  "City Council Ordinance Committee",
+  "City Council Oversight Committee",
+  "City Council Rules Committee",
+  "City Council Public Works Committee",
+  "City Council Muni-Tech Information Management Committee",
+  "Affordable Housing Trust Committee",
+  "Bicycle Commission",
+  "Cemetery Board of Managers",
+  "Commission on Disabilities",
+  "Community Preservation Committee",
+  "Conservation Commission",
+  "Historical Commission",
+  "Invasive Species Management Committee",
+  "License Board",
+  "Planning Board",
+  "Quincy Arts Council",
+  "Quincy Housing Authority Board of Commissioners",
+  "Retirement Board",
+  "School Committee",
+  "Stormwater Advisory Committee",
+  "Zoning Board of Appeals",
+]
+
+# Every board's meetings, agendas and minutes from the city website's "Agendas
+# & Minutes" pages: about 45 pages, found on the site's two lists of them
+# (index), the boards' and the City Council's. Each run reads the lists too,
+# and a board's page the city adds there is read from then on, named as the
+# list names it, and warned of once. The lists' links to other sites (Norfolk
+# County's bodies, Quincy College, the Housing Authority, QCAP, the School
+# Committee) aren't read: the reader follows only the city's own pages.
+[revize_meetings]
+site_url = "https://www.quincyma.gov"
+source_name = "City of Quincy"
+since = "2026-07-01"
+index = [
+  "government/agendas___minutes/index.php",
+  "government/elected_officials/city_council/council_agendas___minutes/index.php",
+]
+# Regional bodies, not the city's, whose pages the city keeps on its list:
+# the South Shore Educational Collaborative, the South Shore HOME Consortium
+# (the federal HOME program's consortium of South Shore towns), and the Metro
+# Boston Homeland Security Region.
+skip_pages = [
+  "government/agendas___minutes/ssec.php",
+  "government/agendas___minutes/south_shore_home_consortium.php",
+  "government/agendas___minutes/metro_boston_homeland_security.php",
+]
+
+# Pages named otherwise than their lists name them: the council's committees
+# as the council's (the list says "Finance Committee"), the Community
+# Preservation Committee and the Local Emergency Planning Committee by their
+# full names, as the calendar and the page's heading give them.
+[revize_meetings.boards]
+"City Council" = "government/elected_officials/city_council/council_agendas___minutes/city_council.php"
+"City Council Community Engagement Committee" = "government/elected_officials/city_council/council_agendas___minutes/community_engagement_committee.php"
+"City Council Downtown and Economic Growth Committee" = "government/elected_officials/city_council/council_agendas___minutes/downtown___economic_growth_committee.php"
+"City Council Education Committee" = "government/elected_officials/city_council/council_agendas___minutes/education_committee.php"
+"City Council Environmental and Public Health Committee" = "government/elected_officials/city_council/council_agendas___minutes/environmental___public_health_committee.php"
+"City Council Finance Committee" = "government/elected_officials/city_council/council_agendas___minutes/finance_committee.php"
+"City Council Housing Committee" = "government/elected_officials/city_council/council_agendas___minutes/housing_committee.php"
+"City Council Library and Historic Places Committee" = "government/elected_officials/city_council/council_agendas___minutes/library___historic_places_committee.php"
+"City Council Muni-Tech Information Management Committee" = "government/elected_officials/city_council/council_agendas___minutes/muni-tech_information_management_committee.php"
+"City Council Ordinance Committee" = "government/elected_officials/city_council/council_agendas___minutes/ordinance_committee.php"
+"City Council Oversight Committee" = "government/elected_officials/city_council/council_agendas___minutes/oversight_committee.php"
+"City Council Park and Recreation Committee" = "government/elected_officials/city_council/council_agendas___minutes/park___recreation_committee.php"
+"City Council Public Buildings Committee" = "government/elected_officials/city_council/council_agendas___minutes/public_buildings_committee.php"
+"City Council Public Safety Committee" = "government/elected_officials/city_council/council_agendas___minutes/public_safety_committee.php"
+"City Council Public Works Committee" = "government/elected_officials/city_council/council_agendas___minutes/public_works_committee.php"
+"City Council Rules Committee" = "government/elected_officials/city_council/council_agendas___minutes/rules_committee.php"
+"City Council Senior Citizens Committee" = "government/elected_officials/city_council/council_agendas___minutes/senior_citizens_committee.php"
+"City Council Veterans Services Committee" = "government/elected_officials/city_council/council_agendas___minutes/veterans_services_committee.php"
+"Community Preservation Committee" = "government/agendas___minutes/community_preservation.php"
+"Local Emergency Planning Committee" = "government/agendas___minutes/lepc.php"
+
+# The city's calendar: its calendars of meetings, for each meeting's time and
+# place, and for the bodies with no Agendas & Minutes page on the city's site
+# (the Retirement Board and the Housing Authority link their own sites). The
+# School Committee's calendar lists its meetings and subcommittees' from
+# January 2027 on (the district's page of the year's dates has the fall's);
+# their agendas and minutes are on the district's site, which isn't read. Left out:
+# Elder Services, the Thomas Crane Library, Special Events, the Health
+# Department and "City of Quincy" (events, early voting, ceremonies), and
+# Quincy College's (its board's documents are on the college's site).
+[revize_calendar_meetings]
+site_url = "https://www.quincyma.gov"
+source_name = "City of Quincy"
+since = "2026-07-01"
+webspace = "quincyma2024"
+server = "cms7.revize.com"
+# Not the city's boards' meetings: MassHire South Shore's workforce board and
+# the South Shore HOME Consortium (regional bodies), and the Planning
+# Department's neighborhood workshops. And the City Council's public hearings
+# ("Public Hearing - FY27 Tax Rate", "Public Hearings - Utility - Grant of
+# Locations"), held at its meetings, often half an hour before the meeting's
+# own time on the calendar: listed, each would be a second council meeting
+# that night, and QATV's recording of the night couldn't tell which is its
+# meeting. The hearings are on the council's agendas.
+exclude_pattern = 'Mass ?Hire|South Shore Home|Neighborhood Workshop|^Public Hearings? -'
+
+# Each calendar, and the board an event on it is when its title names no
+# other: the City Council's calendar lists its committees' meetings too,
+# Planning's the Bicycle Commission's,
+# Affordable Housing Trust's and Historical Commission's, each named in its
+# title, as are the shared Conservation Commission/Zoning Board calendar's
+# ("Zoning Board of Appeals", "Conservation Commission - Meeting
+# Rescheduled"). Its "Public Meetings" calendar is left out: the Arts Council's
+# and the Invasive Species Management Committee's meetings on it are on their
+# Agendas & Minutes pages, beside MassHire's and a planning workshop.
+[revize_calendar_meetings.calendars]
+"City Council" = "City Council"
+"Planning" = "Planning Board"
+"License Board" = "License Board"
+"Retirement Board" = "Retirement Board"
+"Quincy Housing Authority" = "Quincy Housing Authority Board of Commissioners"
+"Quincy School Committee" = "School Committee"
+"Conservation Commission/Zoning Board" = "Zoning Board of Appeals"
+"Community Preservation" = "Community Preservation Committee"
+"Cemetery Board of Managers" = "Cemetery Board of Managers"
+"Stormwater Advisory Committee" = "Stormwater Advisory Committee"
+"Commission on Disabilities" = "Commission on Disabilities"
+
+[revize_calendar_meetings.bodies]   # names in the events' titles, and the board each is
+"Finance Committee" = "City Council Finance Committee"
+"Ordinance Committee" = "City Council Ordinance Committee"
+"Oversight Committee" = "City Council Oversight Committee"
+"Rules Committee" = "City Council Rules Committee"
+"Public Works Committee" = "City Council Public Works Committee"
+"Muni-Tech" = "City Council Muni-Tech Information Management Committee"
+"Teaching & Learning Subcommittee" = "School Committee Teaching and Learning Subcommittee"
+"Special Education Subcommittee" = "School Committee Special Education Subcommittee"
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "quincy-ma"
+
+# The town's data folder is kept in the town data bucket alone, not in git:
+# each run pulls it from the bucket and saves it there (the engine's
+# pipeline/town_data.py; .github/scripts/town-data.sh). Its README.md and
+# static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
+[runs]
+daily = "aws"
+recordings = "aws"
+archive = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history. Most
+# minutes and agendas have a text layer; the License Board's and Planning
+# Board's agendas, and some of the Conservation Commission's minutes, are
+# scans, about 100 pages a year to transcribe.
+[summaries]
+since = "2026-09-01"
+
+# The boards' meetings below, transcribed from their recordings for a summary
+# the day after, until the minutes come (the engine's pipeline/recordings.py).
+[recordings]
+since = "2026-12-15"
+
+# Quincy Access Television's YouTube channel (QATV, @QuincyAccessTV), whose
+# videos the boards' Agendas & Minutes pages link: the City Council and its
+# committees, the School Committee, the Planning Board, the Zoning Board of
+# Appeals, the License Board, the Conservation Commission and the Board of
+# Registrars, among its own programs. Titles name the board and the date
+# ("Quincy City Council: December 7, 2026", "Quincy Planning Board: December
+# 9, 2026"); a meeting streamed live ("LIVE: Quincy School Committee: December
+# 9, 2026") and uploaded again later is one meeting, transcribed once.
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCdiI8kwOuy2wnqIHbX9c3tA"
+boards = "listed"
+
+# The same channel, for the License Board, which QATV titles by its formal
+# name ("Quincy Board of License Commissioners: December 8, 2026"). A video is
+# kept once, whichever source finds it.
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCdiI8kwOuy2wnqIHbX9c3tA"
+
+[recordings.sources.boards]
+"License Board" = '\bBoard of License Commissioners\b'
+
+# School district figures from the state's education data portal (DESE).
+[schools]
+district_code = "02430000"
+district_name = "Quincy Public Schools"
+
+# Tax bill and budget figures (Mass. Division of Local Services). Some DLS
+# reports take the name, others the DOR code.
+[finance]
+dls_municipality = "Quincy"
+dls_code = "243"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids), and the state's
+# Subsidized Housing Inventory PDF (the town's name as the PDF lists it).
+[housing]
+bps_place = "55745"
+census_geo = "16000US2555745"
+shi_name = "Quincy"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CT2555745000000, Quincy city, MA). City rates are not seasonally adjusted;
+# the state series is shown for context.
+[labor]
+local_series = "LAUCT255574500000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (city calendar)", file = "meetings/revize_calendar_status.json", max_days = 2 },
+  { label = "Agendas and minutes (city website)", file = "meetings/revize_status.json", max_days = 2 },
+]
+
+# The About page's "What this site doesn't cover": why there's no 311 section.
+# The city's Constituent Services Office takes requests through its own
+# "Public Service Request System" (Revize's), which publishes nothing.
+# SeeClickFix has a place named Quincy (place 9863), with residents' reports
+# only; the city's website doesn't link it.
+[absences]
+311 = "The city takes service requests through its own request system, which has no public data."
+
+# Who represents you (the Officials page). Kept by hand from official city and
+# school websites; checked is the date the list was last checked against them.
+# Only city- and school-issued email addresses, and the mayor's office phone.
+# The councillors' pages on the city's site give no email addresses.
+[officials]
+checked = "2026-12-15"
+# The next regular municipal election: the Tuesday after the first Monday of
+# November in an odd-numbered year (2025's was November 4).
+next_election = "2027-11-02"
+# The ward file is data/static/quincy-precincts-2022.geojson (MassGIS): six
+# wards, five precincts each, as the 2025 official results count them.
+wards_file = "quincy-precincts-2022.geojson"
+wards_publisher = "MassGIS"
+wards_year = "2022"
+wards_url = "https://gis.data.mass.gov/maps/aec5130790814ace94438d3bcf23cf9a"
+
+# The mayor's term is four years (2024-2027, as the district's School Committee
+# page gives his terms of office). The office's phone from the Mayor's Office
+# page, and the email address from the district's School Committee page, which
+# says the mayor chairs the School Committee, as the Mayor's Office page does.
+[[officials.bodies]]
+name = "Mayor"
+url = "https://www.quincyma.gov/government/elected_officials/mayor_s_office/index.php"
+note = "Elected citywide for four years. Chairs the School Committee."
+members = [
+  { name = "Thomas P. Koch", seat = "Citywide", term_ends = "2028-01", email = "mayorkoch@quincyma.gov", phone = "(617) 376-1990" },
+]
+
+# Elected on November 4, 2025 (the City Clerk's official results); names and
+# the President as the council's minutes of November 23, 2026 give them (the
+# results give Councillor Riley's as Deborah Anne Riley). The council's page
+# says it has nine members, three at-large and one from each of the six wards.
+[[officials.bodies]]
+name = "City Council"
+url = "https://www.quincyma.gov/government/elected_officials/city_council/index.php"
+note = "Nine councillors elected for two years: one from each of the six wards, and three at-large."
+members = [
+  { name = "David A. Jacobs", seat = "Ward 1", ward = 1, term_ends = "2028-01" },
+  { name = "Richard C. Ash", seat = "Ward 2", ward = 2, term_ends = "2028-01" },
+  { name = "Walter Hubley", seat = "Ward 3", ward = 3, term_ends = "2028-01" },
+  { name = "Virginia M. Ryan", seat = "Ward 4", ward = 4, term_ends = "2028-01" },
+  { name = "Maggie McKee", seat = "Ward 5", ward = 5, term_ends = "2028-01" },
+  { name = "Deborah A. Riley", seat = "Ward 6", ward = 6, term_ends = "2028-01" },
+  { name = "Anne M. Mahoney", seat = "At-large", role = "President", term_ends = "2028-01" },
+  { name = "Noel T. DiBona", seat = "At-large", term_ends = "2028-01" },
+  { name = "Ziqiang Susan Yuan", seat = "At-large", term_ends = "2028-01" },
+]
+
+# Names, the Vice Chair, terms of office and email addresses as the district's
+# School Committee members page gives them; Tina M. Cahill, Kate Campbell and
+# Tom Leung elected on November 4, 2025 (the City Clerk's official results).
+[[officials.bodies]]
+name = "School Committee"
+url = "https://www.quincypublicschools.com/school_committee/quincy_school_committee_members_2018-2019"
+note = "Six members elected citywide for four years, three at each city election, and the mayor as chair."
+members = [
+  { name = "Thomas P. Koch", seat = "Mayor", role = "Chair", term_ends = "2028-01", email = "mayorkoch@quincyma.gov" },
+  { name = "Kathryn E. Hubley", seat = "At-large", role = "Vice Chair", term_ends = "2028-01", email = "kathrynhubley@quincypublicschools.com" },
+  { name = "Paul L. Bregoli", seat = "At-large", term_ends = "2028-01", email = "paulbregoli@quincypublicschools.com" },
+  { name = "Courtney C. Perdios", seat = "At-large", term_ends = "2028-01", email = "courtneyperdios@quincypublicschools.com" },
+  { name = "Tina M. Cahill", seat = "At-large", term_ends = "2030-01", email = "tinacahill@quincypublicschools.com" },
+  { name = "Kate Campbell", seat = "At-large", term_ends = "2030-01", email = "marykatecampbell@quincypublicschools.com" },
+  { name = "Tom Leung", seat = "At-large", term_ends = "2030-01", email = "tommyleung@quincypublicschools.com" },
+]
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]
