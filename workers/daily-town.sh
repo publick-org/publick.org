@@ -35,12 +35,20 @@ export AWS_DEFAULT_REGION="${TOWN_DATA_REGION:-${AWS_DEFAULT_REGION:-}}"
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 aws_py() { python3 "$root/workers/daily_aws.py" "$@"; }
+# Whether commit $1 is no older than the item's own (NETWORK_COMMIT), by their committer times (the checkout is
+# shallow, so ancestry can't be asked; main's commits are in order): a collect is never sent again at an older one.
+not_older() {
+  local at own
+  at=$(git -C "$root" show -s --format=%ct "$1" 2>/dev/null) &&
+    own=$(git -C "$root" show -s --format=%ct "$NETWORK_COMMIT" 2>/dev/null) &&
+    [ -n "$at" ] && [ -n "$own" ] && [ "$at" -ge "$own" ]
+}
 # The item is over: deleted, with the town's queued mark, and the job ends with this status. A first item's first
 # fetches end with it, unless the item already decided whether they go on (first_decided). A collect given up
 # before its run for a cause a later try can be past (`give_up WHY STATUS again`: the image not its commit's
 # engine, its data not pulled) is sent again first, its next attempt at the same batch (daily_aws.py requeue, under
-# COLLECT_ATTEMPTS), at main's commit if the image's engine is the one main pins (later) and not the item's:
-# otherwise its batch would wait for the town's next daily run.
+# COLLECT_ATTEMPTS), at main's commit if the image's engine is the one main pins and that commit is no older than the
+# item's (later), else at the item's own: otherwise its batch would wait for the town's next daily run.
 PREFIX=""
 first_decided=""
 later=""
@@ -108,7 +116,7 @@ if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ] || [ "${PUBLICK_IMAGE_FLAVOR:-
     git -C "$root" fetch -q --filter=tree:0 --depth=1 origin main &&
     head=$(git -C "$root" rev-parse FETCH_HEAD) &&
     [ "$(git -C "$root" show "$head:engine-version")" = "$PUBLICK_ENGINE_VERSION" ] &&
-    later=$head &&
+    { ! not_older "$head" || later=$head; } &&
     moved=$(aws_py moved "$head") &&
     git -C "$root" checkout -q "$head"; then
     echo "The image is engine $PUBLICK_ENGINE_VERSION; $NETWORK_COMMIT pins $pinned. Run at $head, main's, which pins the image's." >&2

@@ -783,7 +783,40 @@ class GiveUp(unittest.TestCase):
         self.assertIn("The image is engine", marked[0])
         self.assertIn("couldn't be pulled", marked[1])
         # main's commit is kept only once it's checked to pin the image's engine, before moved refuses a collect.
-        self.assertRegex(script, r'= "\$PUBLICK_ENGINE_VERSION" \] &&\n\s+later=\$head &&\n\s+moved=\$\(aws_py moved')
+        self.assertRegex(script, r'= "\$PUBLICK_ENGINE_VERSION" \] &&\n\s+\{ ! not_older "\$head" \|\| later=\$head; \} &&'
+                                 r'\n\s+moved=\$\(aws_py moved')
+
+    def test_main_s_commit_is_kept_only_when_no_older_than_the_item_s(self):
+        import re
+        import subprocess
+        script = (Path(__file__).parent / "daily-town.sh").read_text()
+        function = re.search(r"^not_older\(\) \{\n.*?^\}\n", script, re.S | re.M).group(0)
+        with tempfile.TemporaryDirectory() as root:
+            def git(*args, when="2026-12-01T00:00:00Z"):
+                env = {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when, "GIT_AUTHOR_NAME": "t",
+                       "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
+                       "PATH": d.os.environ["PATH"], "HOME": root}
+                return subprocess.run(["git", "-C", root, *args], env=env, capture_output=True, text=True,
+                                      check=True).stdout.strip()
+            git("init", "-q")
+            commits = {}
+            for name, when in (("older", "2026-12-01T00:00:00Z"), ("item", "2026-12-10T00:00:00Z"),
+                               ("newer", "2026-12-14T00:00:00Z")):
+                git("commit", "-q", "--allow-empty", "-m", name, when=when)
+                commits[name] = git("rev-parse", "HEAD")
+
+            def kept(head: str) -> str:
+                program = (f'set -euo pipefail\nroot={root}\nNETWORK_COMMIT={commits["item"]}\nlater=""\n'
+                           f'{function}{{ ! not_older "{head}" || later={head}; }}\necho "$later"\n')
+                return subprocess.run(["bash", "-c", program], capture_output=True, text=True,
+                                      check=True).stdout.strip()
+
+            self.assertEqual(kept(commits["newer"]), commits["newer"])
+            self.assertEqual(kept(commits["item"]), commits["item"])
+            # main checked to pin the image's engine, but behind the item's commit: the item's own is used.
+            self.assertEqual(kept(commits["older"]), "")
+            # A commit the checkout doesn't have can't be dated: the item's own.
+            self.assertEqual(kept("0" * 40), "")
 
     def test_a_collect_given_up_before_its_run_is_sent_again_then_finished(self):
         self.assertEqual(self.give_up("collect", "1", "again"), ["requeue", "finish"])
@@ -824,7 +857,8 @@ class RequeueCommand(unittest.TestCase):
     def test_sent_at_the_commit_given(self):
         status, out, sent = self.run_main(Requeue.collect, "--commit", "def")
         self.assertEqual((status, sent[0]["commit"], sent[0]["attempt"]), (0, "def", 4))
-        self.assertIn("sent again", out)
+        self.assertEqual(out.strip(), f"pawtucket-ri: requeue: kind collect, batch msgbatch_1, attempt "
+                                      f"4/{d.COLLECT_ATTEMPTS}, commit def: sent")
 
     def test_not_a_collect_does_nothing(self):
         self.assertEqual(self.run_main(PutOff.item)[::2], (0, []))
@@ -832,7 +866,9 @@ class RequeueCommand(unittest.TestCase):
     def test_the_last_attempt_warns_and_fails(self):
         status, out, sent = self.run_main(Requeue.collect | {"attempt": d.COLLECT_ATTEMPTS})
         self.assertEqual((status, sent), (1, []))
-        self.assertIn("::warning::", out)
+        self.assertEqual(out.strip(), f"::warning::pawtucket-ri: requeue: kind collect, batch msgbatch_1, attempt "
+                                      f"{d.COLLECT_ATTEMPTS + 1}/{d.COLLECT_ATTEMPTS}, commit abc: not sent: the "
+                                      f"summaries batch wasn't collected after {d.COLLECT_ATTEMPTS} tries")
 
 
 if __name__ == "__main__":

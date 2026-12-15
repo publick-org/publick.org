@@ -1127,11 +1127,13 @@ def main() -> int:
         why = requeue(sqs, current, time.time(), args.commit)
         if why == "not a collect":
             return 0
+        attempt = int(current.get("attempt", 0)) + 1
+        line = (f"{current['town']}: requeue: kind {current['kind']}, batch {current.get('batch_id') or 'none'}, "
+                f"attempt {attempt}/{COLLECT_ATTEMPTS}, commit {args.commit or current.get('commit')}")
         if why:
-            print(f"::warning::{current['town']}: the given-up collect wasn't sent again: {why}")
+            print(f"::warning::{line}: not sent: {why}")
             return 1
-        print(f"{current['town']}: the given-up collect sent again (attempt {int(current.get('attempt', 0)) + 1} "
-              f"of {COLLECT_ATTEMPTS}){' at ' + args.commit if args.commit else ''}")
+        print(f"{line}: sent")
     return 0
 
 
