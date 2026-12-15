@@ -100,6 +100,13 @@ digest_model = "claude-opus-5-5"
 digest_input_price = 4.0
 digest_output_price = 20.0
 
+# Gemini, which transcribes YouTube recordings (the engine's pipeline/youtube.py),
+# for a town whose config has [recordings]: how many requests every town's runs
+# may send it in a day (from midnight Pacific time), counted across the network
+# at once. A request past it isn't sent, and its video waits for a later run.
+[recordings]
+gemini_daily_requests = 300
+
 # New agendas and minutes can wait this long for a summary before the daily run
 # flags them. Older ones are summarized a little each day within the network's
 # budget and aren't counted.
