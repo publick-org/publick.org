@@ -23,12 +23,13 @@
 #              ended, so no home job follows the launch. The check reads publick.org/sitemap.xml and the
 #              towns' configs, and the run records of only the towns it doesn't list, so it costs a few reads
 #              for each town not yet launched, not one for each town; most checks end in the plan job.
-#   push       Rebuilds and publishes the towns a change touched (all of them
-#              when engine-version, defaults/network.toml, this workflow, or
-#              another file under .github/ that isn't listed under
-#              paths-ignore below changed; a state's towns when
-#              defaults/states/<st>.toml did; none for the workflows that
-#              build no town, listed there), records that in each
+#   push       Rebuilds and publishes the towns a change touched: only what a
+#              town's build reads counts (the engine's build-inputs, the
+#              paths below). All of them when engine-version, defaults/, or
+#              the daily worker changed; a state's towns when
+#              defaults/states/<st>.toml did; a town when its folder did, less
+#              its data/ and a config changed in its [runs] table alone. A
+#              workflow touches no town. Records that in each
 #              town's run record (data/run.json), and rebuilds the homepage and
 #              its status page. No fetching. The browser checks run on a
 #              sample of pages: the pull request already checked every one.
@@ -82,57 +83,39 @@ on:
   # fetch to the evening. A scheduler that fails to start a run raises its own alarm.
   push:
     branches: [main]
-    # Not for the data the daily run and the statewide fetch commit: each town was built and published
-    # before its data was committed, so such a push has nothing to rebuild (pipeline.network changed_towns
-    # leaves data out), and a run for it would only wait behind the daily run for a runner.
-    #
-    # Nor for a change to only the files below: this workflow's plan counts any file under .github/ as
-    # shared by every town (pipeline.network changed_towns), so a push of one of those workflows rebuilt
-    # and published them all. The plan step leaves the same files out of what changed.
-    paths-ignore:
-      - towns/*/data/**
-      - states/**
-      # The workflows that build no town's site, and what only they read. A new file under .github/ isn't
-      # here until it's added: until then a change to it rebuilds every town, which is the safe side.
-      - .github/dependabot.yml
-      - .github/scripts/archive-report.py
-      - .github/workflows/add-town.yml
-      - .github/workflows/archive.yml
-      - .github/workflows/data-readme.yml
-      - .github/workflows/digest-test.yml
-      - .github/workflows/engine.yml
-      - .github/workflows/evaluate.yml
-      - .github/workflows/preview.yml
-      - .github/workflows/public-check.yml
-      - .github/workflows/recordings.yml
-      - .github/workflows/remove-site.yml
-      - .github/workflows/worker.yml
-      - .github/workflows/workers-tests.yml
-      - scripts/data_readmes.py
-      - scripts/expire_previews.py
-      - scripts/held_back.py
-      - scripts/test_data_readmes.py
+    # Only for a change to what a town's build reads, or the homepage. The first list is the engine's: the paths
+    # its plan (pipeline.network changed_towns) counts as a town's build inputs, written as
+    #   python -m pipeline.network build-inputs
+    # prints them (scripts/test_network_paths.py checks the two are the same). Anything else, the workflows and
+    # the data the daily run and the statewide fetch commit among them, starts no run and touches no town.
+    paths:
+      - engine-version
+      - workers/daily-town.sh
+      - workers/daily_aws.py
+      - "defaults/**"
+      - "towns/**"
+      - "!towns/*/data/**"
+      # The homepage, rebuilt by the home job.
+      - "home/**"
+      - "scripts/**"
+      - "!scripts/test_*.py"
   pull_request:
-    # A pull request that changes only these has no town to build or check.
-    paths-ignore:
-      - .github/dependabot.yml
-      - .github/scripts/archive-report.py
-      - .github/workflows/add-town.yml
-      - .github/workflows/archive.yml
-      - .github/workflows/data-readme.yml
-      - .github/workflows/digest-test.yml
-      - .github/workflows/engine.yml
-      - .github/workflows/evaluate.yml
-      - .github/workflows/preview.yml
-      - .github/workflows/public-check.yml
-      - .github/workflows/recordings.yml
-      - .github/workflows/remove-site.yml
-      - .github/workflows/worker.yml
-      - .github/workflows/workers-tests.yml
-      - scripts/data_readmes.py
-      - scripts/expire_previews.py
-      - scripts/held_back.py
-      - scripts/test_data_readmes.py
+    # The same; this workflow itself and its scripts, which build and check the canaries (below); and the
+    # scheduler's config, which the plan checks against the towns' configs.
+    paths:
+      - engine-version
+      - workers/daily-town.sh
+      - workers/daily_aws.py
+      - "defaults/**"
+      - "towns/**"
+      - "!towns/*/data/**"
+      - "home/**"
+      - "scripts/**"
+      - "!scripts/test_*.py"
+      - .github/workflows/network.yml
+      - ".github/scripts/**"
+      # Read by the plan's digest check (scripts/digest_towns.py --check).
+      - wrangler.scheduler.toml
   workflow_dispatch:
     inputs:
       daily:
@@ -444,13 +427,22 @@ jobs:
                 git fetch --quiet --depth=1 origin "$since"
                 git diff --name-only "$since" HEAD > changed.txt
               fi
-              # The files the triggers above ignore build no town, so they're left out here too: a push of
-              # only them starts no run, and stays in the next run's changes, where the plan would count a
-              # file under .github/ as every town's. The same files as both paths-ignore lists.
-              no_town='^(\.github/(dependabot\.yml|scripts/archive-report\.py|workflows/(add-town|archive|data-readme|digest-test|engine|evaluate|preview|public-check|recordings|remove-site|worker|workers-tests)\.yml)|scripts/(data_readmes|expire_previews|held_back|test_data_readmes)\.py)$'
-              grep -vE "$no_town" changed.txt > changed.kept || true
-              mv changed.kept changed.txt
+              # The plan counts only a town's build inputs (the engine's build-inputs, the paths above); a town
+              # config changed in its [runs] table alone, compared with $since, touches no town.
+              # A pull request changing how towns are built here (this workflow, its scripts) touches no town's
+              # inputs, so it builds and checks the canaries: the fewest towns with every kind of town between them.
+              if [ "$EVENT" = pull_request ] && grep -qE '^\.github/(workflows/network\.yml|scripts/)' changed.txt; then
+                for town in $(python -m pipeline.network canaries 2>/dev/null || true); do
+                  echo "towns/$town/config" >> changed.txt
+                done
+              fi
               args+=(--changed changed.txt)
+              # An engine without --since takes a config changed in its [runs] table alone for a change.
+              if [ -n "$since" ] && [ "$since" != 0000000000000000000000000000000000000000 ]; then
+                case "$(python -m pipeline.network plan --help 2>/dev/null)" in
+                  *--since*) args+=(--since "$since") ;;
+                esac
+              fi
               grep -qE '^(home|scripts|defaults)/|^towns/[^/]+/config/' changed.txt && home=true
               # A pull request checks every page, and builds the homepage to check it, but publishes nothing.
               # After it merges, the push checks a sample: the pages were checked on the pull request.

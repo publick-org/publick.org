@@ -107,8 +107,11 @@ Worker, which picks the site by hostname: `gloucester-ma.publick.org` is
   out of git since (their history stays). A new 311 town's first run saves
   its files to the bucket from whatever its pull request committed, such as
   a backfill (`fetch_311 --backfill`), and the bucket's copy wins after that.
-- **On push to `main`:** rebuilds and publishes the towns the push touched (every
-  town when `engine-version` or a workflow changed), records that in their run
+- **On push to `main`:** rebuilds and publishes the towns the push touched: only
+  what a town's build reads counts (`engine-version`, `defaults/`, the daily
+  worker, and the town's folder less its `data/` and its config's `[runs]`
+  table; the engine's `python -m pipeline.network build-inputs`), and a
+  workflow touches no town. Records that in their run
   records, and rebuilds the homepage and status page. Data isn't fetched.
 - **The engine, once a day, by itself** (`engine.yml`, 08:40 UTC): the
   network's scheduler starts the engine's release at 08:20 and this at 08:40.
@@ -209,8 +212,9 @@ PYTHONPATH=../publick-engine PUBLICK_TOWN_DIR=towns/<town>-<state> python -m pip
 ```
 
 prints a town's config with the file each value came from. A change to
-`defaults/network.toml` rebuilds every town, and one to a state's file that
-state's towns.
+anything under `defaults/` rebuilds every town, and one to a state's file that
+state's towns; a change to a town's config in its `[runs]` table alone
+rebuilds nothing.
 
 The town's tax, budget, and school figures come from its state, through the
 engine's package for that state (the engine's docs/states.md): its

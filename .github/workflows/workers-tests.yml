@@ -2,8 +2,9 @@
 # AWS services, on a pull request or a push to main that changes workers/. They need nothing but Python. The document
 # archive run's report (.github/scripts/archive-report.py) checks itself here too: archive.yml runs it only nightly,
 # and the self-test needs nothing but Python either. And scripts/test_build_home.py, which reads the towns' configs with
-# the engine at engine-version, as build_home.py does in network.yml, and scripts/test_home_behind.py, network.yml's
-# home check's (scripts/test_data_readmes.py has its own workflow, data-readme.yml, with the engine's requirements).
+# the engine at engine-version, as build_home.py does in network.yml, scripts/test_home_behind.py, network.yml's
+# home check's, and scripts/test_network_paths.py, that network.yml's paths are the engine's build inputs
+# (scripts/test_data_readmes.py has its own workflow, data-readme.yml, with the engine's requirements).
 name: Workers tests
 
 on:
@@ -17,7 +18,9 @@ on:
       - scripts/test_home_behind.py
       - scripts/test_run_failed.py
       - .github/scripts/run-failed.sh
-      # Whose schedule and home check scripts/test_home_behind.py checks.
+      - scripts/test_network_paths.py
+      # Whose schedule and home check scripts/test_home_behind.py checks, and whose paths
+      # scripts/test_network_paths.py checks against the engine's.
       - .github/workflows/network.yml
       # What scripts/test_build_home.py reads: every town's config over the network's layers, with the engine.
       - "towns/*/config/**"
@@ -35,7 +38,9 @@ on:
       - scripts/test_home_behind.py
       - scripts/test_run_failed.py
       - .github/scripts/run-failed.sh
-      # Whose schedule and home check scripts/test_home_behind.py checks.
+      - scripts/test_network_paths.py
+      # Whose schedule and home check scripts/test_home_behind.py checks, and whose paths
+      # scripts/test_network_paths.py checks against the engine's.
       - .github/workflows/network.yml
       # What scripts/test_build_home.py reads: every town's config over the network's layers, with the engine.
       - "towns/*/config/**"
@@ -79,6 +84,6 @@ jobs:
       - name: Archive report self-test
         run: python .github/scripts/archive-report.py --self-test
 
-      - run: python -m unittest scripts/test_build_home.py scripts/test_home_behind.py scripts/test_run_failed.py -v
+      - run: python -m unittest scripts/test_build_home.py scripts/test_home_behind.py scripts/test_run_failed.py scripts/test_network_paths.py -v
         env:
           PYTHONPATH: ${{ github.workspace }}/.publick-engine
