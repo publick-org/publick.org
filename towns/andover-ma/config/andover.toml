@@ -1,0 +1,317 @@
+# Site configuration for Andover, Massachusetts. Everything town-specific
+# lives here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Andover's website runs on CivicPlus. The town's boards post their agendas
+# and minutes in its Agenda Center, each board in a category of its own, and
+# its Main Calendar lists their meetings with times and places. The School
+# Committee's meetings are on the school district's website (Apptegy): its
+# calendar feed gives their dates and times, and its document library the
+# minutes; its agendas are posted with each meeting's presentations on a page
+# the engine doesn't read yet, so its meetings are summarized from their
+# minutes and recordings. The town's media division records the meetings, on
+# its YouTube channel. The town takes service requests through its own
+# website, which publishes nothing, so the site has no 311 section. The state
+# sources (DLS, DESE, BLS, Census, the Subsidized Housing Inventory) are the
+# same as Malden's.
+#
+# Started on 2026-12-15 by the engine's helper (python -m pipeline.new_town),
+# from Westford's config.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Andover Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Andover "
+domain = "andover-ma.publick.org"
+tagline = "Public data on how Andover, Massachusetts decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to town government in Andover, Massachusetts"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "andover-ma@publick.org"
+user_agent = "andover-ma.publick.org (+https://andover-ma.publick.org/about/)"
+
+# From the town website's stylesheets (andoverma.gov): its two most used blues
+# (84 and 82 uses), the navy of its header; its gold (59 uses), darkened from
+# #f6cb49 to pass on white, for the accent; primary_soft a light tint of
+# primary. Each passes every pair in the engine's site/color-pairs.toml
+# (python -m pipeline.contrast; on white, 14.2, 15.0, 4.5 to 1).
+[site.colors]
+primary = "#132a50"
+primary_dark = "#102746"
+primary_soft = "#e7eaee"
+accent = "#8c742a"
+
+[town]
+name = "Andover"
+state_abbr = "MA"
+official_site = "https://andoverma.gov"
+# Andover has no wards: its areas are its voting precincts (MassGIS's 2022
+# file has no WARD).
+areas = "precincts"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "Every board and committee meeting on the town calendar and in its Agenda Center, and the School Committee's, with agendas, and minutes from July 2026 on. The School Committee's agendas are posted with its presentations on the school district's website, so its meetings are summarized from their minutes and recordings."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "Graduation, attendance, and MCAS results compared with the state."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "Town budget"
+nav = "Budget"
+summary = "Where general fund money comes from and how it is spent, reserves, and the property tax limit."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, affordable housing, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The Select Board and School Committee, and how to reach them."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "andover-ma"
+
+# Public meetings, from the town's Agenda Center and its Main Calendar.
+[meetings]
+base_url = "https://andoverma.gov"
+archive_url = "https://andoverma.gov/AgendaCenter"
+archive_name = "town's Agenda Center"
+governing_body = "Select Board"
+# The town's robots.txt asks every crawler to wait 10 seconds between
+# requests (Crawl-delay: 10), which the engine's client reads too.
+request_delay = 10.0
+max_event_pages = 40
+
+# The town calendar, read month by month: the meetings the town lists before
+# their agendas are posted, with their times and places. Its other calendars
+# (community events, patriotic observances, an empty Retirement Board
+# calendar) aren't read.
+[meetings.civicplus]
+calendars = ["Main Calendar"]
+# Some of its events aren't meetings: only titles with a word for a public
+# body (the engine's list, fetch_meetings.BOARD_WORD) are kept.
+boards_only = true
+# Not the town's boards: the regional bodies whose meetings the town lists
+# (the Greater Lawrence Sanitary District, the Greater Lawrence Technical
+# School, the Merrimack Valley Planning Commission, MassHire Merrimack Valley,
+# CREST), as the Agenda Center's "State/Regional Meetings" are left out below;
+# and the School Committee's meetings and subcommittees ("ASC Regular
+# Meeting", "ASC Subcommittee on Finance"), read from the district's own
+# calendar feed ([ical_meetings]).
+exclude_pattern = 'Greater Lawrence|\bGLTS\b|Merrimack Valley|MassHire|\bCREST\b|\bASC\b|Andover SC\b'
+
+[meetings.agenda_center]
+base_url = "https://andoverma.gov"
+# The first run lists meetings from here, and minutes are collected from here
+# on.
+since = "2026-07-01"
+# Not the town's boards: the regional and state bodies whose agendas the town
+# clerk posts ("State/Regional Meetings": the Greater Lawrence Sanitary
+# District, the Greater Lawrence Technical School District School Committee,
+# the Merrimack Valley Planning Commission, MassHire Merrimack Valley's
+# workforce board and CREST; and the Department of Public Utilities' notices);
+# and the schools' councils, and the School Committee's notices, whose
+# meetings are read from the district's calendar feed.
+exclude_categories = [
+  "State/Regional Meetings",
+  "Commonwealth of Massachusetts Department of Public Utilities",
+  "Andover Schools Councils",
+  "Andover School Committee (Meeting Notice)",
+]
+
+# The School Committee's meetings, from the school district's calendar feed
+# (Apptegy's Thrillshare), with their times. The feed's other events
+# (holidays, early release days, graduation) are left out. It gives its events
+# a new UID each time it's read, so its meetings are kept by date and board.
+[ical_meetings]
+ical_url = "https://thrillshare-cmsv2.services.thrillshare.com/api/v4/o/21167/cms/events/generate_ical"
+page_url = "https://www.aps1.net/page/school-committee"
+source_name = "Andover Public Schools"
+since = "2026-07-01"
+board = "School Committee"
+uid_changes = true
+committees = [
+  "School Committee Policy Subcommittee",
+]
+
+# The School Committee's minutes, in the district's document library
+# (Apptegy): a folder a school year, named "SC Minutes SY: 2025-2026", which
+# the engine's folder of years doesn't read as a year, so the year's folder is
+# given itself. The 2025-2026 folder holds the fall of 2026's minutes too (to
+# October 2026); a new folder, when the district starts one, is added here.
+[page_meetings]
+page_url = "https://www.aps1.net/documents/school-committee/meeting-minutes/school-committee-minutes/sc-minutes-sy%3A-2025-2026/18904158"
+source_name = "Andover Public Schools"
+since = "2026-07-01"
+body = "School Committee"
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "andover-ma"
+
+# The town's data folder is kept in the town data bucket alone, not in git:
+# each run pulls it from the bucket and saves it there (the engine's
+# pipeline/town_data.py; .github/scripts/town-data.sh). Its README.md and
+# static/ files stay in git.
+[town_data]
+mode = "store"
+
+# Its recordings found and transcribed, and its daily runs, by workers on AWS
+# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
+[runs]
+daily = "aws"
+recordings = "aws"
+archive = "aws"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch: a new
+# town's site starts with its recent meetings, not its whole history. The
+# Agenda Center's agendas are scans of the posted notice, transcribed by the
+# model (about 60 pages a month); most minutes have a text layer, but the
+# Conservation Commission's and the Board of Assessors' are scans too.
+[summaries]
+since = "2026-09-01"
+
+# The boards' meetings below, transcribed from their recordings for a summary
+# the day after, until the minutes come (the engine's pipeline/recordings.py).
+[recordings]
+since = "2026-12-15"
+
+# The town's YouTube channel for meetings ("Andoverma-meetings",
+# @Andoverma-Meetings): the Select Board, the School Committee, the Planning
+# Board, the Zoning Board of Appeals, the Conservation Commission, the Finance
+# Committee, the Retirement Board, the Commission on Disability, the
+# historic district commissions, and the Select Board's joint meetings with
+# the Finance Committee and School Committee ("Tri-Board Meeting"). Titles
+# name the board and the date ("Select Board - 12.7.2026", "Planning Board -
+# 12.8.2026").
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCc2KxyCL9bnAOxCV-QJFnuQ"
+boards = "listed"
+
+# School district figures from the state's education data portal (DESE).
+[schools]
+district_code = "00090000"
+district_name = "Andover Public Schools"
+
+# Tax bill and budget figures (Mass. Division of Local Services). Some DLS
+# reports take the name, others the DOR code.
+[finance]
+dls_municipality = "Andover"
+dls_code = "9"
+
+# Housing: Census building permits (state and county subdivision FIPS codes),
+# American Community Survey through Census Reporter (geo ids), and the state's
+# Subsidized Housing Inventory PDF (the town's name as the PDF lists it).
+[housing]
+bps_mcd = "01465"
+census_geo = "06000US2500901465"
+shi_name = "Andover"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CS2501465000000, Andover town, MA). Town rates are not seasonally adjusted;
+# the state series is shown for context.
+[labor]
+local_series = "LAUCS250146500000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (Agenda Center)", file = "meetings/status.json", max_days = 2 },
+]
+
+# The About page's "What this site doesn't cover": why there's no 311 section.
+# The town's website takes service requests through its own forms; SeeClickFix
+# has a place named Andover (place 9978), with residents' reports only, which
+# the town's website doesn't link.
+[absences]
+311 = "The town takes service requests through its own website, which has no public data."
+
+# Who represents you (the Officials page). Kept by hand from official town and
+# school websites; checked is the date the list was last checked against them.
+# Only town- and school-issued email addresses.
+[officials]
+checked = "2026-12-15"
+# The annual town election, held on the fourth Tuesday of March in 2024, 2025
+# and 2026 (the Town Clerk's official results: March 26, 2024, March 25, 2025
+# and March 24, 2026).
+next_election = "2027-03-23"
+# No wards: data/static/andover-precincts-2022.geojson (MassGIS) has the
+# voting precincts.
+
+# Names and officers as the Select Board's page gives them; terms from the
+# Town Clerk's official results (three years: Kevin T. Coffey and Ellen Marie
+# Townson elected on March 26, 2024, Melissa Morris Danisch and Alex J.
+# Vispoli on March 25, 2025, Laura M. Gregory on March 24, 2026). The page
+# gives the Board's own address, not its members'.
+[[officials.bodies]]
+name = "Select Board"
+url = "https://andoverma.gov/286/Select-Board"
+note = "Five members, elected townwide for staggered three-year terms at the annual town election in March. The Select Board appoints the Town Manager; Town Meeting, open to every registered voter, is the town's legislature. Write to the whole Board at SelectBoard@andoverma.us."
+members = [
+  { name = "Ellen Townson", seat = "At-large", role = "Chair", term_ends = "2027-03" },
+  { name = "Melissa Danisch", seat = "At-large", role = "Vice Chair", term_ends = "2028-03" },
+  { name = "Laura M. Gregory", seat = "At-large", role = "Clerk", term_ends = "2029-03" },
+  { name = "Kevin Coffey", seat = "At-large", term_ends = "2027-03" },
+  { name = "Alexander J. Vispoli", seat = "At-large", term_ends = "2028-03" },
+]
+
+# Names, officers and email addresses as the district's School Committee
+# members page gives them; terms from the Town Clerk's official results (three
+# years: Shauna Murray and Lauren Diffenbach elected on March 26, 2024,
+# Christopher Shepley and Jake Tamarkin on March 25, 2025, Dave Crow on March
+# 24, 2026), as the page's own "elected in March" lines say.
+[[officials.bodies]]
+name = "School Committee"
+url = "https://www.aps1.net/page/members"
+note = "Five members, elected townwide for staggered three-year terms at the annual town election in March."
+members = [
+  { name = "Shauna Murray", seat = "At-large", role = "Chair", term_ends = "2027-03", email = "shauna.murray@andoverma.us" },
+  { name = "Lauren Diffenbach", seat = "At-large", role = "Vice Chair", term_ends = "2027-03", email = "lauren.diffenbach@andoverma.us" },
+  { name = "Christopher Shepley", seat = "At-large", term_ends = "2028-03", email = "christopher.shepley@andoverma.us" },
+  { name = "Jake Tamarkin", seat = "At-large", term_ends = "2028-03", email = "jacob.tamarkin@andoverma.us" },
+  { name = "Dave Crow", seat = "At-large", term_ends = "2029-03", email = "david.crow@andoverma.us" },
+]
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]
