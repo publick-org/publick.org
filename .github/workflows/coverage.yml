@@ -3,7 +3,8 @@
 # The states are those with a states/<st>/municipalities.csv (the engine's pipeline.municipalities writes them).
 #
 # Started by hand only. It submits the jobs with COVERAGE_ROLE and waits for them, printing each job's id and how it
-# ended; what a job did is in its own log on AWS. It does nothing until COVERAGE_ROLE, COVERAGE_JOB_DEFINITION and
+# ended; what a job did is in its own log on AWS. A state with a job still queued or running is refused, so a state
+# runs once at a time. It does nothing until COVERAGE_ROLE, COVERAGE_JOB_DEFINITION and
 # COVERAGE_JOB_QUEUE are set.
 name: Coverage
 
@@ -67,14 +68,26 @@ jobs:
         run: |
           set -euo pipefail
           all=$(ls states/*/municipalities.csv | cut -d/ -f2 | sort)
-          wanted=${STATES:-$all}
-          ids=()
-          for st in $(echo "$wanted" | tr ',' ' '); do
-            st=$(echo "$st" | tr '[:upper:]' '[:lower:]')
-            if ! grep -qx "$st" <<<"$all"; then
+          wanted=$(echo "${STATES:-$all}" | tr ',[:upper:]' ' [:lower:]' | xargs -n1 | sort -u)
+          if [ -z "$wanted" ]; then
+            echo "::error::No states given"
+            exit 1
+          fi
+          for st in $wanted; do
+            if ! grep -qxF "$st" <<<"$all"; then
               echo "::error::$st has no states/$st/municipalities.csv"
               exit 1
             fi
+            # A state's night runs once at a time: two jobs would both merge from the same previous state.
+            active=$(aws batch list-jobs --job-queue "$QUEUE" --filters "name=JOB_NAME,values=coverage-$st-*" \
+              --query 'length(jobSummaryList[?status!=`SUCCEEDED` && status!=`FAILED`])' --output text)
+            if [ "$active" != "0" ]; then
+              echo "::error::A coverage job for $st is still queued or running: nothing submitted"
+              exit 1
+            fi
+          done
+          ids=()
+          for st in $wanted; do
             item=$(jq -cn --arg commit "$COMMIT" --arg state "$st" '{commit: $commit, state: $state}')
             id=$(aws batch submit-job --job-name "coverage-$st-$GITHUB_RUN_ID" --job-queue "$QUEUE" \
               --job-definition "$DEFINITION" --tags "writer=coverage,state=$st" --propagate-tags \
