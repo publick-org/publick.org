@@ -15,7 +15,7 @@
 # kept in the town data bucket alone, a pull with no lock (town-data.sh read),
 # never a push. So it runs beside a town's daily and recordings runs without
 # holding either up. A vendor given a limit (workers/vendor-limits.json) isn't
-# asked: its links wait, except a vendor in ARCHIVE_READS (below). One run a town at a time (the concurrency group
+# asked: its links wait, except a vendor in ARCHIVE_READS (workers/archive_aws.py). One run a town at a time (the concurrency group
 # below), since two would each write the year's manifest, and one run at a
 # time, so a night that runs long never has the next one's jobs beside it.
 #
@@ -27,6 +27,14 @@
 # has one full run, not two queued one after the other, and a backup GitHub
 # starts hours late (one has started 15 hours late) doesn't archive again in
 # the daytime, beside the daily runs. A run started by hand doesn't count.
+#
+# A town whose own config says `[runs] archive = "aws"` (and keeps its data in
+# the town data bucket alone) isn't archived here: the aws job puts it on the
+# archive queue on AWS Batch (workers/archive_aws.py dispatch), whose feeder
+# runs workers/archive-town.sh for it after the daily runs, one job a town at a
+# time. The plan puts each town in one place or the other, never both, so no
+# night archives a town twice. Its run's summary is in its job's log, not in
+# this run's report.
 #
 # Its report job lists, in the run's summary, each town whose archive keeps no
 # document or whose run got none, and why (.github/scripts/archive-report.py),
@@ -43,7 +51,7 @@ on:
         type: string
         default: ""
       hours:
-        description: Hours a job may start downloads for (at most 2)
+        description: Hours a job may start downloads for (at most 2; a town on AWS has its job's own)
         type: string
         default: "2"
 
@@ -76,6 +84,7 @@ jobs:
       actions: read
     outputs:
       towns: ${{ steps.towns.outputs.towns }}
+      aws: ${{ steps.towns.outputs.aws }}
       engine: ${{ steps.towns.outputs.engine }}
       hours: ${{ steps.towns.outputs.hours }}
       ends: ${{ steps.towns.outputs.ends }}
@@ -90,6 +99,7 @@ jobs:
           sparse-checkout: |
             towns/*/config/
             /engine-version
+            /workers/
 
       # A night's run that never ran: the archive group keeps one run waiting, so a run queued behind a long one is
       # cancelled when a third arrives. Warned of here, from the runs since yesterday (a run cancelled by hand among
@@ -145,10 +155,13 @@ jobs:
           HOURS: ${{ inputs.hours || '2' }}
         run: |
           python3 - <<'EOF'
-          import glob, json, math, os, time, tomllib
+          import glob, json, math, os, sys, time, tomllib
+          from pathlib import Path
+          sys.path.insert(0, "workers")
+          import archive_aws
           if os.environ.get("SKIP") == "true":
               with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                  out.write("towns=[]\nhours=0\nends=0\nparallel=1\n")
+                  out.write("towns=[]\naws=[]\nhours=0\nends=0\nparallel=1\n")
               print("The scheduler started tonight's run: this backup archives nothing.")
               raise SystemExit(0)
           asked = {t.strip() for t in os.environ.get("ASKED", "").split(",") if t.strip()}
@@ -173,6 +186,9 @@ jobs:
           missing = sorted(asked - set(towns))
           if missing:
               raise SystemExit(f"Not archived (no [document_archive], an unreadable config, or no such town): {', '.join(missing)}")
+          # The towns set to `[runs] archive = "aws"` go to the aws job, and out of the matrix.
+          placed = archive_aws.split(Path("."), towns)
+          towns, aws = placed["github"], placed["aws"]
           # A town a job, or past MAX_JOBS towns, as few a job as share them evenly.
           # The towns turned by one each day, so those the night's end cuts short, or that start a shared job, aren't
           # the same ones every night.
@@ -192,6 +208,7 @@ jobs:
           ends = int(cutoff) if now < cutoff else 0
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"towns={json.dumps(jobs)}\n")
+              out.write(f"aws={json.dumps(aws)}\n")
               out.write(f"engine={open('engine-version').read().strip()}\n")
               out.write(f"hours={share}\n")
               out.write(f"ends={ends}\n")
@@ -199,7 +216,8 @@ jobs:
           print(f"{len(towns)} towns in {len(jobs)} jobs, {parallel} at once: {share} hours a job"
                 + (f", stopping at {time.strftime('%H:%M UTC', time.gmtime(ends))}" if ends else "") + ":",
                 ", ".join(towns) or "none")
-          if night / waves - setup < 0.25:
+          print(f"{len(aws)} towns on AWS:", ", ".join(aws) or "none")
+          if jobs and night / waves - setup < 0.25:
               print(f"::warning::{len(jobs)} jobs share {night} hours {parallel} at once: {share} hours a job is too "
                     "little for a town's first listing pass or a night's downloads. More at once, or the archive's "
                     "own queue, is needed.")
@@ -349,14 +367,8 @@ jobs:
           STORAGE_SECRET_ACCESS_KEY: ${{ steps.documents.outputs.aws-secret-access-key }}
           STORAGE_SESSION_TOKEN: ${{ steps.documents.outputs.aws-session-token }}
         run: |
-          # The vendors given a limit: none, if the file isn't there. The archive takes no turn at a vendor (the
-          # engine's document_archive drops the gate: a pass of hours would hold it), so a limited vendor's links
-          # wait, except the vendors in ARCHIVE_READS, read at night outside the gate. "opengov" (Rhode Island's
-          # Open Meetings portal) is one: its listing pass reads past what the daily reader reads, so its towns'
-          # archives would otherwise never finish, and a few towns at its reader's 5 s a request are well within
-          # what the portal takes. Until the archive takes a vendor's turns, a vendor here should have few towns.
-          ARCHIVE_READS="opengov"
-          skip=$(ARCHIVE_READS="$ARCHIVE_READS" python3 -c "import json, os; f = 'workers/vendor-limits.json'; read = set(os.environ['ARCHIVE_READS'].split()); print(','.join(sorted(v for v in json.load(open(f)) if v not in read)) if os.path.exists(f) else '')")
+          # The vendors the archive doesn't ask (workers/archive_aws.py skip, which says why), as AWS's jobs skip them.
+          skip=$(python3 workers/archive_aws.py skip)
           IFS=, read -ra towns <<< "$TOWNS"
           .github/scripts/town-data.sh read "${towns[@]}"
           # Each town's output (its summary) is kept for the run's report (the report job, below).
@@ -408,6 +420,82 @@ jobs:
           retention-days: 14
           # A re-run of a failed job uploads its towns' summaries again under the same name.
           overwrite: true
+
+  # The towns set to `[runs] archive = "aws"`: an item a town on the archive queue (workers/archive_aws.py dispatch), at
+  # the commit this run started from, which must be main's: a job refuses any other. The queue's feeder runs each
+  # town's job after the daily runs; this job doesn't wait for them. Credentials from DAILY_ROLE, through GitHub's OIDC
+  # token: it may send to the queue, mark the towns queued in the daily table, and check the image.
+  aws:
+    needs: plan
+    if: needs.plan.outputs.aws != '[]' && needs.plan.outputs.aws != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # The send waits up to ten minutes for the engine's image (workers/daily_aws.py IMAGE_WAIT).
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Whether the archive queue is set
+        env:
+          DAILY_ROLE: ${{ secrets.DAILY_ROLE }}
+          ARCHIVE_QUEUE_URL: ${{ secrets.ARCHIVE_QUEUE_URL }}
+          RECORDINGS_REGION: ${{ secrets.RECORDINGS_REGION }}
+          ENGINE_IMAGE_REPOSITORY: ${{ secrets.ENGINE_IMAGE_REPOSITORY }}
+          TOWNS: ${{ needs.plan.outputs.aws }}
+        run: |
+          missing=()
+          for name in DAILY_ROLE ARCHIVE_QUEUE_URL RECORDINGS_REGION ENGINE_IMAGE_REPOSITORY; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::These towns' archives are set to run on AWS, and ${missing[*]} isn't set: $TOWNS"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /engine-version
+            /workers/
+
+      # The engine's setup action and its boto3 lock, at the engine's version, for the queue's keys.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ needs.plan.outputs.engine }}
+          path: .publick-engine
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/actions/setup/
+            /requirements-keys.txt
+
+      - uses: ./.publick-engine/.github/actions/setup
+        with:
+          requirements: requirements-keys.txt
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.DAILY_ROLE }}
+          role-session-name: archive-${{ github.run_id }}
+          aws-region: ${{ secrets.RECORDINGS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Send the towns to the archive queue
+        env:
+          TOWNS: ${{ needs.plan.outputs.aws }}
+          RUN: ${{ format('{0}-{1}', github.run_id, github.run_attempt) }}
+          ARCHIVE_QUEUE_URL: ${{ secrets.ARCHIVE_QUEUE_URL }}
+          DAILY_TABLE: daily-runs
+          ENGINE_IMAGE_REPOSITORY: ${{ secrets.ENGINE_IMAGE_REPOSITORY }}
+        run: |
+          ENGINE_VERSION=$(tr -d '[:space:]' < engine-version)
+          export ENGINE_VERSION
+          towns=$(jq -r 'join(",")' <<< "$TOWNS")
+          python workers/archive_aws.py dispatch --towns "$towns" --commit "$(git rev-parse HEAD)" --run "$RUN"
 
   # The towns whose archive keeps no document, or whose run got none, and why, from each town's summary: in the
   # run's summary, with one warning that counts them. A warning, never a failure: a host that refuses the reader

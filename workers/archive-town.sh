@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# One town's document archive, by a worker on AWS Batch rather than by archive.yml's matrix: for a town whose config
+# says `[runs] archive = "aws"` and keeps its data in the town data bucket alone ([town_data] mode = "store").
+# archive.yml's aws job puts an item a town on the archive queue (workers/archive_aws.py dispatch); the queue's feeder
+# submits a job for it after the daily runs, whose command checks out this repository at the item's commit (refused
+# unless it's on main), this folder only, and runs this script in the engine's daily image, which holds the engine at
+# /engine with Tesseract and pdftoppm.
+#
+# The script checks out the town's config and the network's defaults at that commit; when the image isn't the engine
+# engine-version pins there (engine-version moved while the item waited), runs at main's commit instead if that pins
+# the image's engine, else gives the item up. It refuses a town not set as above, at the item's commit or at main's:
+# a town set back to "github" while its item waited is archived by archive.yml's matrix, and two runs at once would
+# each write the year's manifest. Then it pulls the town's data from the bucket with no lock, as archive.yml's jobs
+# read it (it writes none of it), and runs pipeline.document_archive with the vendors archive_aws.py skip names, until
+# HOURS after the job started. The archive saves its manifests as it goes, so a run stopped partway keeps what it
+# saved.
+#
+# The item is deleted (daily_aws.py finish) once the run is over, whatever its result: what's left is the next
+# night's. A run stopped by a signal before its hours were up (a Spot instance's two-minute notice) leaves its item,
+# held for the job's next attempt; one stopped after them (Batch's timeout) finishes it. After a signal the ECS agent no
+# longer serves the role's credentials, so the hold or finish uses the ones saved while it did
+# (workers/role_credentials.py).
+#
+# Given by the job: ITEM (workers/archive_aws.py), RECEIPT_HANDLE and QUEUE_URL (the feeder's), AWS_BATCH_JOB_ID,
+# TOWN_DATA_BUCKET, TOWN_DATA_REGION, DAILY_TABLE, HOURS (the run's own deadline from the job's start, inside Batch's
+# timeout), and STORAGE_CREDENTIALS (the documents bucket, with the job's role).
+set -euo pipefail
+
+: "${ITEM:?}" "${RECEIPT_HANDLE:?}" "${QUEUE_URL:?}" "${AWS_BATCH_JOB_ID:?}" "${TOWN_DATA_BUCKET:?}"
+HOURS="${HOURS:-1.25}"
+# The job's start, kept across the exec below, so every deadline counts from it, as Batch's timeout does.
+export ARCHIVE_JOB_STARTED="${ARCHIVE_JOB_STARTED:-$(date +%s)}"
+export AWS_DEFAULT_REGION="${TOWN_DATA_REGION:-${AWS_DEFAULT_REGION:-}}"
+
+root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+aws_py() { python3 "$root/workers/daily_aws.py" "$@"; }
+# The role's credentials saved for after a signal (below); saved runs a command with them, while they last.
+creds="" creds_dir="" creds_keeper="" keeper="" run=""
+saved() {
+  [ -n "$creds" ] && python3 "$root/workers/role_credentials.py" fresh "$creds" && AWS_SHARED_CREDENTIALS_FILE="$creds" "$@"
+}
+# The item is over: deleted, with the town's queued mark, and the job ends with this status.
+give_up() {
+  echo "$1" >&2
+  aws_py finish || saved aws_py finish || echo "The item couldn't be finished; the queue gives it again." >&2
+  exit "${2:-1}"
+}
+# Held for the job's next attempt (a Spot instance taken back).
+hold() {
+  aws_py hold || saved aws_py hold || echo "The item couldn't be held for the next attempt; the queue gives it again." >&2
+}
+trap 'kill ${keeper:+"$keeper"} ${creds_keeper:+"$creds_keeper"} 2>/dev/null || true
+[ -z "$creds_dir" ] || rm -rf "$creds_dir"' EXIT
+# A signal before the run starts: nothing done yet, held for the next attempt.
+trap 'echo "Stopped before the run." >&2; hold; exit 143' TERM
+
+if ! [[ "$HOURS" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+  give_up "HOURS is a number of hours, not: $HOURS"
+fi
+# Seconds left of the job's HOURS.
+left() { python3 -c "import time; print(int($ARCHIVE_JOB_STARTED + $HOURS * 3600 - time.time()))"; }
+
+if ! fields=$(python3 - <<'PY'
+import json, os, re, shlex
+item = json.loads(os.environ["ITEM"])
+town, kind, commit = item.get("town", ""), item.get("kind", ""), item.get("commit", "")
+if not re.fullmatch(r"[a-z0-9-]+", town) or kind != "archive" or not re.fullmatch(r"[0-9a-f]{40}", commit):
+    raise SystemExit(f"Not an item this script runs: {item!r}")
+print(f"FOLDER={shlex.quote(town)}\nNETWORK_COMMIT={shlex.quote(commit)}")
+PY
+); then
+  give_up "The item can't be read."
+fi
+eval "$fields"
+
+# Given again with a handle that had gone stale (its job's attempt outlived the item's hiding): already run.
+set +e
+aws_py ran
+seen=$?
+set -e
+[ "$seen" = 4 ] && give_up "Already run; finished again with this handle." 0
+
+[ "$(git -C "$root" rev-parse HEAD)" = "$NETWORK_COMMIT" ] || give_up "The checkout isn't at $NETWORK_COMMIT."
+# The town's config and the network's defaults; the data itself comes from the bucket, but files people write once, at
+# setup, stay in git (the engine's town_data.IN_GIT).
+git -C "$root" sparse-checkout set --no-cone /workers/ /defaults/ /engine-version "/towns/$FOLDER/config/" \
+  "/towns/$FOLDER/data/README.md" "/towns/$FOLDER/data/static/"
+[ -d "$root/towns/$FOLDER/config" ] || give_up "No town folder towns/$FOLDER at $NETWORK_COMMIT."
+
+# main's latest commit: where the town is set now, and the commit to run at if engine-version moved.
+# A fetch or read that fails leaves the item, unfinished, for the queue to give again.
+git -C "$root" fetch -q --filter=tree:0 --depth=1 origin main || { echo "main couldn't be fetched." >&2; exit 1; }
+head=$(git -C "$root" rev-parse FETCH_HEAD)
+set +e
+python3 - "$root" "$FOLDER" "$head" <<'PY'
+import subprocess, sys, tomllib
+root, folder, head = sys.argv[1:]
+def git(*args):
+    done = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True)
+    if done.returncode:
+        print(f"git {args[0]} failed: {done.stderr.strip()}", file=sys.stderr)
+        sys.exit(3)
+    return done.stdout
+names = sorted(n for n in git("ls-tree", "--name-only", f"{head}:towns/{folder}/config/").split() if n.endswith(".toml"))
+config = tomllib.loads(git("show", f"{head}:towns/{folder}/config/{names[0]}")) if names else {}
+runs = config.get("runs") or {}
+if not (isinstance(runs, dict) and runs.get("archive") == "aws" and (config.get("town_data") or {}).get("mode") == "store"):
+    sys.exit(f"{folder}: main's config doesn't set [runs] archive = \"aws\" with [town_data] mode = \"store\".")
+PY
+set_now=$?
+set -e
+[ "$set_now" = 3 ] && { echo "main's config for $FOLDER couldn't be read." >&2; exit 1; }
+[ "$set_now" = 0 ] || give_up "Not run: archive.yml archives the town now." 0
+
+pinned=$(cat "$root/engine-version")
+if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ]; then
+  # engine-version moved while the item waited behind the daily runs, and the image with it: the item runs at main's
+  # commit, which pins the image's engine, in the same job (its item, handle and queued mark are the same: the commit
+  # isn't part of its keys). The archive writes nothing a commit holds, so nothing else follows the item.
+  if [ -n "${PUBLICK_ENGINE_VERSION:-}" ] && [ "$head" != "$NETWORK_COMMIT" ] &&
+    [ "$(git -C "$root" show "$head:engine-version")" = "$PUBLICK_ENGINE_VERSION" ] &&
+    moved=$(HEAD_COMMIT="$head" python3 -c 'import json, os; i = json.loads(os.environ["ITEM"]); i["commit"] = os.environ["HEAD_COMMIT"]; print(json.dumps(i, sort_keys=True))') &&
+    git -C "$root" checkout -q "$head"; then
+    echo "The image is engine $PUBLICK_ENGINE_VERSION; $NETWORK_COMMIT pins $pinned. Run at $head, main's, which pins the image's." >&2
+    ITEM=$moved exec bash "$root/workers/archive-town.sh"
+  fi
+  give_up "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown}; engine-version pins $pinned. Not run; the town's next item runs it."
+fi
+
+export PUBLICK_TOWN_DIR="$root/towns/$FOLDER" PUBLICK_NETWORK_DIR="$root"
+TOWN_SLUG=$(basename "$PUBLICK_TOWN_DIR"/config/*.toml .toml)
+export TOWN="$TOWN_SLUG"
+cd /engine
+
+if ! python - <<'PY'
+import sys
+from pipeline import town_data
+from pipeline.config import DEFAULT_TOWN, load_config
+config = load_config(DEFAULT_TOWN)
+on = (config.get("runs") or {}).get("archive", "github")
+kept = town_data.mode(config)
+if on != "aws" or kept != "store" or "document_archive" not in config:
+    sys.exit(f"{DEFAULT_TOWN}: [runs] archive is {on!r}, [town_data] mode is {kept or 'git'!r}, and it has "
+             f"{'a' if 'document_archive' in config else 'no'} [document_archive]; a worker archives only a town set "
+             f"to \"aws\" and \"store\", with [document_archive]. Not run.")
+PY
+then
+  give_up "Not run." 0
+fi
+
+# The role's credentials, saved now, while the ECS agent serves them, and kept current while the run goes on.
+creds_dir=$(mktemp -d)
+creds="$creds_dir/credentials"
+python3 "$root/workers/role_credentials.py" save "$creds" || true
+python3 "$root/workers/role_credentials.py" keep "$creds" &
+creds_keeper=$!
+# The item kept hidden while the run goes on. Not the vendor turns daily_aws.py keep renews for a daily job: the
+# archive takes none, and its role can't write them.
+DAILY_TABLE="" python3 "$root/workers/daily_aws.py" keep &
+keeper=$!
+
+# The town's data as it is now, with no lock, as archive.yml's jobs read it: pulled as the daily writer's reader, and
+# never pushed. A town with no daily data yet (before its first fetch) is pulled as an empty folder.
+data="$PUBLICK_TOWN_DIR/data"
+python -m pipeline.town_data pull --first --data "$data" --writer daily || give_up "$FOLDER's data couldn't be pulled."
+
+skip=$(python3 "$root/workers/archive_aws.py" skip)
+seconds=$(left)
+[ "$seconds" -ge 180 ] || give_up "$FOLDER: the job's hours were used up before the run." 0
+hours=$(python3 -c "print(round($seconds / 3600, 2))")
+echo "$FOLDER: archiving for $hours hours${skip:+, not asking $skip}."
+
+# In its own process group (setsid), in the background, so a signal reaches this script at once (bash runs a trap only
+# between commands) and the stop reaches the run's OCR too.
+setsid -w python -m pipeline.document_archive --town "$TOWN_SLUG" --hours "$hours" --skip-vendors "$skip" &
+run=$!
+end_run() {
+  kill -TERM -- "-$run" 2>/dev/null || kill -TERM "$run" 2>/dev/null || true
+  wait "$run" || true
+  kill "$keeper" 2>/dev/null || true
+}
+stopped() {
+  # From here on with the role's saved credentials, while they last: the ECS agent no longer serves them.
+  kill "$creds_keeper" 2>/dev/null || true
+  if python3 "$root/workers/role_credentials.py" fresh "$creds"; then
+    export AWS_SHARED_CREDENTIALS_FILE="$creds"
+  fi
+  end_run
+  # Batch's timeout, or a signal after the run's hours: the night's work is over. Before them (a Spot instance taken
+  # back): held for the job's next attempt.
+  if [ "$(left)" -le 0 ]; then
+    give_up "Stopped after the run's hours: what it saved is kept; the rest is the next night's." 143
+  fi
+  echo "Stopped: what the run saved is kept; the job's next attempt runs the town again." >&2
+  hold
+  exit 143
+}
+out_of_time() {
+  end_run
+  give_up "Out of time: the run went ten minutes past its hours; what it saved is kept." 124
+}
+trap stopped TERM
+trap out_of_time USR1
+# The run's own deadline: document_archive starts no download after its hours, and the document being read then takes
+# its retries and OCR; this stops one that runs over by more than ten minutes, five before Batch's timeout.
+(sleep "$(( $(left) + 600 ))" && kill -USR1 $$) &
+timer=$!
+status=0
+wait "$run" || status=$?
+trap - TERM USR1
+kill "$timer" 2>/dev/null || true
+[ "$status" = 0 ] || echo "$FOLDER: the archive run failed ($status)." >&2
+give_up "$FOLDER: archive run over." "$status"
