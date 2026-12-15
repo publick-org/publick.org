@@ -1801,3 +1801,33 @@ jobs:
               print(f"- Couldn't compare {domain}: {error}")
           EOF
           exit "$status"
+
+  # A run the scheduler started that failed: an issue, or a comment on the one open for the same cause
+  # (.github/scripts/run-failed.sh). GitHub emails a failed run's notice to whoever started it, and the
+  # scheduler's GitHub App has no inbox.
+  alert:
+    needs: [plan, colors, budget, states, towns, aws, home, report, prune]
+    # Only a run the scheduler started: a person who started one gets GitHub's email.
+    if: failure() && github.event_name == 'workflow_dispatch' && endsWith(github.triggering_actor, '[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Open or comment on the issue for this failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW: Network
+          # Every job but towns, whose jobs are named for their towns.
+          JOBS: plan colors budget states aws home report prune
+          TOWN_JOB: towns
+          # Who the issue is assigned to; a secret, so the log doesn't name them. Unset, no one.
+          ALERT_ASSIGNEE: ${{ secrets.ALERT_ASSIGNEE }}
+        run: .github/scripts/run-failed.sh

@@ -121,8 +121,8 @@ Worker, which picks the site by hostname: `gloucester-ma.publick.org` is
   holds them back: each keeps the site it has, and an issue (label
   `engine held back`) names them. If more fail, or anything but a town, the
   pull request stays open, the towns stay where they are, and the failed
-  workflow emails the owner. So the towns take at most one new engine a day,
-  and only one that passed on nearly all of them. For an
+  workflow opens an issue (label `run failed`). So the towns take at most one
+  new engine a day, and only one that passed on nearly all of them. For an
   urgent fix, release the engine now (its **Actions → Release → Run
   workflow**) and run **Actions → Engine**.
 - **On a pull request:** builds and checks the towns it touches. Nothing is published.
