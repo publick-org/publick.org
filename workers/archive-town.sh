@@ -21,9 +21,16 @@
 # longer serves the role's credentials, so the hold or finish uses the ones saved while it did
 # (workers/role_credentials.py).
 #
-# Given by the job: ITEM (workers/archive_aws.py), RECEIPT_HANDLE and QUEUE_URL (the feeder's), AWS_BATCH_JOB_ID,
-# TOWN_DATA_BUCKET, TOWN_DATA_REGION, DAILY_TABLE, HOURS (the run's own deadline from the job's start, inside Batch's
-# timeout), and STORAGE_CREDENTIALS (the documents bucket, with the job's role).
+# A town with no site of its own (an item with its state and geoid, workers/archive_only_aws.py) has no folder: its run's
+# folder is made from the coverage bucket (archive_only_aws.py prepare: its config, an empty meetings store, its entry
+# in its state's list and its last check), with no town data pulled, and its run checks its sources' first documents
+# (pipeline.document_archive --archive-only), the check saved back once the run is over (archive_only_aws.py finish).
+# A town no longer on its state's list, or that has no config, isn't run; its item is over.
+#
+# Given by the job: ITEM (workers/archive_aws.py, or workers/archive_only_aws.py), RECEIPT_HANDLE and QUEUE_URL (the
+# feeder's), AWS_BATCH_JOB_ID, TOWN_DATA_BUCKET, TOWN_DATA_REGION, DAILY_TABLE, HOURS (the run's own deadline from the
+# job's start, inside Batch's timeout), STORAGE_CREDENTIALS (the documents bucket, with the job's role), and
+# COVERAGE_BUCKET (for a town with no site of its own).
 set -euo pipefail
 
 : "${ITEM:?}" "${RECEIPT_HANDLE:?}" "${QUEUE_URL:?}" "${AWS_BATCH_JOB_ID:?}" "${TOWN_DATA_BUCKET:?}"
@@ -64,9 +71,11 @@ if ! fields=$(python3 - <<'PY'
 import json, os, re, shlex
 item = json.loads(os.environ["ITEM"])
 town, kind, commit = item.get("town", ""), item.get("kind", ""), item.get("commit", "")
-if not re.fullmatch(r"[a-z0-9-]+", town) or kind != "archive" or not re.fullmatch(r"[0-9a-f]{40}", commit):
+archive_only = kind == "archive-only"
+if (not re.fullmatch(r"[a-z0-9-]+", town) or kind not in ("archive", "archive-only")
+        or archive_only != ("geoid" in item) or not re.fullmatch(r"[0-9a-f]{40}", commit)):
     raise SystemExit(f"Not an item this script runs: {item!r}")
-print(f"FOLDER={shlex.quote(town)}\nNETWORK_COMMIT={shlex.quote(commit)}")
+print(f"FOLDER={shlex.quote(town)}\nNETWORK_COMMIT={shlex.quote(commit)}\nARCHIVE_ONLY={'yes' if archive_only else ''}")
 PY
 ); then
   give_up "The item can't be read."
@@ -83,14 +92,20 @@ set -e
 [ "$(git -C "$root" rev-parse HEAD)" = "$NETWORK_COMMIT" ] || give_up "The checkout isn't at $NETWORK_COMMIT."
 # The town's config and the network's defaults; the data itself comes from the bucket, but files people write once, at
 # setup, stay in git (the engine's town_data.IN_GIT).
+if [ -n "$ARCHIVE_ONLY" ]; then
+  # No folder: the network's defaults, and every state's municipalities, which its run's check reads.
+  git -C "$root" sparse-checkout set --no-cone /workers/ /defaults/ /engine-version "/states/*/municipalities.csv"
+else
 git -C "$root" sparse-checkout set --no-cone /workers/ /defaults/ /engine-version "/towns/$FOLDER/config/" \
   "/towns/$FOLDER/data/README.md" "/towns/$FOLDER/data/static/"
 [ -d "$root/towns/$FOLDER/config" ] || give_up "No town folder towns/$FOLDER at $NETWORK_COMMIT."
+fi
 
 # main's latest commit: where the town is set now, and the commit to run at if engine-version moved.
 # A fetch or read that fails leaves the item, unfinished, for the queue to give again.
 git -C "$root" fetch -q --filter=tree:0 --depth=1 origin main || { echo "main couldn't be fetched." >&2; exit 1; }
 head=$(git -C "$root" rev-parse FETCH_HEAD)
+if [ -z "$ARCHIVE_ONLY" ]; then
 set +e
 python3 - "$root" "$FOLDER" "$head" <<'PY'
 import subprocess, sys, tomllib
@@ -111,6 +126,7 @@ set_now=$?
 set -e
 [ "$set_now" = 3 ] && { echo "main's config for $FOLDER couldn't be read." >&2; exit 1; }
 [ "$set_now" = 0 ] || give_up "Not run: archive.yml archives the town now." 0
+fi
 
 pinned=$(cat "$root/engine-version")
 if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ]; then
@@ -127,12 +143,39 @@ if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ]; then
   give_up "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown}; engine-version pins $pinned. Not run; the town's next item runs it."
 fi
 
-export PUBLICK_TOWN_DIR="$root/towns/$FOLDER" PUBLICK_NETWORK_DIR="$root"
+archive_args=()
+if [ -n "$ARCHIVE_ONLY" ]; then
+  [ -n "${COVERAGE_BUCKET:-}" ] || give_up "$FOLDER: no COVERAGE_BUCKET for a town with no site of its own."
+  work=$(mktemp -d)
+  set +e
+  # In the background, waited for, so a signal (a Spot instance taken back) reaches the trap above while it reads the
+  # town's website.
+  python3 "$root/workers/archive_only_aws.py" prepare --out "$work" --root "$root" > "$work/prepared" &
+  wait $!
+  ready=$?
+  prepared=$(cat "$work/prepared")
+  set -e
+  if [ "$ready" = 3 ] || [ "$ready" = 4 ]; then
+    give_up "$FOLDER: not run (no config, or not on its state's list)." 0
+  fi
+  [ "$ready" = 0 ] || give_up "$FOLDER: its run's folder couldn't be made."
+  slug=$(sed -n 's/^SLUG=\([a-z0-9-]*\)$/\1/p' <<<"$prepared")
+  [ -n "$slug" ] || give_up "$FOLDER: no slug for its run."
+  export PUBLICK_TOWN_DIR="$work/towns/$slug" PUBLICK_NETWORK_DIR="$root"
+  archive_args=(--archive-only "$work/entry.json" --verify "$work/verify.json" --municipalities
+    "$root"/states/*/municipalities.csv)
+  # The run's summary, for when the town's next run is due (archive_only_aws.py finish), where the engine writes one.
+  if (cd /engine && python -m pipeline.document_archive --help) | grep -q -- --summary; then
+    archive_args+=(--summary "$work/summary.json")
+  fi
+else
+  export PUBLICK_TOWN_DIR="$root/towns/$FOLDER" PUBLICK_NETWORK_DIR="$root"
+fi
 TOWN_SLUG=$(basename "$PUBLICK_TOWN_DIR"/config/*.toml .toml)
 export TOWN="$TOWN_SLUG"
 cd /engine
 
-if ! python - <<'PY'
+if [ -z "$ARCHIVE_ONLY" ] && ! python - <<'PY'
 import sys
 from pipeline import town_data
 from pipeline.config import DEFAULT_TOWN, load_config
@@ -162,7 +205,9 @@ keeper=$!
 # The town's data as it is now, with no lock, as archive.yml's jobs read it: pulled as the daily writer's reader, and
 # never pushed. A town with no daily data yet (before its first fetch) is pulled as an empty folder.
 data="$PUBLICK_TOWN_DIR/data"
-python -m pipeline.town_data pull --first --data "$data" --writer daily || give_up "$FOLDER's data couldn't be pulled."
+# An archive-only town has no data: its folder's empty store is its run's.
+[ -n "$ARCHIVE_ONLY" ] ||
+  python -m pipeline.town_data pull --first --data "$data" --writer daily || give_up "$FOLDER's data couldn't be pulled."
 
 skip=$(python3 "$root/workers/archive_aws.py" skip)
 seconds=$(left)
@@ -172,12 +217,22 @@ echo "$FOLDER: archiving for $hours hours${skip:+, not asking $skip}."
 
 # In its own process group (setsid), in the background, so a signal reaches this script at once (bash runs a trap only
 # between commands) and the stop reaches the run's OCR too.
-setsid -w python -m pipeline.document_archive --town "$TOWN_SLUG" --hours "$hours" --skip-vendors "$skip" &
+setsid -w python -m pipeline.document_archive --town "$TOWN_SLUG" --hours "$hours" --skip-vendors "$skip" \
+  "${archive_args[@]}" &
 run=$!
 end_run() {
   kill -TERM -- "-$run" 2>/dev/null || kill -TERM "$run" 2>/dev/null || true
   wait "$run" || true
   kill "$keeper" 2>/dev/null || true
+  # Credentials may be gone after a signal: the item's hold or finish comes first, whatever this does.
+  save_check || true
+}
+# An archive-only town's check, as the run left it, saved (archive_only_aws.py finish: only a whole check of its own).
+save_check() {
+  [ -z "$ARCHIVE_ONLY" ] && return 0
+  python3 "$root/workers/archive_only_aws.py" finish --out "$work" ||
+    saved python3 "$root/workers/archive_only_aws.py" finish --out "$work" ||
+    { echo "$FOLDER: its check couldn't be saved." >&2; return 1; }
 }
 stopped() {
   # From here on with the role's saved credentials, while they last: the ECS agent no longer serves them.
@@ -210,4 +265,6 @@ wait "$run" || status=$?
 trap - TERM USR1
 kill "$timer" 2>/dev/null || true
 [ "$status" = 0 ] || echo "$FOLDER: the archive run failed ($status)." >&2
+# An archive-only town's check of its sources, saved for the coverage job, and for the next run to go on from.
+save_check || status=1
 give_up "$FOLDER: archive run over." "$status"

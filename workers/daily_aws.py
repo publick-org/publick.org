@@ -213,9 +213,9 @@ def split(matrix: dict, root: Path) -> dict:
 
 def group(kind: str, town: str) -> str:
     """The item's message group and queued mark: its town's and its writer's. A publish has its own, and so does an
-    archive item (workers/archive_aws.py), on its own queue, as the feeder groups them; every other kind is the daily
-    writer's."""
-    return f"{town}:{kind if kind in ('publish', 'archive') else 'daily'}"
+    archive item (workers/archive_aws.py) and an archive-only town's (workers/archive_only_aws.py), each on its own
+    queue, as the feeder groups them; every other kind is the daily writer's."""
+    return f"{town}:{kind if kind in ('publish', 'archive', 'archive-only') else 'daily'}"
 
 
 def prefix_of(root: Path, town: str) -> str:
