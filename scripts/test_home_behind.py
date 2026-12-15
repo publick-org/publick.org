@@ -52,18 +52,15 @@ class BuiltTest(unittest.TestCase):
         self.assertIsNone(home_behind.parse_time("yesterday"))
 
 
-class CronTest(unittest.TestCase):
-    """network.yml tells its home check from its daily schedule by the cron as written: in the schedule, run-name,
-    concurrency and the plan's HOME_CHECK. One written differently would make the check a daily run."""
+class ScheduleTest(unittest.TestCase):
+    """network.yml's plan takes every scheduled run for a daily run, so the home check is a dispatch alone: a second
+    schedule would start daily runs all day."""
 
-    def test_the_home_check_cron_is_written_alike(self):
+    def test_one_schedule_and_the_home_check_by_dispatch(self):
         text = (ROOT / ".github" / "workflows" / "network.yml").read_text(encoding="utf-8")
-        crons = re.findall(r'^\s*- cron: "([^"]+)"', text, re.M)
-        self.assertEqual(len(crons), 2, crons)
-        home = crons[1]
-        # Once in the schedule, and as github.event.schedule == '...' in the three expressions.
-        self.assertEqual(text.count(f"github.event.schedule == '{home}'"), 3)
-        self.assertEqual(len(re.findall(r"github\.event\.schedule == '", text)), 3)
+        self.assertEqual(re.findall(r'^\s*- cron: "([^"]+)"', text, re.M), ["17 12 * * *"])
+        self.assertNotIn("github.event.schedule", text)
+        self.assertIn("HOME_CHECK: ${{ inputs.home_check }}", text)
 
 
 class BehindTest(unittest.TestCase):
