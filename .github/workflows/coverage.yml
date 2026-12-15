@@ -1,0 +1,97 @@
+# Archive coverage: a job a state on AWS Batch (workers/coverage-state.sh, the engine's pipeline.coverage_job), each
+# merging that state's night into its coverage state and writing its public file under coverage/ on the documents host.
+# The states are those with a states/<st>/municipalities.csv (the engine's pipeline.municipalities writes them).
+#
+# Started by hand only. It submits the jobs with COVERAGE_ROLE and waits for them, printing each job's id and how it
+# ended; what a job did is in its own log on AWS. It does nothing until COVERAGE_ROLE, COVERAGE_JOB_DEFINITION and
+# COVERAGE_JOB_QUEUE are set.
+name: Coverage
+
+on:
+  workflow_dispatch:
+    inputs:
+      states:
+        description: States, comma-separated (empty for every state with a municipalities.csv)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ROLE: ${{ secrets.COVERAGE_ROLE }}
+      DEFINITION: ${{ secrets.COVERAGE_JOB_DEFINITION }}
+      QUEUE: ${{ secrets.COVERAGE_JOB_QUEUE }}
+    steps:
+      - name: Set up?
+        id: gate
+        run: |
+          if [ -z "$ROLE" ] || [ -z "$DEFINITION" ] || [ -z "$QUEUE" ]; then
+            echo "::notice::COVERAGE_ROLE, COVERAGE_JOB_DEFINITION and COVERAGE_JOB_QUEUE aren't all set: nothing submitted."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: states
+
+      - if: steps.gate.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.COVERAGE_ROLE }}
+          role-session-name: coverage-${{ github.run_id }}
+          role-duration-seconds: 3600
+          aws-region: us-east-2
+
+      - name: Submit a job a state, and wait for them
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          STATES: ${{ inputs.states }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          all=$(ls states/*/municipalities.csv | cut -d/ -f2 | sort)
+          wanted=${STATES:-$all}
+          ids=()
+          for st in $(echo "$wanted" | tr ',' ' '); do
+            st=$(echo "$st" | tr '[:upper:]' '[:lower:]')
+            if ! grep -qx "$st" <<<"$all"; then
+              echo "::error::$st has no states/$st/municipalities.csv"
+              exit 1
+            fi
+            item=$(jq -cn --arg commit "$COMMIT" --arg state "$st" '{commit: $commit, state: $state}')
+            id=$(aws batch submit-job --job-name "coverage-$st-$GITHUB_RUN_ID" --job-queue "$QUEUE" \
+              --job-definition "$DEFINITION" --tags "writer=coverage,state=$st" --propagate-tags \
+              --container-overrides "$(jq -cn --arg item "$item" '{environment: [{name: "ITEM", value: $item}]}')" \
+              --query jobId --output text)
+            echo "$st: job $id"
+            ids+=("$id")
+          done
+          for _ in $(seq 80); do
+            statuses=$(aws batch describe-jobs --jobs "${ids[@]}" --query 'jobs[].[jobName,status]' --output text)
+            if ! grep -qvE '\s(SUCCEEDED|FAILED)$' <<<"$statuses"; then
+              echo "$statuses"
+              ! grep -q 'FAILED$' <<<"$statuses"
+              exit
+            fi
+            sleep 30
+          done
+          echo "::error::Not every job ended within 40 minutes:"
+          echo "$statuses"
+          exit 1

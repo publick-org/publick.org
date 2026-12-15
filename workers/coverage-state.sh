@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# One state's archive coverage, by a worker on AWS Batch: the engine's pipeline.coverage_job, which reads the state's
+# towns' archives and the coverage bucket, merges the night (pipeline/coverage_state.py), and saves the state's
+# coverage, with its public file under coverage/ in the documents bucket. The coverage workflow
+# (.github/workflows/coverage.yml) submits a job a state; its command checks out this repository's workers/ at the
+# commit the job is given (refused unless it's on main) and runs this script in the engine's daily image, which holds
+# the engine at /engine.
+#
+# The script checks out the state's municipalities (states/<st>/municipalities.csv), the towns' configs and the
+# network's defaults at that commit, and runs only where the image is the engine engine-version pins there: a job that
+# waited past an engine move is given up, and the next one runs it.
+#
+# Given by the job: ITEM ({"commit", "state"}), COVERAGE_BUCKET and DOCUMENTS_BUCKET (the job definition's), and the
+# job's role.
+set -euo pipefail
+
+: "${ITEM:?}" "${COVERAGE_BUCKET:?}" "${DOCUMENTS_BUCKET:?}"
+root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+
+state=$(python3 - <<'PY'
+import json, os, re
+item = json.loads(os.environ["ITEM"])
+state = str(item.get("state", "")).lower()
+if not re.fullmatch(r"[a-z]{2}", state):
+    raise SystemExit(f"Not a state: {item!r}")
+print(state)
+PY
+)
+
+git -C "$root" sparse-checkout set --no-cone /workers/ /defaults/ /engine-version /towns/*/config/ "/states/$state/"
+if [ ! -s "$root/states/$state/municipalities.csv" ]; then
+  echo "states/$state/municipalities.csv isn't in this commit: nothing to merge." >&2
+  exit 1
+fi
+
+pinned=$(cat "$root/engine-version")
+if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ]; then
+  echo "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown}; engine-version pins $pinned. Not run; the next job runs it." >&2
+  exit 1
+fi
+
+cd /engine
+exec python3 -m pipeline.coverage_job "$state" --municipalities "$root/states/$state/municipalities.csv" \
+  --network "$root" --bucket "$COVERAGE_BUCKET" --documents-bucket "$DOCUMENTS_BUCKET"
