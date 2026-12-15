@@ -58,12 +58,13 @@
       <p>A town is covered from its site's first build; its document archive, once the archive has run for it. The <a href="../">homepage</a> lists every town.</p>
 
       <h2>Adding it to Claude</h2>
+      <p>It's in Claude's connectors directory, as a Community connector.</p>
       <ol>
-        <li>In Claude, open <strong>Settings</strong>, then <strong>Connectors</strong>.</li>
-        <li>Choose <strong>Add custom connector</strong>.</li>
-        <li>Give it a name, such as "Publick meetings," and paste one of the addresses above, such as <code>https://publick.org/mcp</code>.</li>
-        <li>Add it. There's nothing to sign in to.</li>
+        <li>In Claude, open <strong>Settings</strong>, then <strong>Connectors</strong>, and choose <strong>Browse connectors</strong>.</li>
+        <li>Search for <strong>Publick</strong> and choose it.</li>
+        <li>Choose <strong>Connect</strong>. There's nothing to sign in to.</li>
       </ol>
+      <p>That connects <code>https://publick.org/mcp</code>, for every town. To ask about one state or one town only, add its address from the table above instead: choose <strong>Add custom connector</strong> on the same page, give it a name, such as "Publick meetings," and paste the address.</p>
       <p>Then ask about a town's meetings in a chat. In Claude Code, add it with:</p>
       <p><code>claude mcp add --transport http publick https://publick.org/mcp</code></p>
       <p>Any other MCP client that speaks Streamable HTTP can add it by its address alone. It answers only <code>POST</code>, so a client in a web page that needs a CORS preflight can't reach it.</p>
