@@ -147,6 +147,11 @@ python -c 'from pipeline import town_data; town_data.why_not_empty' 2>/dev/null 
 # one would refuse the option, so an item for named steps waits for it, and no step is put off before it.
 named_steps=""
 python -c 'from pipeline.network import all_busy' 2>/dev/null && named_steps=1
+# The engine saves a file alone (town_data push --only, push_only) from the release that has it: the run record the
+# address alerts send writes in is then saved by itself, not with a full push, which hashes the town's whole folder
+# and lists its data in the bucket. An older engine's full push saves it the same.
+push_only=""
+python -c 'from pipeline import town_data; town_data.push_only' 2>/dev/null && push_only=1
 # The steps a put-off item runs after the others to summarize what they fetch: the image's engine's own list
 # (network.FOLLOW_ON_STEPS), none from an engine without it, which would run them, and publish, even when the others
 # found their vendor busy again.
@@ -355,9 +360,10 @@ aws_py finish
 # commit, a second publish) never emails a reader twice. The forms read the site's manifest afresh for a send, and
 # the site in the sites bucket they read, so it must have been published there too. A send that fails, or isn't
 # reached, is caught up by the town's next one: not a failed run. How it went (sent, nothing to send, or failed and
-# why) is written in the town's run record and pushed again, with the lock still held, so the engine's daily alert
-# lists a town whose last send failed, or that hasn't sent lately (daily_aws.py alerts). A publish item's writer
-# doesn't save the run record: its send is said in the log alone, and the town's next daily send is recorded.
+# why) is written in the town's run record and saved again, that file alone (push_only), with the lock still held, so
+# the engine's daily alert lists a town whose last send failed, or that hasn't sent lately (daily_aws.py alerts). A
+# publish item's writer doesn't save the run record: its send is said in the log alone, and the town's next daily
+# send is recorded.
 if [ -z "$followed" ]; then
   host=$(python - "/tmp/reports/$FOLDER.json" <<'PY'
 import json, sys
@@ -378,7 +384,15 @@ PY
     record=""
     [ "$writer" = daily ] && [ -f "$data/run.json" ] && record="$data/run.json"
     if aws_py alerts "$host" ${record:+--record "$record"} && [ -n "$record" ]; then
-      town_data push >/dev/null || echo "::warning::$TOWN's address alerts send couldn't be saved in its run record."
+      # A save of run.json alone that fails or is refused (a folder whose last push didn't save every file) falls back
+      # to a full push, which saves it all the same.
+      if ! { [ -n "$push_only" ] && saving=$(town_data push --only run.json 2>&1); }; then
+        [ -z "$push_only" ] || { echo "$saving"; echo "Saving the run record by itself failed; pushing in full."; }
+        if ! saving=$(town_data push 2>&1); then
+          echo "$saving"
+          echo "::warning::$TOWN's address alerts send couldn't be saved in its run record."
+        fi
+      fi
     fi
   fi
 fi
