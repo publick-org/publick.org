@@ -11,8 +11,8 @@
 # the image's engine, else gives the item up. It refuses a town not set as above, at the item's commit or at main's:
 # a town set back to "github" while its item waited is archived by archive.yml's matrix, and two runs at once would
 # each write the year's manifest. Then it pulls the town's data from the bucket with no lock, as archive.yml's jobs
-# read it (it writes none of it), and runs pipeline.document_archive with the vendors archive_aws.py skip names, until
-# HOURS after the job started. The archive saves its manifests as it goes, so a run stopped partway keeps what it
+# read it (it writes none of it), and runs pipeline.document_archive with the vendor gate (PUBLICK_VENDOR_GATE, a
+# limited vendor's turn held while the run reads it, and renewed by the keeper), until HOURS after the job started. The archive saves its manifests as it goes, so a run stopped partway keeps what it
 # saved.
 #
 # The item is deleted (daily_aws.py finish) once the run is over, whatever its result: what's left is the next
@@ -197,9 +197,9 @@ creds="$creds_dir/credentials"
 python3 "$root/workers/role_credentials.py" save "$creds" || true
 python3 "$root/workers/role_credentials.py" keep "$creds" &
 creds_keeper=$!
-# The item kept hidden while the run goes on. Not the vendor turns daily_aws.py keep renews for a daily job: the
-# archive takes none, and its role can't write them.
-DAILY_TABLE="" python3 "$root/workers/daily_aws.py" keep &
+# The item kept hidden while the run goes on, and the vendor turns the run holds renewed (daily_aws.py keep, by the
+# job's AWS_BATCH_JOB_ID), as a daily job's are.
+python3 "$root/workers/daily_aws.py" keep &
 keeper=$!
 
 # The town's data as it is now, with no lock, as archive.yml's jobs read it: pulled as the daily writer's reader, and
@@ -209,7 +209,14 @@ data="$PUBLICK_TOWN_DIR/data"
 [ -n "$ARCHIVE_ONLY" ] ||
   python -m pipeline.town_data pull --first --data "$data" --writer daily || give_up "$FOLDER's data couldn't be pulled."
 
-skip=$(python3 "$root/workers/archive_aws.py" skip)
+# A vendor given a limit (workers/vendor-limits.json) is read holding its turn at the gate, as the daily runs read it:
+# the engine takes the turn only while it reads that vendor, a slice of links at a time, and only at those vendors
+# (--gate-vendors, archive_aws.py gated). It waits less for a turn than a daily step (VENDOR_GATE_WAIT), so a daily
+# step waiting too is the likelier to get it. So no vendor is skipped here; archive.yml's GitHub jobs, which have no
+# gate, still skip them (archive_aws.py skip).
+export PUBLICK_VENDOR_GATE="python3 $root/workers/daily_aws.py gate" VENDOR_GATE_WAIT=20
+gated=$(python3 "$root/workers/archive_aws.py" gated)
+skip=""
 seconds=$(left)
 [ "$seconds" -ge 180 ] || give_up "$FOLDER: the job's hours were used up before the run." 0
 hours=$(python3 -c "print(round($seconds / 3600, 2))")
@@ -218,7 +225,7 @@ echo "$FOLDER: archiving for $hours hours${skip:+, not asking $skip}."
 # In its own process group (setsid), in the background, so a signal reaches this script at once (bash runs a trap only
 # between commands) and the stop reaches the run's OCR too.
 setsid -w python -m pipeline.document_archive --town "$TOWN_SLUG" --hours "$hours" --skip-vendors "$skip" \
-  "${archive_args[@]}" &
+  --gate-vendors "$gated" "${archive_args[@]}" &
 run=$!
 end_run() {
   kill -TERM -- "-$run" 2>/dev/null || kill -TERM "$run" 2>/dev/null || true

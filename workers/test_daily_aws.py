@@ -510,6 +510,13 @@ class VendorGate(unittest.TestCase):
         # Another job's keeper renews nothing of it.
         self.assertEqual(d.renew(self.table, "job-1", clock=self.clock, alive=lambda h: True), 0)
 
+    def test_a_shorter_wait_asks_less(self):
+        self.assertTrue(self.take("a", "job-1"))
+        start = self.clock.t
+        self.assertFalse(d.acquire(self.table, "opengov", "b", 1, clock=self.clock, sleep=self.clock.sleep,
+                                   job="job-2", wait=0))
+        self.assertEqual(self.clock.t, start)
+
     def test_a_dead_process_turn_isnt_renewed(self):
         import os
         import socket

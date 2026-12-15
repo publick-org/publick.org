@@ -126,6 +126,10 @@ QUEUED_HOURS = 30
 # hold its slot waiting.
 LEASE_SECONDS = 20 * 60
 GATE_WAIT = 90
+# A process may wait less (gate's VENDOR_GATE_WAIT, in seconds): the document archive (workers/archive-town.sh), which
+# takes a vendor's turn a slice of links at a time and asks again later, waits less than a daily step, so a daily step
+# waiting at the same time is the likelier to get a turn let go.
+GATE_WAIT_ENV = "VENDOR_GATE_WAIT"
 # A step that found every turn at its vendor taken (the engine's error_kind vendor_busy) isn't failed for the day: the
 # town's run is put off, that step alone (the engine's --step), BUSY_WAIT later, at random within it so towns put off
 # together come back apart, at most BUSY_ATTEMPTS times.
@@ -836,12 +840,12 @@ def live(found: dict, now: float) -> tuple[dict[str, int], dict[str, str]]:
 
 
 def acquire(table, vendor: str, holder: str, limit: int, clock=time.time, sleep=time.sleep,
-            job: str | None = None) -> bool:
-    """A turn at the vendor, waiting up to GATE_WAIT for one; True once taken. The vendor's item holds each holder's
+            job: str | None = None, wait: float = GATE_WAIT) -> bool:
+    """A turn at the vendor, waiting up to wait (GATE_WAIT) for one; True once taken. The vendor's item holds each holder's
     lease's end, the job that took it (renew()), and a version, so two workers that read it at once can't both take
     its last turn."""
     job = os.environ.get("AWS_BATCH_JOB_ID", "") if job is None else job
-    deadline = clock() + GATE_WAIT
+    deadline = clock() + wait
     key = f"vendor:{vendor}"
     while True:
         now = clock()
@@ -982,7 +986,8 @@ def gate(action: str, vendor: str, holder: str, table=None) -> int:
         return 0  # No limit of its own: as many as run at once.
     table = table or daily_table()
     if action == "acquire":
-        return 0 if acquire(table, vendor, holder, int(limit)) else 75
+        wait = min(float(os.environ.get(GATE_WAIT_ENV) or GATE_WAIT), GATE_WAIT)
+        return 0 if acquire(table, vendor, holder, int(limit), wait=wait) else 75
     release(table, vendor, holder)
     return 0
 
