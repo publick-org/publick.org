@@ -384,8 +384,10 @@ PY
     record=""
     [ "$writer" = daily ] && [ -f "$data/run.json" ] && record="$data/run.json"
     if aws_py alerts "$host" ${record:+--record "$record"} && [ -n "$record" ]; then
-      town_data push ${push_only:+--only run.json} >/dev/null ||
+      if ! saving=$(town_data push ${push_only:+--only run.json} 2>&1); then
+        echo "$saving"
         echo "::warning::$TOWN's address alerts send couldn't be saved in its run record."
+      fi
     fi
   fi
 fi
