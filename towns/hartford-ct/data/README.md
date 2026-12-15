@@ -16,7 +16,7 @@ and `static/` are in the repository. Records are never deleted; changes over tim
 | `housing/housing.json` | New homes permitted by year; home value, rent, and rent burden with margins of error | [Census Building Permits Survey](https://www.census.gov/construction/bps/), [American Community Survey via Census Reporter](https://censusreporter.org/profiles/16000US0937000/) (public records) |
 | `labor/unemployment.json` | Monthly unemployment rate for the city, with the statewide rate | [BLS Local Area Unemployment Statistics](https://www.bls.gov/lau/) (public domain) |
 | `place.json` | The Census Bureau's word for the place ("city"), for the site's wording | [Census TIGERweb](https://tigerweb.geo.census.gov) (public domain) |
-| `meetings/identities.json`, `run.json`, `published.json`, `checks.json`, `words.txt` | Each meeting's identity and page address, the last daily run's record (and of the last publish since), the checks' results, the summaries' ordinary words (for the translation checks), and the summaries' bookkeeping | Derived |
+| `meetings/identities.json`, `run.json`, `published.json`, `checks.json`, `words.txt`, `summary-stopped-early.json` | Each meeting's identity and page address, the last daily run's record (and of the last publish since), the checks' results, the summaries' ordinary words (for the translation checks), and the summaries' bookkeeping | Derived |
 
 What Hartford Publick makes here (the summaries and translations, and figures it calculates) is under
 the license in the repository's `LICENSE`; each source keeps its own terms.

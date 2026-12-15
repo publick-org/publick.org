@@ -19,7 +19,7 @@ and `static/` are in the repository. Records are never deleted; changes over tim
 | `static/springfield-precincts-2022.geojson` | Ward boundaries, with 2020 census population | [MassGIS (2022)](https://gis.data.mass.gov/maps/aec5130790814ace94438d3bcf23cf9a); population from the [U.S. Census Bureau](https://www.census.gov) (public domain) |
 | `addresses.json` | House number ranges by street, each with its ward (and its voting precinct, where the ward file names them), for the Officials page's address lookup | [Census TIGER/Line address ranges](https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html) (public domain) |
 | `place.json` | The Census Bureau's word for the place ("city"), for the site's wording | [Census TIGERweb](https://tigerweb.geo.census.gov) (public domain) |
-| `meetings/identities.json`, `run.json`, `published.json`, `checks.json`, `words.txt` | Each meeting's identity and page address, the last daily run's record (and of the last publish since), the checks' results, the summaries' ordinary words (for the translation checks), and the summaries' bookkeeping | Derived |
+| `meetings/identities.json`, `run.json`, `published.json`, `checks.json`, `words.txt`, `summary-batch.json` | Each meeting's identity and page address, the last daily run's record (and of the last publish since), the checks' results, the summaries' ordinary words (for the translation checks), and the summaries' bookkeeping | Derived |
 
 What Springfield Publick makes here (the summaries and translations, and figures it calculates) is under
 the license in the repository's `LICENSE`; each source keeps its own terms.
