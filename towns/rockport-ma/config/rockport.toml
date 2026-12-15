@@ -253,11 +253,13 @@ prefix = "rockport-ma"
 [town_data]
 mode = "store"
 
-# Its recordings found and transcribed, and its daily runs, by workers on AWS
-# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
+# Its recordings found and transcribed, its daily runs, and its document
+# archive, by workers on AWS Batch (workers/recordings-town.sh,
+# workers/daily-town.sh, workers/archive-town.sh), not by GitHub jobs.
 [runs]
 recordings = "aws"
 daily = "aws"
+archive = "aws"
 
 # Its meetings' agendas and minutes kept in the document archive, from the
 # network's `since` on (defaults/network.toml).
