@@ -84,6 +84,8 @@ class Skip(unittest.TestCase):
             limits.write_text(json.dumps({"opengov": 2, "civicplus": 3, "granicus": 4}))
             self.assertEqual(a.skip(limits), "civicplus,granicus")
             self.assertEqual(a.skip(Path(tmp) / "none.json"), "")
+            self.assertEqual(a.gated(limits), "civicplus,granicus,opengov")
+            self.assertEqual(a.gated(Path(tmp) / "none.json"), "")
 
     def test_the_networks_own_file(self):
         self.assertNotIn("opengov", a.skip().split(","))

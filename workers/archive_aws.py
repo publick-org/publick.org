@@ -12,8 +12,11 @@ and aws job, and what its jobs and archive.yml's own share.
               item a town on the archive queue (ARCHIVE_QUEUE_URL), in the town's own archive message group, so one
               town's archive runs never overlap. The queue's feeder submits a Batch job for each, after the daily
               runs (publick-internal's infra/modules/daily/feeder). It doesn't wait for them.
-    skip      (archive.yml's jobs, and workers/archive-town.sh) Prints the vendors the archive doesn't ask,
-              comma-separated: those given a limit in workers/vendor-limits.json, less ARCHIVE_READS.
+    skip      (archive.yml's GitHub jobs, which have no vendor gate) Prints the vendors the archive doesn't ask,
+              comma-separated: those given a limit in workers/vendor-limits.json, less ARCHIVE_READS. A worker on
+              AWS (workers/archive-town.sh) skips none: it reads them holding their turn at the gate.
+    gated     (workers/archive-town.sh) Prints the vendors given a limit, comma-separated: the only ones the
+              worker's archive takes turns at (the engine's --gate-vendors).
 
 An item is {"kind": "archive", "town", "commit", "run"}. Its worker (workers/archive-town.sh) keeps, holds and finishes
 it with daily_aws.py's keep, hold, ran and finish, which key it as its own: done:<run>-archive-0-<town> and
@@ -145,6 +148,14 @@ def dispatch(towns: list[str], commit: str, run: str, sqs, table, ecr, env=os.en
     return 1 if failed else 0
 
 
+def gated(limits: Path = daily_aws.LIMITS) -> str:
+    """The vendors given a limit, comma-separated: those a worker on AWS takes turns at (the engine's
+    --gate-vendors)."""
+    if not limits.exists():
+        return ""
+    return ",".join(sorted(json.loads(limits.read_text())))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -156,6 +167,7 @@ def main() -> int:
     d.add_argument("--commit", required=True)
     d.add_argument("--run", required=True, help="the workflow run sending them, for the items' deduplication")
     sub.add_parser("skip")
+    sub.add_parser("gated")
     args = parser.parse_args()
 
     if args.command == "where":
@@ -163,6 +175,9 @@ def main() -> int:
         return 0
     if args.command == "skip":
         print(skip())
+        return 0
+    if args.command == "gated":
+        print(gated())
         return 0
     import boto3
     from botocore.config import Config
