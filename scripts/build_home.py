@@ -103,6 +103,8 @@ SHOWN_PER_STATE = 8
 # Days of coming meetings counted at the top of the homepage.
 COMING_DAYS = 7
 SITE = "https://publick.org"
+# The sitemap index's comment that says when its build started (sitemap_index()).
+BUILT = "built:"
 
 
 def live_towns(root: Path) -> list[dict]:
@@ -311,12 +313,15 @@ def sitemap_entry(tag: str, loc: str, updated: str | None) -> str:
     return f"  <{tag}><loc>{loc}</loc>" + (f"<lastmod>{updated}</lastmod>" if updated else "") + f"</{tag}>"
 
 
-def sitemap_index(towns: list[dict], today: date) -> str:
+def sitemap_index(towns: list[dict], today: date, built: datetime | None = None) -> str:
     """The network's sitemap: this site's own, then each live town's, each dated by the day its site was
-    last published, so a crawler rereads only the sitemaps that changed since it last looked."""
+    last published, so a crawler rereads only the sitemaps that changed since it last looked. With `built`, when
+    the build started, before it read any town's record, in a comment (BUILT): network.yml's home check
+    (home_behind.py) rebuilds only for a town launched after it."""
     entries = [sitemap_entry("sitemap", f"{SITE}/sitemap-home.xml", newest(towns, today).isoformat())]
     entries += [sitemap_entry("sitemap", f"{t['url']}/sitemap.xml", t["updated"]) for t in towns]
-    return ('<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+    stamp = f"<!-- {BUILT} {built.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} -->\n" if built else ""
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n' + stamp + '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
             + "\n".join(entries) + "\n</sitemapindex>\n")
 
 
@@ -378,6 +383,8 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True, help="folder to write the pages to")
     parser.add_argument("--root", type=Path, default=ROOT)
     args = parser.parse_args()
+    # Before any town's record is read: a town launched after this may not be in the build (home_behind.py).
+    started = datetime.now(timezone.utc)
     source = args.root / "home"
     out = args.out if args.out.is_absolute() else args.root / args.out
     if out.resolve() == source.resolve():
@@ -396,7 +403,7 @@ def main() -> int:
         encoding="utf-8")
     live, today = live_towns(args.root), datetime.now(timezone.utc).date()
     (out / "sitemap-home.xml").write_text(sitemap(list(states), today, live), encoding="utf-8")
-    (out / "sitemap.xml").write_text(sitemap_index(live, today), encoding="utf-8")
+    (out / "sitemap.xml").write_text(sitemap_index(live, today, started), encoding="utf-8")
     (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n", encoding="utf-8")
     (out / "llms.txt").write_text(llms_txt(live, description((source / "index.html").read_text(encoding="utf-8"))),
                                   encoding="utf-8")

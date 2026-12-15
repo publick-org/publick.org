@@ -2,8 +2,8 @@
 # AWS services, on a pull request or a push to main that changes workers/. They need nothing but Python. The document
 # archive run's report (.github/scripts/archive-report.py) checks itself here too: archive.yml runs it only nightly,
 # and the self-test needs nothing but Python either. And scripts/test_build_home.py, which reads the towns' configs with
-# the engine at engine-version, as build_home.py does in network.yml (scripts/test_data_readmes.py has its own
-# workflow, data-readme.yml, with the engine's requirements).
+# the engine at engine-version, as build_home.py does in network.yml, and scripts/test_home_behind.py, network.yml's
+# home check's (scripts/test_data_readmes.py has its own workflow, data-readme.yml, with the engine's requirements).
 name: Workers tests
 
 on:
@@ -13,6 +13,10 @@ on:
       - ".github/scripts/archive-report.py"
       - scripts/build_home.py
       - scripts/test_build_home.py
+      - scripts/home_behind.py
+      - scripts/test_home_behind.py
+      # Whose home check's cron scripts/test_home_behind.py checks is written alike everywhere.
+      - .github/workflows/network.yml
       # What scripts/test_build_home.py reads: every town's config over the network's layers, with the engine.
       - "towns/*/config/**"
       - "defaults/**"
@@ -25,6 +29,10 @@ on:
       - ".github/scripts/archive-report.py"
       - scripts/build_home.py
       - scripts/test_build_home.py
+      - scripts/home_behind.py
+      - scripts/test_home_behind.py
+      # Whose home check's cron scripts/test_home_behind.py checks is written alike everywhere.
+      - .github/workflows/network.yml
       # What scripts/test_build_home.py reads: every town's config over the network's layers, with the engine.
       - "towns/*/config/**"
       - "defaults/**"
@@ -67,6 +75,6 @@ jobs:
       - name: Archive report self-test
         run: python .github/scripts/archive-report.py --self-test
 
-      - run: python -m unittest scripts/test_build_home.py -v
+      - run: python -m unittest scripts/test_build_home.py scripts/test_home_behind.py -v
         env:
           PYTHONPATH: ${{ github.workspace }}/.publick-engine

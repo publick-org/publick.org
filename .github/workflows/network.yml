@@ -16,6 +16,13 @@
 #              town's pages: every hand-written page, and the first and largest
 #              of each kind of record page (the engine's site_checks/pages.py).
 #              Then republishes the homepage, for its status page (publick.org/status/).
+#   home check A schedule of its own, every 20 minutes (HOME_CHECK_CRON below), or a workflow_dispatch with
+#              home_check: rebuilds and republishes the homepage, and nothing else, when a town launched since
+#              it was built (scripts/home_behind.py). A new town's first fetches run on AWS Batch, and its
+#              launch gate puts the town up in one of those runs, after the Network run that queued them has
+#              ended, so no home job follows the launch. The check reads publick.org/sitemap.xml and the
+#              towns' configs, and the run records of only the towns it doesn't list, so it costs a few reads
+#              for each town not yet launched, not one for each town; most checks end in the plan job.
 #   push       Rebuilds and publishes the towns a change touched (all of them
 #              when engine-version, defaults/network.toml, this workflow, or
 #              another file under .github/ that isn't listed under
@@ -66,13 +73,17 @@
 # more towns than that). Within a job, the browser checks use every core.
 name: Network
 # A new town's first fetches are named for it, so a daily run can find them and leave the town to them.
-run-name: ${{ inputs.first_fetches && format('First fetches of {0}', inputs.towns) || '' }}
+# The home check is named too, so the runs that wait for a daily or manual run don't wait for one.
+run-name: ${{ inputs.first_fetches && format('First fetches of {0}', inputs.towns) || ((inputs.home_check || github.event.schedule == '4,24,44 * * * *') && 'Home page check' || '') }}
 
 on:
   # A backup for the scheduler Worker's starts. Towns are picked by need, so this only matters when
   # the Worker's didn't happen; it's late in the morning's starts, so it finds what they missed.
   schedule:
     - cron: "17 12 * * *"
+    # HOME_CHECK_CRON: the home check (above), not a daily run. As written here, in run-name, in concurrency and in
+    # the plan step's HOME_CHECK, which tell it from the daily run's schedule by it.
+    - cron: "4,24,44 * * * *"
   push:
     branches: [main]
     # Not for the data the daily run and the statewide fetch commit: each town was built and published
@@ -161,6 +172,10 @@ on:
         description: "For a new town's first runs: the percent of the month's summary budget its older documents may use in this run (empty for the usual share). Capped by the town's share of what's left of the month's budget and its own limit per run"
         type: string
         default: ""
+      home_check:
+        description: "The home check: rebuild the homepage, and nothing else, if a town launched since it was built (the other choices are ignored)"
+        type: boolean
+        default: false
 
 # Scheduled and manual runs queue behind each other, so two data commits for a
 # town never race; pushes queue separately (a daily start would replace a push waiting in the same
@@ -171,8 +186,10 @@ on:
 # it, and every other run, daily, manual or push, leaves out the towns whose first fetches are running or
 # waiting. Each run's summary shares count those towns too. Their data commits, to different towns'
 # folders, are replayed onto main and retried as every run's are (the engine's commit-data.sh).
+# The home check queues apart too: it fetches and publishes no town, and in network-update a check would replace a
+# daily start waiting there. A newer check waiting replaces an older one.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('network-pr-{0}', github.event.number) || (github.event_name == 'push' && 'network-push' || (inputs.first_fetches && format('network-first-fetches-{0}', inputs.towns) || 'network-update')) }}
+  group: ${{ github.event_name == 'pull_request' && format('network-pr-{0}', github.event.number) || (github.event_name == 'push' && 'network-push' || (inputs.first_fetches && format('network-first-fetches-{0}', inputs.towns) || ((inputs.home_check || github.event.schedule == '4,24,44 * * * *') && 'network-home' || 'network-update'))) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -217,8 +234,16 @@ jobs:
       sample: ${{ steps.plan.outputs.sample }}
       full_towns: ${{ steps.plan.outputs.full_towns }}
       first_fetching: ${{ steps.plan.outputs.first_fetching }}
+      home_only: ${{ steps.plan.outputs.home_only }}
       engine: ${{ steps.engine.outputs.ref }}
     steps:
+      # A home check is a run of its own: with daily or first_fetches it would be named and queued as one of those.
+      - name: Check a home check's inputs
+        if: inputs.home_check && (inputs.daily || inputs.first_fetches)
+        run: |
+          echo "::error::home_check is a run of its own, not with daily or first_fetches."
+          exit 1
+
       - name: Check a first fetches run's inputs
         if: inputs.first_fetches
         env:
@@ -237,7 +262,7 @@ jobs:
       # A queued run isn't waited for: it starts from the branch as it is, and publishes after this one.
       # A new town's first fetches wait the same way for a daily or manual run that started before them, which
       # may be fetching the town (one that starts after them leaves it out). Neither waits for a town's first
-      # fetches: the plan leaves their towns out.
+      # fetches: the plan leaves their towns out. Nor for a home check, which publishes no town.
       - name: Wait for a daily or manual run in progress
         if: github.event_name == 'push' || inputs.first_fetches
         env:
@@ -251,6 +276,7 @@ jobs:
             running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow network.yml --status in_progress --limit 1000 \
               --json event,displayTitle,databaseId --jq "[.[] | select(.event == \"schedule\" or .event == \"workflow_dispatch\")
                 | select(.displayTitle | startswith(\"First fetches of \") | not)
+                | select(.displayTitle != \"Home page check\")
                 | select(\"$EVENT\" == \"push\" or .databaseId < $GITHUB_RUN_ID)] | length") || running=1
             [ "$running" = 0 ] && break
             if [ "$(date +%s)" -ge "$deadline" ]; then
@@ -280,6 +306,7 @@ jobs:
             /towns/*/data/run.json
             /towns/*/data/published.json
             /scripts/digest_towns.py
+            /scripts/home_behind.py
             /wrangler.scheduler.toml
 
       - id: engine
@@ -336,6 +363,8 @@ jobs:
           TOWNS: ${{ inputs.towns }}
           FETCH: ${{ inputs.fetch }}
           FIRST_FETCHES: ${{ inputs.first_fetches }}
+          # The home check (HOME_CHECK_CRON, as written in the schedule, or a dispatch with home_check).
+          HOME_CHECK: ${{ inputs.home_check || github.event.schedule == '4,24,44 * * * *' }}
           SOURCES: ${{ inputs.sources || 'all' }}
           BEFORE: ${{ github.event.before }}
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -359,6 +388,27 @@ jobs:
               echo "::warning::The Network runs that are $status couldn't be listed: no town's first fetches are left out for them." >&2
             done
           }
+          # The home check: no town runs, and the home job only if a town launched since the homepage was built
+          # (scripts/home_behind.py prints them; it reads none of the network's other records). The home job then
+          # builds and publishes the homepage and its status page, and leaves the issues as they are.
+          if [ "$HOME_CHECK" = true ]; then
+            home=false
+            if ! launched=$(python scripts/home_behind.py); then
+              echo "::warning::Whether a town launched since the homepage was built couldn't be told: the homepage is left as it is."
+              launched=""
+            fi
+            # Town folders alone: anything else on stdout rebuilds nothing.
+            launched=$(grep -E '^[a-z0-9-]+$' <<< "$launched" || true)
+            if [ -n "$launched" ]; then
+              echo "Launched since the homepage was built: $(paste -sd, - <<< "$launched" | sed 's/,/, /g')"
+              home=true
+            else
+              echo "No town launched since the homepage was built: nothing to do."
+            fi
+            printf '%s\n' 'matrix={"include":[]}' towns=false 'aws=[]' fetch=false sources=all deploy=true "home=$home" \
+              alert_only=false prune=false sample=false full_towns= first_fetching=0 home_only=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           args=()
           batch=1; fetch=false; deploy=true; home=false; prune=false; sample=false; sources=all; daily=false; full=""
           [ "$EVENT" = schedule ] || { [ "$EVENT" = workflow_dispatch ] && [ "$DAILY" = true ]; } && daily=true
@@ -480,6 +530,7 @@ jobs:
             echo "prune=$prune"
             echo "sample=$sample"
             echo "full_towns=$full"
+            echo "home_only=false"
             # The towns of other runs' first fetches, which share what's left of the month's summary budget
             # with this run's towns (the budget job).
             # A town's first fetches count, besides, the towns due for a daily run, which may start beside them.
@@ -1443,7 +1494,7 @@ jobs:
       # each run that fetches or publishes, and closed when every town is caught up. An edit sends no
       # email, so a comment names the towns that weren't in it before (none for one already listed).
       - name: Update the issue for towns that need attention
-        if: (needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && github.event_name != 'pull_request'
+        if: (needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && needs.plan.outputs.home_only != 'true' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -1475,7 +1526,7 @@ jobs:
       # alone), with a comment naming each town's publish.
       # Even after a step before it failed, so a publish isn't missed before a later run's record replaces it.
       - name: Close the issues for towns held back by an engine, once they've published
-        if: "!cancelled() && needs.plan.outputs.alert_only != 'true' && (needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && github.event_name != 'pull_request'"
+        if: "!cancelled() && needs.plan.outputs.alert_only != 'true' && needs.plan.outputs.home_only != 'true' && (needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && github.event_name != 'pull_request'"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
