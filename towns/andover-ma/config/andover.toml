@@ -125,8 +125,15 @@ boards_only = true
 # CREST), as the Agenda Center's "State/Regional Meetings" are left out below;
 # and the School Committee's meetings and subcommittees ("ASC Regular
 # Meeting", "ASC Subcommittee on Finance"), read from the district's own
-# calendar feed ([ical_meetings]).
-exclude_pattern = 'Greater Lawrence|\bGLTS\b|Merrimack Valley|MassHire|\bCREST\b|\bASC\b|Andover SC\b'
+# calendar feed ([ical_meetings]), and the schools' councils ("Doherty Middle
+# School: School Council Meeting"), as their Agenda Center category is.
+exclude_pattern = 'Greater Lawrence|\bGLTS\b|Merrimack Valley|MassHire|\bCREST\b|\bASC\b|Andover SC\b|School Council'
+
+# The calendar's names for boards the Agenda Center names otherwise, so a
+# meeting on both is shown once.
+[meetings.aliases]
+"Andover Tree Committee" = "Andover Town Tree Committee"
+"West Elem/Shawsheen SBC Close Out Subcommittee" = "West Elementary School Building Committee Subcommittee"
 
 [meetings.agenda_center]
 base_url = "https://andoverma.gov"
@@ -216,13 +223,25 @@ since = "2026-12-15"
 # Board, the Zoning Board of Appeals, the Conservation Commission, the Finance
 # Committee, the Retirement Board, the Commission on Disability, the
 # historic district commissions, and the Select Board's joint meetings with
-# the Finance Committee and School Committee ("Tri-Board Meeting"). Titles
+# the Finance Committee and School Committee. Titles
 # name the board and the date ("Select Board - 12.7.2026", "Planning Board -
 # 12.8.2026").
 [[recordings.sources]]
 platform = "youtube"
 channel = "UCc2KxyCL9bnAOxCV-QJFnuQ"
 boards = "listed"
+
+# The same channel, for the Select Board's joint meetings with the Finance
+# Committee and School Committee, which the Agenda Center files as "Tri-Board
+# Meeting of the Finance Committee, School Committee & Select Board" and the
+# channel titles "Tri-Board Meeting - 12.02.2026". A video is kept once,
+# whichever source finds it.
+[[recordings.sources]]
+platform = "youtube"
+channel = "UCc2KxyCL9bnAOxCV-QJFnuQ"
+
+[recordings.sources.boards]
+"Tri-Board Meeting of the Finance Committee, School Committee & Select Board" = '\bTri-Board\b'
 
 # School district figures from the state's education data portal (DESE).
 [schools]
