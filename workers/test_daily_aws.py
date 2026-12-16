@@ -871,5 +871,55 @@ class RequeueCommand(unittest.TestCase):
                                       f"summaries batch wasn't collected after {d.COLLECT_ATTEMPTS} tries")
 
 
+
+class TownLock(unittest.TestCase):
+    """town-lock.sh's renewals, run in bash under the workers' shell options, with town_data's calls written down."""
+
+    def run_lock(self, body: str, town_data: str = 'echo "$*" >> "$log"') -> list[str]:
+        import subprocess
+        lib = Path(__file__).parent / "town-lock.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls"
+            program = (f'set -euo pipefail\nlog={log}\ntown_data() {{ {town_data}; }}\nLOCK_RENEW_SECONDS=0.2\n'
+                       f'. {lib}\n{body}\n')
+            subprocess.run(["bash", "-c", program], check=True, capture_output=True, timeout=20)
+            return log.read_text().splitlines() if log.exists() else []
+
+    def test_the_lock_is_taken_for_the_lease_and_renewed_until_stopped(self):
+        calls = self.run_lock('take_lock; keep_lock; sleep 0.9; stop_keeping_lock; echo unlock >> "$log"; sleep 0.5')
+        self.assertEqual(calls[0], "lock --hours 0.5")
+        self.assertGreaterEqual(calls.count("lock --hours 0.5"), 3)
+        # None after the renewals are stopped and the lock let go.
+        self.assertEqual(calls[-1], "unlock")
+
+    def test_a_renewal_under_way_ends_before_the_lock_is_let_go(self):
+        calls = self.run_lock('keep_lock; sleep 0.35; stop_keeping_lock; echo unlock >> "$log"',
+                              town_data='echo start >> "$log"; sleep 0.6; echo done >> "$log"')
+        self.assertEqual(calls, ["start", "done", "unlock"])
+
+    def test_a_failed_renewal_is_tried_again(self):
+        calls = self.run_lock('keep_lock; sleep 0.9; stop_keeping_lock',
+                              town_data='echo "$*" >> "$log"; return 1')
+        self.assertGreaterEqual(len(calls), 3)
+
+    def test_the_lease_outlasts_a_push_after_the_last_renewal(self):
+        # The engine's town_data.MARGIN: a push needs the lock to last 15 more minutes, after a renewal that failed too.
+        import re
+        lib = (Path(__file__).parent / "town-lock.sh").read_text()
+        lease = float(re.search(r'LOCK_LEASE_HOURS="\$\{LOCK_LEASE_HOURS:-([\d.]+)\}"', lib).group(1))
+        every = float(re.search(r'LOCK_RENEW_SECONDS="\$\{LOCK_RENEW_SECONDS:-(\d+)\}"', lib).group(1))
+        self.assertGreaterEqual(lease * 3600 - 2 * every, 15 * 60)
+
+    def test_both_workers_renew_the_lock_and_stop_before_letting_it_go(self):
+        for name in ("daily-town.sh", "recordings-town.sh"):
+            script = (Path(__file__).parent / name).read_text()
+            self.assertIn('. "$root/workers/town-lock.sh"', script, name)
+            self.assertIn("if ! out=$(take_lock 2>&1); then", script, name)
+            self.assertNotIn("town_data lock --hours", script, name)
+            self.assertRegex(script, r'echo "\$out"\nkeep_lock\n', name)
+            self.assertRegex(script, r"\nstop_keeping_lock\ntown_data unlock \|\|", name)
+            self.assertIn('${renewer:+"$renewer"}', script, name)
+
+
 if __name__ == "__main__":
     unittest.main()

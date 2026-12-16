@@ -71,9 +71,9 @@ data="$PUBLICK_TOWN_DIR/data"
 town_data() {
   python -m pipeline.town_data "$1" --data "$data" --writer recordings --run "$AWS_BATCH_JOB_ID" "${@:2}"
 }
-# As long as the job may run (Batch's timeout is HOURS and one), and half an hour: a lock left by a job that was
-# killed runs out by itself, and a push after Batch's SIGTERM still holds it for the 15 minutes a push needs.
-if ! out=$(town_data lock --hours "$(python3 -c "print($HOURS + 1.5)")" 2>&1); then
+# Renewed while the run goes on, so a lock left by a job that was killed runs out within half an hour (town-lock.sh).
+. "$root/workers/town-lock.sh"
+if ! out=$(take_lock 2>&1); then
   echo "$out"
   # Another run of this town's recordings (one started by hand beside the schedule) has it: that run does the work.
   if grep -q "lock is held by run" <<<"$out"; then
@@ -83,6 +83,7 @@ if ! out=$(town_data lock --hours "$(python3 -c "print($HOURS + 1.5)")" 2>&1); t
   exit 1
 fi
 echo "$out"
+keep_lock
 # The job role's credentials, kept for the push after a SIGTERM, when the ECS agent no longer serves them
 # (workers/role_credentials.py): saved now, while it does, and kept current while the run goes on.
 # saved runs a command with them, while they last. The EXIT trap tries a failed unlock again with them: a SIGTERM
@@ -92,6 +93,7 @@ saved() {
   [ -n "$creds" ] && python3 "$root/workers/role_credentials.py" fresh "$creds" && AWS_SHARED_CREDENTIALS_FILE="$creds" "$@"
 }
 trap 'kill ${creds_keeper:+"$creds_keeper"} 2>/dev/null || true
+stop_keeping_lock
 town_data unlock || saved town_data unlock || echo "The town data lock was not let go; it runs out at its time."
 [ -z "$creds_dir" ] || rm -rf "$creds_dir"' EXIT
 creds_dir=$(mktemp -d)
@@ -115,8 +117,9 @@ run=$!
 stopped() {
   echo "$1: saving what the run finished."
   # After a SIGTERM (not the run's own deadline), the push and the lock's unlock with the role's saved credentials,
-  # while they last.
-  kill "$creds_keeper" 2>/dev/null || true
+  # while they last. The lock isn't renewed from here (the ECS agent's credentials are gone after a SIGTERM): it has
+  # 25 minutes left at least (town-lock.sh).
+  kill "$creds_keeper" ${renewer:+"$renewer"} 2>/dev/null || true
   if [ "$2" = 143 ] && python3 "$root/workers/role_credentials.py" fresh "$creds"; then
     export AWS_SHARED_CREDENTIALS_FILE="$creds"
   fi

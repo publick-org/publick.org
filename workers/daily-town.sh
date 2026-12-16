@@ -192,11 +192,13 @@ data="$PUBLICK_TOWN_DIR/data"
 town_data() {
   python -m pipeline.town_data "$1" --data "$data" --writer "$writer" --run "$AWS_BATCH_JOB_ID" "${@:2}"
 }
-if ! out=$(town_data lock --hours "$(python3 -c "print($HOURS + 1)")" 2>&1); then
+. "$root/workers/town-lock.sh"
+if ! out=$(take_lock 2>&1); then
   echo "$out"
   kill "$keeper" 2>/dev/null || true
-  # Another run of the town (one on GitHub, or by hand) has it, or a job killed outright left its lock to run out. A
-  # first item is held for a later receive, rather than end the town's first fetches: its lock runs out by then.
+  # Another run of the town (one on GitHub, or by hand) has it, or a job killed outright left its lock to run out
+  # (within LOCK_LEASE_HOURS, town-lock.sh). A first item is held for a later receive, rather than end the town's first
+  # fetches: its lock runs out by then.
   if [ -n "$FIRST" ]; then
     aws_py hold || echo "The item couldn't be held; the queue gives it again." >&2
     echo "$TOWN's $writer data is locked; the first fetches' item is tried again later." >&2
@@ -205,6 +207,7 @@ if ! out=$(town_data lock --hours "$(python3 -c "print($HOURS + 1)")" 2>&1); the
   give_up "$TOWN's $writer data is locked; not run."
 fi
 echo "$out"
+keep_lock
 # The job role's credentials, kept for the push after a SIGTERM, when the ECS agent no longer serves them
 # (workers/role_credentials.py): saved now, while it does, and kept current while the run goes on.
 # saved runs a command with them, while they last. The EXIT trap tries a failed unlock again with them: a SIGTERM
@@ -214,6 +217,7 @@ saved() {
   [ -n "$creds" ] && python3 "$root/workers/role_credentials.py" fresh "$creds" && AWS_SHARED_CREDENTIALS_FILE="$creds" "$@"
 }
 trap 'kill "$keeper" ${creds_keeper:+"$creds_keeper"} 2>/dev/null || true
+stop_keeping_lock
 town_data unlock || saved town_data unlock || echo "The town data lock was not let go; it runs out at its time."
 [ -z "$creds_dir" ] || rm -rf "$creds_dir"' EXIT
 creds_dir=$(mktemp -d)
@@ -285,7 +289,8 @@ stop_run() {
 stopped() {
   echo "Stopped: saving what the run finished; the job's next attempt runs the town again."
   # From here on (the push, the item's hold, the lock's unlock) with the role's saved credentials, while they last.
-  kill "$creds_keeper" 2>/dev/null || true
+  # The lock isn't renewed (the ECS agent's credentials are gone): it has 25 minutes left at least (town-lock.sh).
+  kill "$creds_keeper" ${renewer:+"$renewer"} 2>/dev/null || true
   if python3 "$root/workers/role_credentials.py" fresh "$creds"; then export AWS_SHARED_CREDENTIALS_FILE="$creds"; fi
   stop_run
   town_data push || true
