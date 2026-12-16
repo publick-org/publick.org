@@ -709,5 +709,167 @@ class FirstFetchesBusy(unittest.TestCase):
             self.assertIn("busy", why)
 
 
+class Requeue(unittest.TestCase):
+    """A collect given up before its run (its image not its commit's engine, its data locked) is sent again."""
+    collect = {"kind": "collect", "town": "pawtucket-ri", "commit": "abc", "run": "77", "batch": True,
+               "attempt": 3, "batch_id": "msgbatch_1", "not_before": 500, "memory": 4096}
+    env = {"DAILY_QUEUE_URL": "q"}
+
+    def test_a_given_up_collect_is_sent_again_as_the_next_attempt_at_its_batch(self):
+        sqs = Sent()
+        self.assertIsNone(d.requeue(sqs, self.collect, 1000.0, env=self.env))
+        [nxt] = sqs.sent
+        self.assertEqual((nxt["kind"], nxt["attempt"], nxt["batch_id"], nxt["commit"], nxt["memory"]),
+                         ("collect", 4, "msgbatch_1", "abc", 4096))
+        self.assertEqual(nxt["not_before"], 1000 + d.BATCH_WAIT)
+        self.assertNotEqual(nxt["_dedup"], d.dedup(self.collect))
+
+    def test_main_s_commit_when_given(self):
+        # The image is the engine main pins, not the item's commit's: sent again at the same commit, it would be
+        # given up the same way on each attempt.
+        sqs = Sent()
+        self.assertIsNone(d.requeue(sqs, self.collect, 1000.0, "def", env=self.env))
+        self.assertEqual(sqs.sent[0]["commit"], "def")
+        self.assertNotIn("moved", sqs.sent[0])
+
+    def test_none_past_the_last_attempt(self):
+        sqs = Sent()
+        last = self.collect | {"attempt": d.COLLECT_ATTEMPTS}
+        why = d.requeue(sqs, last, 1000.0, env=self.env)
+        self.assertIn(f"after {d.COLLECT_ATTEMPTS} tries", why)
+        self.assertEqual(sqs.sent, [])
+
+    def test_other_kinds_are_not_sent_again(self):
+        for kind in ("daily", "publish", "first"):
+            sqs = Sent()
+            item = {k: v for k, v in self.collect.items() if k not in ("attempt", "batch_id", "not_before")}
+            self.assertEqual(d.requeue(sqs, item | {"kind": kind}, 1000.0, env=self.env), "not a collect")
+            self.assertEqual(sqs.sent, [])
+        sqs = Sent()
+        self.assertEqual(d.requeue(sqs, PutOff.item | {"busy_attempt": 1}, 1000.0, env=self.env), "not a collect")
+        self.assertEqual(sqs.sent, [])
+
+    def test_a_collect_naming_no_batch_isnt_sent(self):
+        sqs = Sent()
+        item = {k: v for k, v in self.collect.items() if k != "batch_id"}
+        self.assertEqual(d.requeue(sqs, item, 1000.0, env=self.env), "the collect names no batch")
+        self.assertEqual(sqs.sent, [])
+
+    def test_moved_still_refuses_a_collect(self):
+        self.assertEqual(d.moved(MarkTable(), self.collect, "def", 1000.0),
+                         (None, "a collect: the town's next run collects its batch"))
+
+
+class GiveUp(unittest.TestCase):
+    """daily-town.sh's give_up, run on its own under the script's shell options, with daily_aws.py's commands
+    written down instead of run."""
+
+    def give_up(self, kind: str, *args: str, later: str = "") -> list[str]:
+        import re
+        import subprocess
+        script = (Path(__file__).parent / "daily-town.sh").read_text()
+        function = re.search(r"^give_up\(\) \{\n.*?^\}\n", script, re.S | re.M).group(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls"
+            program = (f'set -euo pipefail\naws_py() {{ echo "$*" >> {log}; }}\nKIND={kind}\nPREFIX=p\n'
+                       f'first_decided=""\nlater="{later}"\n{function}give_up "why" {" ".join(args)}\n')
+            subprocess.run(["bash", "-c", program], check=False)
+            return log.read_text().splitlines() if log.exists() else []
+
+    def test_the_script_marks_only_the_image_and_pull_give_ups_for_a_try_again(self):
+        script = (Path(__file__).parent / "daily-town.sh").read_text()
+        marked = [line.strip() for line in script.splitlines() if line.rstrip().endswith(" 1 again")]
+        self.assertEqual(len(marked), 2)
+        self.assertIn("The image is engine", marked[0])
+        self.assertIn("couldn't be pulled", marked[1])
+        # main's commit is kept only once it's checked to pin the image's engine, before moved refuses a collect.
+        self.assertRegex(script, r'= "\$PUBLICK_ENGINE_VERSION" \] &&\n\s+\{ ! not_older "\$head" \|\| later=\$head; \} &&'
+                                 r'\n\s+moved=\$\(aws_py moved')
+
+    def test_main_s_commit_is_kept_only_when_no_older_than_the_item_s(self):
+        import re
+        import subprocess
+        script = (Path(__file__).parent / "daily-town.sh").read_text()
+        function = re.search(r"^not_older\(\) \{\n.*?^\}\n", script, re.S | re.M).group(0)
+        with tempfile.TemporaryDirectory() as root:
+            def git(*args, when="2026-12-01T00:00:00Z"):
+                env = {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when, "GIT_AUTHOR_NAME": "t",
+                       "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
+                       "PATH": d.os.environ["PATH"], "HOME": root}
+                return subprocess.run(["git", "-C", root, *args], env=env, capture_output=True, text=True,
+                                      check=True).stdout.strip()
+            git("init", "-q")
+            commits = {}
+            for name, when in (("older", "2026-12-01T00:00:00Z"), ("item", "2026-12-10T00:00:00Z"),
+                               ("newer", "2026-12-14T00:00:00Z")):
+                git("commit", "-q", "--allow-empty", "-m", name, when=when)
+                commits[name] = git("rev-parse", "HEAD")
+
+            def kept(head: str) -> str:
+                program = (f'set -euo pipefail\nroot={root}\nNETWORK_COMMIT={commits["item"]}\nlater=""\n'
+                           f'{function}{{ ! not_older "{head}" || later={head}; }}\necho "$later"\n')
+                return subprocess.run(["bash", "-c", program], capture_output=True, text=True,
+                                      check=True).stdout.strip()
+
+            self.assertEqual(kept(commits["newer"]), commits["newer"])
+            self.assertEqual(kept(commits["item"]), commits["item"])
+            # main checked to pin the image's engine, but behind the item's commit: the item's own is used.
+            self.assertEqual(kept(commits["older"]), "")
+            # A commit the checkout doesn't have can't be dated: the item's own.
+            self.assertEqual(kept("0" * 40), "")
+
+    def test_a_collect_given_up_before_its_run_is_sent_again_then_finished(self):
+        self.assertEqual(self.give_up("collect", "1", "again"), ["requeue", "finish"])
+        self.assertEqual(self.give_up("collect", "1", "again", later="def"), ["requeue --commit def", "finish"])
+
+    def test_other_give_ups_of_a_collect_only_finish(self):
+        # Its data locked by another run, a run out of time or not pushed, and the exit-0 ones: finished, as before.
+        self.assertEqual(self.give_up("collect", "1"), ["finish"])
+        self.assertEqual(self.give_up("collect", "124"), ["finish"])
+        self.assertEqual(self.give_up("collect", "0"), ["finish"])
+
+    def test_other_kinds_are_finished_as_before(self):
+        self.assertEqual(self.give_up("daily", "1", "again"), ["finish"])
+        self.assertEqual(self.give_up("publish", "1", "again"), ["finish"])
+        self.assertEqual(self.give_up("first", "1", "again"), ["ended why --prefix p", "finish"])
+
+
+class RequeueCommand(unittest.TestCase):
+    """`daily_aws.py requeue`: the item from ITEM, its exit status and what it says."""
+
+    def run_main(self, item: dict, *args: str) -> tuple[int, str, list[dict]]:
+        import contextlib
+        import io
+        import types
+        from unittest import mock
+        sqs = Sent()
+        boto3 = types.SimpleNamespace(client=lambda *a, **k: sqs)
+        config = types.SimpleNamespace(Config=lambda **k: None)
+        out = io.StringIO()
+        env = {"ITEM": json.dumps(item), "DAILY_QUEUE_URL": "q"}
+        with mock.patch.dict(sys.modules, {"boto3": boto3, "botocore": types.SimpleNamespace(config=config),
+                                           "botocore.config": config}), \
+                mock.patch.dict(d.os.environ, env), mock.patch.object(sys, "argv", ["daily_aws.py", "requeue", *args]), \
+                contextlib.redirect_stdout(out):
+            status = d.main()
+        return status, out.getvalue(), sqs.sent
+
+    def test_sent_at_the_commit_given(self):
+        status, out, sent = self.run_main(Requeue.collect, "--commit", "def")
+        self.assertEqual((status, sent[0]["commit"], sent[0]["attempt"]), (0, "def", 4))
+        self.assertEqual(out.strip(), f"pawtucket-ri: requeue: kind collect, batch msgbatch_1, attempt "
+                                      f"4/{d.COLLECT_ATTEMPTS}, commit def: sent")
+
+    def test_not_a_collect_does_nothing(self):
+        self.assertEqual(self.run_main(PutOff.item)[::2], (0, []))
+
+    def test_the_last_attempt_warns_and_fails(self):
+        status, out, sent = self.run_main(Requeue.collect | {"attempt": d.COLLECT_ATTEMPTS})
+        self.assertEqual((status, sent), (1, []))
+        self.assertEqual(out.strip(), f"::warning::pawtucket-ri: requeue: kind collect, batch msgbatch_1, attempt "
+                                      f"{d.COLLECT_ATTEMPTS + 1}/{d.COLLECT_ATTEMPTS}, commit abc: not sent: the "
+                                      f"summaries batch wasn't collected after {d.COLLECT_ATTEMPTS} tries")
+
+
 if __name__ == "__main__":
     unittest.main()
