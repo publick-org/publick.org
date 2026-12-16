@@ -32,6 +32,10 @@ the meetings MCP server's page, publick.org/mcp-server/ (home/mcp-server/), the
 privacy policy, publick.org/privacy/ (home/privacy/), and the terms of use,
 publick.org/terms/ (home/terms/).
 
+The About page, publick.org/about/ (home/about.html), and its Spanish, publick.org/es/about/ (home/about.es.html),
+are written as they read but for their figures: the number of towns, of boards and committees, and where the towns
+are, filled from the same live towns and the same counts as the homepage's glance (figures(), region()).
+
 Everything else on the pages is home/index.html and home/state.html as
 written; the generated parts go between their <!-- towns:... --> markers.
 
@@ -178,18 +182,87 @@ def coming(town: dict, now: datetime) -> int | None:
     return sum(n for day, n in town["activity"]["meetings_by_date"].items() if today.isoformat() <= day <= last)
 
 
-def glance_html(towns: list[dict], now: datetime) -> str:
-    """The network at a glance: its towns, and, once every town's run record has them, the
-    boards it follows and its meetings in the next COMING_DAYS days."""
-    items = [("towns", len(towns), "town", "towns")]
+def figures(towns: list[dict], now: datetime) -> dict[str, int]:
+    """The network's figures: its towns, and, once every town's run record has them, the boards it follows and its
+    meetings in the next COMING_DAYS days. The homepage's glance and the About page both show these."""
+    found = {"towns": len(towns)}
     if towns and all(t["activity"] for t in towns):
-        coming_total = sum(coming(t, now) for t in towns)
-        boards = sum(t["activity"]["boards"] for t in towns)
-        items += [("boards", boards, "board or committee followed", "boards and committees followed"),
-                  ("meetings", coming_total, f"public meeting in the next {COMING_DAYS} days",
+        found["boards"] = sum(t["activity"]["boards"] for t in towns)
+        found["meetings"] = sum(coming(t, now) for t in towns)
+    return found
+
+
+def glance_html(towns: list[dict], now: datetime) -> str:
+    """The network at a glance: figures(), each with its words."""
+    found = figures(towns, now)
+    items = [("towns", found["towns"], "town", "towns")]
+    if "boards" in found:
+        items += [("boards", found["boards"], "board or committee followed", "boards and committees followed"),
+                  ("meetings", found["meetings"], f"public meeting in the next {COMING_DAYS} days",
                    f"public meetings in the next {COMING_DAYS} days")]
     lis = "".join(f'\n          <li><strong>{n:,}</strong> {one if n == 1 else many}</li>' for _, n, one, many in items)
     return f'\n        <ul class="glance" aria-label="The network today">{lis}\n        </ul>'
+
+
+# Each state, by its abbreviation, in its Census region (the Census Bureau's four), for the About page's region.
+CENSUS_REGIONS = {
+    "Northeast": "ct me ma nh ri vt nj ny pa",
+    "Midwest": "il in mi oh wi ia ks mn mo ne nd sd",
+    "South": "de dc fl ga md nc sc va wv al ky ms tn ar la ok tx",
+    "West": "az co id mt nv nm ut wy ak ca hi or wa",
+}
+REGION_OF = {abbr: region for region, states in CENSUS_REGIONS.items() for abbr in states.split()}
+# New England, the Northeast's division of these states: a network within it is named for it.
+NEW_ENGLAND = frozenset("ct me ma nh ri vt".split())
+# The places the About page can name in each language, as they follow "across" ("de" in Spanish, which makes "del"
+# with "el": about_page()); a state is named by its own name, which is the same in Spanish but for these.
+REGION_NAMES = {
+    "en": {"New England": "New England", "Northeast": "the Northeast", "Midwest": "the Midwest",
+           "South": "the South", "West": "the West", "": "the United States"},
+    "es": {"New England": "Nueva Inglaterra", "Northeast": "el Noreste", "Midwest": "el Medio Oeste",
+           "South": "el Sur", "West": "el Oeste", "": "los Estados Unidos"},
+}
+STATE_NAMES_ES = {"hi": "Hawái", "la": "Luisiana", "nc": "Carolina del Norte", "nd": "Dakota del Norte",
+                  "nj": "Nueva Jersey", "nm": "Nuevo México", "ny": "Nueva York", "pa": "Pensilvania",
+                  "sc": "Carolina del Sur", "sd": "Dakota del Sur", "wv": "Virginia Occidental",
+                  "dc": "el Distrito de Columbia"}
+
+
+def region(towns: list[dict], lang: str = "en") -> str:
+    """Where the live towns are, for the About page: their state when there's one, New England when they're all
+    in it, their Census region when they share one, or else the United States."""
+    names = REGION_NAMES[lang]
+    states = {t["state_abbr"]: t["state"] for t in towns}
+    if len(states) == 1:
+        abbr, name = next(iter(states.items()))
+        return STATE_NAMES_ES.get(abbr, name) if lang == "es" else name
+    if states and set(states) <= NEW_ENGLAND:
+        return names["New England"]
+    regions = {REGION_OF.get(abbr) for abbr in states}
+    return names[regions.pop()] if len(regions) == 1 and None not in regions else names[""]
+
+
+def about_page(template: str, towns: list[dict], now: datetime, lang: str, support: str) -> str:
+    """The About page (home/about.html, or home/about.es.html): its {towns}, {boards} and {region} filled from
+    the live towns, the same figures() as the homepage's glance. The words around the boards, between their
+    markers, are left out while the glance leaves the boards out; the support link's, without one."""
+    found = figures(towns, now)
+    where = escape(region(towns, lang))
+    if where.startswith("el "):
+        template = template.replace("de {region}", "del {region}")
+        where = where[3:]
+    page = template.replace("{towns}", f"{found['towns']:,}").replace("{region}", where)
+    if "boards" in found:
+        page = re.sub(r"<!-- /?boards -->", "", page).replace("{boards}", f"{found['boards']:,}")
+    else:
+        page = re.sub(r"<!-- boards -->.*?<!-- /boards -->", "", page, flags=re.S)
+    if support:
+        page = re.sub(r"<!-- /?support-line -->", "", page).replace("{support_url}", escape(support))
+    else:
+        page = re.sub(r"<!-- support-line -->.*?<!-- /support-line -->", "", page, flags=re.S)
+    if left := re.findall(r"\{(?:towns|boards|region|support_url)\}", page):
+        raise SystemExit(f"The About page ({lang}) has a placeholder left in it: {left[0]}")
+    return page
 
 
 def card_news(town: dict, now: datetime) -> str:
@@ -274,9 +347,11 @@ def support_url(root: Path) -> str:
 
 
 def with_support(page: str, url: str) -> str:
-    """The page with its footer's <!-- support --> marker made the support link, or its line taken out."""
+    """The page with its footer's <!-- support --> marker made the support link, in the page's language, or its
+    line taken out."""
     if url:
-        return page.replace("<!-- support -->", f'<li><a href="{escape(url)}">Support Publick</a></li>')
+        label = "Apoye a Publick" if '<html lang="es"' in page else "Support Publick"
+        return page.replace("<!-- support -->", f'<li><a href="{escape(url)}">{label}</a></li>')
     return re.sub(r"[ \t]*<!-- support -->\n?", "", page)
 
 
@@ -287,9 +362,9 @@ def fill(page: str, name: str, block: str, source: str) -> str:
     return pattern.sub(lambda m: m.group(1) + block + "\n        " + m.group(2), page)
 
 
-def render(page: str, root: Path, now: datetime | None = None) -> str:
+def render(page: str, root: Path, now: datetime | None = None, live: list[dict] | None = None) -> str:
     now = now or datetime.now(timezone.utc)
-    live = live_towns(root)
+    live = live_towns(root) if live is None else live
     block = glance_html(live, now) + states_html(live)
     return fill(page, "live", block, "home/index.html")
 
@@ -343,6 +418,8 @@ def sitemap(states: list[str], today: date, towns: list[dict] = ()) -> str:
     entries.append(f"  <url><loc>{SITE}/mcp-server/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/privacy/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/terms/</loc></url>")
+    entries.append(f"  <url><loc>{SITE}/about/</loc></url>")
+    entries.append(f"  <url><loc>{SITE}/es/about/</loc></url>")
     return ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
             + "\n".join(entries) + "\n</urlset>\n")
 
@@ -366,7 +443,7 @@ def llms_txt(towns: list[dict], summary: str) -> str:
     elif towns:
         text += ["## Towns", "", *(f"- [{t['town']}, {t['state_abbr'].upper()}]({t['url']}/): {t['name']}, with its "
                                    "meetings as JSON at /data/meetings.json" for t in towns), ""]
-    text += ["## Optional", "", f"- [How Publick reads town websites]({SITE}/bot/)", f"- [Privacy]({SITE}/privacy/)",
+    text += ["## Optional", "", f"- [About Publick]({SITE}/about/)", f"- [How Publick reads town websites]({SITE}/bot/)", f"- [Privacy]({SITE}/privacy/)",
              f"- [Terms of use]({SITE}/terms/)", ""]
     return "\n".join(text)
 
@@ -390,8 +467,10 @@ def main() -> int:
     if out.resolve() == source.resolve():
         raise SystemExit("--out must be a new folder, not home/: the pages are built from home/'s templates")
     shutil.rmtree(out, ignore_errors=True)
-    shutil.copytree(source, out, ignore=shutil.ignore_patterns("state.html", "data.html"))
-    (out / "index.html").write_text(render((source / "index.html").read_text(encoding="utf-8"), args.root),
+    shutil.copytree(source, out, ignore=shutil.ignore_patterns("state.html", "data.html", "about.html", "about.es.html"))
+    # The homepage and the About page from the same towns, so their figures agree.
+    live = live_towns(args.root)
+    (out / "index.html").write_text(render((source / "index.html").read_text(encoding="utf-8"), args.root, live=live),
                                     encoding="utf-8")
     states = state_pages((source / "state.html").read_text(encoding="utf-8"), args.root)
     for abbr, page in states.items():
@@ -401,13 +480,17 @@ def main() -> int:
     (out / "data" / "index.html").write_text(
         fill((source / "data.html").read_text(encoding="utf-8"), "data", data_html(live_towns(args.root)), "home/data.html"),
         encoding="utf-8")
-    live, today = live_towns(args.root), datetime.now(timezone.utc).date()
+    today = datetime.now(timezone.utc).date()
+    url = support_url(args.root)
+    for lang, template, folder in (("en", "about.html", out / "about"), ("es", "about.es.html", out / "es" / "about")):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "index.html").write_text(
+            about_page((source / template).read_text(encoding="utf-8"), live, started, lang, url), encoding="utf-8")
     (out / "sitemap-home.xml").write_text(sitemap(list(states), today, live), encoding="utf-8")
     (out / "sitemap.xml").write_text(sitemap_index(live, today, started), encoding="utf-8")
     (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n", encoding="utf-8")
     (out / "llms.txt").write_text(llms_txt(live, description((source / "index.html").read_text(encoding="utf-8"))),
                                   encoding="utf-8")
-    url = support_url(args.root)
     for page in out.rglob("*.html"):
         text = page.read_text(encoding="utf-8")
         if "<!-- support -->" in text:

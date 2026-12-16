@@ -23,6 +23,8 @@ on:
       - "towns/*/config/**"
       - "defaults/**"
       - engine-version
+      # The pages scripts/test_build_home.py builds, whose figures it checks: the homepage and the About page.
+      - "home/**"
       - ".github/workflows/workers-tests.yml"
   push:
     branches: [main]
@@ -41,6 +43,8 @@ on:
       - "towns/*/config/**"
       - "defaults/**"
       - engine-version
+      # The pages scripts/test_build_home.py builds, whose figures it checks: the homepage and the About page.
+      - "home/**"
       - ".github/workflows/workers-tests.yml"
 
 permissions:
