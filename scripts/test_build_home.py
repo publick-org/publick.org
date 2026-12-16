@@ -148,6 +148,9 @@ class AboutTest(unittest.TestCase):
         ny = live("Albany", "New York", "ny", 3)
         self.assertEqual(build_home.region([ny], "es"), "Nueva York")
         self.assertEqual(build_home.region([*TOWNS, ny]), "the Northeast")
+        page = build_home.about_page((build_home.ROOT / "home" / "about.es.html").read_text(encoding="utf-8"),
+                                     [*TOWNS, ny], NIGHT, "es", "")
+        self.assertIn("4 ciudades y pueblos del Noreste,", page)
         self.assertEqual(build_home.region([*TOWNS, live("Austin", "Texas", "tx", 3)], "es"), "los Estados Unidos")
         self.assertEqual(build_home.region([*TOWNS, live("San Juan", "Puerto Rico", "pr", 3)]), "the United States")
 

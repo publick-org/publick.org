@@ -214,8 +214,8 @@ CENSUS_REGIONS = {
 REGION_OF = {abbr: region for region, states in CENSUS_REGIONS.items() for abbr in states.split()}
 # New England, the Northeast's division of these states: a network within it is named for it.
 NEW_ENGLAND = frozenset("ct me ma nh ri vt".split())
-# The places the About page can name in each language, as they follow "across" ("en" in Spanish, with "de"); a
-# state is named by its own name, which is the same in Spanish but for these.
+# The places the About page can name in each language, as they follow "across" ("de" in Spanish, which makes "del"
+# with "el": about_page()); a state is named by its own name, which is the same in Spanish but for these.
 REGION_NAMES = {
     "en": {"New England": "New England", "Northeast": "the Northeast", "Midwest": "the Midwest",
            "South": "the South", "West": "the West", "": "the United States"},
@@ -247,7 +247,11 @@ def about_page(template: str, towns: list[dict], now: datetime, lang: str, suppo
     the live towns, the same figures() as the homepage's glance. The words around the boards, between their
     markers, are left out while the glance leaves the boards out; the support link's, without one."""
     found = figures(towns, now)
-    page = template.replace("{towns}", f"{found['towns']:,}").replace("{region}", escape(region(towns, lang)))
+    where = escape(region(towns, lang))
+    if where.startswith("el "):
+        template = template.replace("de {region}", "del {region}")
+        where = where[3:]
+    page = template.replace("{towns}", f"{found['towns']:,}").replace("{region}", where)
     if "boards" in found:
         page = re.sub(r"<!-- /?boards -->", "", page).replace("{boards}", f"{found['boards']:,}")
     else:
