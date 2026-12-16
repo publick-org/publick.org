@@ -871,7 +871,6 @@ class RequeueCommand(unittest.TestCase):
                                       f"summaries batch wasn't collected after {d.COLLECT_ATTEMPTS} tries")
 
 
-
 class TownLock(unittest.TestCase):
     """town-lock.sh's renewals, run in bash under the workers' shell options, with town_data's calls written down."""
 
@@ -902,6 +901,18 @@ class TownLock(unittest.TestCase):
                               town_data='echo "$*" >> "$log"; return 1')
         self.assertGreaterEqual(len(calls), 3)
 
+    def test_a_takeover_by_a_renewal_is_said(self):
+        import subprocess
+        lib = Path(__file__).parent / "town-lock.sh"
+        program = (f'set -euo pipefail\ntown_data() {{ echo "::warning::Took over p\'s daily lock"; }}\n'
+                   f'LOCK_RENEW_SECONDS=0.2\n. {lib}\nkeep_lock; sleep 0.35; stop_keeping_lock\n')
+        out = subprocess.run(["bash", "-c", program], check=True, capture_output=True, text=True, timeout=20)
+        self.assertIn("Took over", out.stderr)
+
+    def test_a_renewal_before_a_push_that_fails_only_says_so(self):
+        calls = self.run_lock('renew_lock; echo push >> "$log"', town_data='echo "$*" >> "$log"; return 1')
+        self.assertEqual(calls, ["lock --hours 0.5", "push"])
+
     def test_the_lease_outlasts_a_push_after_the_last_renewal(self):
         # The engine's town_data.MARGIN: a push needs the lock to last 15 more minutes, after a renewal that failed too.
         import re
@@ -911,6 +922,7 @@ class TownLock(unittest.TestCase):
         self.assertGreaterEqual(lease * 3600 - 2 * every, 15 * 60)
 
     def test_both_workers_renew_the_lock_and_stop_before_letting_it_go(self):
+        import re
         for name in ("daily-town.sh", "recordings-town.sh"):
             script = (Path(__file__).parent / name).read_text()
             self.assertIn('. "$root/workers/town-lock.sh"', script, name)
@@ -919,6 +931,10 @@ class TownLock(unittest.TestCase):
             self.assertRegex(script, r'echo "\$out"\nkeep_lock\n', name)
             self.assertRegex(script, r"\nstop_keeping_lock\ntown_data unlock \|\|", name)
             self.assertIn('${renewer:+"$renewer"}', script, name)
+            # The run's pushes renew the lock first: the stopped one, the out-of-time one, and the one after the run
+            # (daily's stopped and out-of-time are two functions, recordings' one).
+            renewed = re.findall(r"^\s*renew_lock\n.*town_data push", script, re.M)
+            self.assertEqual(len(renewed), {"daily-town.sh": 3, "recordings-town.sh": 2}[name], name)
 
 
 if __name__ == "__main__":

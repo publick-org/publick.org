@@ -117,14 +117,16 @@ run=$!
 stopped() {
   echo "$1: saving what the run finished."
   # After a SIGTERM (not the run's own deadline), the push and the lock's unlock with the role's saved credentials,
-  # while they last. The lock isn't renewed from here (the ECS agent's credentials are gone after a SIGTERM): it has
-  # 25 minutes left at least (town-lock.sh).
-  kill "$creds_keeper" ${renewer:+"$renewer"} 2>/dev/null || true
-  if [ "$2" = 143 ] && python3 "$root/workers/role_credentials.py" fresh "$creds"; then
-    export AWS_SHARED_CREDENTIALS_FILE="$creds"
+  # while they last. The renewals stop then (they'd use the ECS agent's credentials, gone): the push renews the lock
+  # once, with these.
+  kill "$creds_keeper" 2>/dev/null || true
+  if [ "$2" = 143 ]; then
+    kill ${renewer:+"$renewer"} 2>/dev/null || true
+    if python3 "$root/workers/role_credentials.py" fresh "$creds"; then export AWS_SHARED_CREDENTIALS_FILE="$creds"; fi
   fi
   kill -TERM "$run" 2>/dev/null || true
   wait "$run" || true
+  renew_lock
   town_data push || true
   exit "$2"
 }
@@ -137,5 +139,6 @@ status=0
 wait "$run" || status=$?
 trap - TERM USR1
 kill "$timer" 2>/dev/null || true
+renew_lock
 town_data push
 exit "$status"
