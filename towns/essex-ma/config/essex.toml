@@ -212,6 +212,13 @@ archive = "aws"
 # network's `since` on (defaults/network.toml).
 [document_archive]
 
+# A private record of the town's matters, followed across meetings and boards,
+# kept from its agendas and minutes (the engine's pipeline/matters.py). Nothing
+# on the site reads it.
+[matters]
+mode = "shadow"
+since = "2026-01-01"
+
 # Plain-English agenda text and previews, and decisions from minutes, written
 # by a language model and labeled as AI-generated on the site. Only meetings
 # from `since` on are summarized, about three months before the site started,
