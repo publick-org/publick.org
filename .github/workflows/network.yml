@@ -28,7 +28,7 @@
 #              paths below). All of them when engine-version, defaults/, or
 #              the daily worker changed; a state's towns when
 #              defaults/states/<st>.toml did; a town when its folder did, less
-#              its data/ and a config changed in its [runs] table alone. A
+#              its data/; a config changed in its [runs] table alone rebuilds no town. A
 #              workflow touches no town. Records that in each
 #              town's run record (data/run.json), and rebuilds the homepage and
 #              its status page. No fetching. The browser checks run on a
@@ -36,7 +36,8 @@
 #              It first waits for a daily or manual run in progress, which
 #              publishes its towns before it commits their data: built from
 #              the branch meanwhile, a town would go back to older data.
-#   pull_request  Builds and checks every page of the towns a change touches.
+#   pull_request  Builds and checks every page of the towns a change touches
+#              (the canaries for a change to this workflow or its town data script).
 #              Nothing is published. Also checks the weekly digest's towns,
 #              which worker.yml makes from the towns' configs, agree with them
 #              (scripts/digest_towns.py --check), and that the changed towns'
@@ -100,7 +101,7 @@ on:
       - "scripts/**"
       - "!scripts/test_*.py"
   pull_request:
-    # The same; this workflow itself and its scripts, which build and check the canaries (below); and the
+    # The same; this workflow itself and the town data script it runs, which build and check the canaries (below); and the
     # scheduler's config, which the plan checks against the towns' configs.
     paths:
       - engine-version
@@ -113,7 +114,7 @@ on:
       - "scripts/**"
       - "!scripts/test_*.py"
       - .github/workflows/network.yml
-      - ".github/scripts/**"
+      - .github/scripts/town-data.sh
       # Read by the plan's digest check (scripts/digest_towns.py --check).
       - wrangler.scheduler.toml
   workflow_dispatch:
@@ -429,10 +430,12 @@ jobs:
               fi
               # The plan counts only a town's build inputs (the engine's build-inputs, the paths above); a town
               # config changed in its [runs] table alone, compared with $since, touches no town.
-              # A pull request changing how towns are built here (this workflow, its scripts) touches no town's
+              # A pull request changing how towns are built here (this workflow, .github/scripts/town-data.sh) touches no town's
               # inputs, so it builds and checks the canaries: the fewest towns with every kind of town between them.
-              if [ "$EVENT" = pull_request ] && grep -qE '^\.github/(workflows/network\.yml|scripts/)' changed.txt; then
-                for town in $(python -m pipeline.network canaries 2>/dev/null || true); do
+              if [ "$EVENT" = pull_request ] && grep -qE '^\.github/(workflows/network\.yml|scripts/town-data\.sh)$' changed.txt; then
+                canaries=$(python -m pipeline.network canaries 2>/dev/null || true)
+                [ -n "$canaries" ] || echo "::warning::The engine gave no canaries: this change to how towns are built checks no town."
+                for town in $canaries; do
                   echo "towns/$town/config" >> changed.txt
                 done
               fi

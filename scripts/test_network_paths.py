@@ -14,7 +14,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "network.yml"
 # What the homepage's job reads, after the build inputs; and, for a pull request, this workflow, its scripts and the
 # scheduler's config.
 HOME = ["home/**", "scripts/**", "!scripts/test_*.py"]
-PULL_REQUEST = [".github/workflows/network.yml", ".github/scripts/**", "wrangler.scheduler.toml"]
+PULL_REQUEST = [".github/workflows/network.yml", ".github/scripts/town-data.sh", "wrangler.scheduler.toml"]
 
 
 def trigger_paths(text: str, event: str) -> list[str]:
@@ -53,7 +53,7 @@ class NetworkPathsTest(unittest.TestCase):
 
     def test_no_hand_made_list_of_files_that_build_no_town(self):
         text = WORKFLOW.read_text(encoding="utf-8")
-        self.assertNotIn("paths-ignore", text)
+        self.assertNotRegex(text, r"(?m)^\s+paths-ignore:")
         self.assertNotIn("no_town=", text)
 
 

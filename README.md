@@ -214,7 +214,7 @@ PYTHONPATH=../publick-engine PUBLICK_TOWN_DIR=towns/<town>-<state> python -m pip
 prints a town's config with the file each value came from. A change to
 anything under `defaults/` rebuilds every town, and one to a state's file that
 state's towns; a change to a town's config in its `[runs]` table alone
-rebuilds nothing.
+rebuilds no town.
 
 The town's tax, budget, and school figures come from its state, through the
 engine's package for that state (the engine's docs/states.md): its
