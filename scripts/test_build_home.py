@@ -1,8 +1,12 @@
-"""Tests of scripts/build_home.py's day counting: python -m unittest scripts/test_build_home.py, with the engine on
-PYTHONPATH (build_home reads the towns' configs with it)."""
+"""Tests of scripts/build_home.py's day counting and its About page's figures: python -m unittest
+scripts/test_build_home.py, with the engine on PYTHONPATH (build_home reads the towns' configs with it)."""
 from __future__ import annotations
 
+import html
+import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -61,6 +65,105 @@ class TownZonesTest(unittest.TestCase):
         for config in sorted(root.glob("towns/*/config/*.toml")):
             with self.subTest(town=config.parent.parent.name):
                 ZoneInfo(read_config(config, root)["site"]["timezone"])
+
+
+def live(name: str, state: str, abbr: str, boards: int | None) -> dict:
+    """A live town as live_towns() gives it; boards None for one without a run record."""
+    return {"name": f"{name} Public", "town": name, "state": state, "state_abbr": abbr,
+            "domain": f"{name.lower()}.example", "url": f"https://{name.lower()}.example", "population": 0,
+            "timezone": ZoneInfo("America/New_York"), "updated": None,
+            "activity": {"boards": boards, "meetings_by_date": {"2026-12-15": 2}} if boards is not None else None}
+
+
+def glance(home: str) -> dict[str, int]:
+    """The homepage's figures, from its glance, by what each counts."""
+    items = re.search(r'<ul class="glance"[^>]*>(.*?)</ul>', home, re.S).group(1)
+    found = {}
+    for n, words in re.findall(r"<li><strong>([\d,]+)</strong> ([^<]+)</li>", items):
+        key = "towns" if words.startswith("town") else "boards" if words.startswith("board") else "meetings"
+        found[key] = int(n.replace(",", ""))
+    return found
+
+
+def about_figures(page: str) -> dict[str, int]:
+    """The About page's figures, by what each counts, in English or Spanish; and every other number in its text,
+    under "other", which should have none."""
+    main = re.search(r"<main.*?</main>", page, re.S).group(0)
+    text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", main)).split())
+    found = {}
+    for key, pattern in (("towns", r"([\d,]+) (?:cities and towns|ciudades y pueblos)"),
+                         ("boards", r"([\d,]+) (?:boards and committees|juntas y comités)")):
+        if m := re.search(pattern, text):
+            found[key] = int(m.group(1).replace(",", ""))
+            text = text.replace(m.group(0), "")
+    if other := re.findall(r"\d[\d,]*", text):
+        found["other"] = other
+    return found
+
+
+TOWNS = [live("Avon", "Connecticut", "ct", 12), live("Boston", "Massachusetts", "ma", 1_204),
+         live("Concord", "New Hampshire", "nh", 30)]
+
+
+class AboutTest(unittest.TestCase):
+    """The About page shows the same figures as the homepage's glance, never its own."""
+
+    def pages(self, towns: list[dict]) -> tuple[dict, dict, dict]:
+        root = build_home.ROOT
+        home = build_home.render((root / "home" / "index.html").read_text(encoding="utf-8"), root, NIGHT, towns)
+        about = {lang: build_home.about_page((root / "home" / name).read_text(encoding="utf-8"), towns, NIGHT, lang,
+                                             "https://support.example/")
+                 for lang, name in (("en", "about.html"), ("es", "about.es.html"))}
+        return glance(home), about_figures(about["en"]), about_figures(about["es"])
+
+    def test_same_figures_as_the_homepage(self):
+        home, en, es = self.pages(TOWNS)
+        self.assertEqual(home["towns"], 3)
+        self.assertEqual(home["boards"], 1_246)
+        for about in (en, es):
+            self.assertEqual({k: v for k, v in home.items() if k != "meetings"}, about)
+
+    def test_without_boards_the_page_leaves_them_out(self):
+        towns = [*TOWNS, live("Dover", "New Hampshire", "nh", None)]
+        home, en, es = self.pages(towns)
+        self.assertEqual(home, {"towns": 4})
+        self.assertEqual(en, home)
+        self.assertEqual(es, home)
+
+    def test_the_text_reads(self):
+        page = build_home.about_page((build_home.ROOT / "home" / "about.html").read_text(encoding="utf-8"), TOWNS,
+                                     NIGHT, "en", "https://support.example/")
+        self.assertIn("that 3 cities and towns across New England post, from 1,246 boards and committees, and puts",
+                      " ".join(page.split()))
+        self.assertIn('you can <a href="https://support.example/">support Publick</a>.', page)
+        self.assertNotIn("<!-- boards -->", page)
+        page = build_home.about_page((build_home.ROOT / "home" / "about.html").read_text(encoding="utf-8"), TOWNS,
+                                     NIGHT, "en", "")
+        self.assertIn("<p>Publick is free to read.</p>", page)
+
+    def test_region(self):
+        self.assertEqual(build_home.region(TOWNS), "New England")
+        self.assertEqual(build_home.region(TOWNS, "es"), "Nueva Inglaterra")
+        self.assertEqual(build_home.region(TOWNS[1:2]), "Massachusetts")
+        ny = live("Albany", "New York", "ny", 3)
+        self.assertEqual(build_home.region([ny], "es"), "Nueva York")
+        self.assertEqual(build_home.region([*TOWNS, ny]), "the Northeast")
+        self.assertEqual(build_home.region([*TOWNS, live("Austin", "Texas", "tx", 3)], "es"), "los Estados Unidos")
+        self.assertEqual(build_home.region([*TOWNS, live("San Juan", "Puerto Rico", "pr", 3)]), "the United States")
+
+    def test_built_pages_agree(self):
+        """The pages as the build writes them, from the network's own towns: about/ and es/about/ show the
+        homepage's figures and no others."""
+        with tempfile.TemporaryDirectory() as out:
+            subprocess.run([sys.executable, str(build_home.ROOT / "scripts" / "build_home.py"), "--out", out],
+                           check=True, capture_output=True)
+            read = lambda *p: Path(out, *p).read_text(encoding="utf-8")  # noqa: E731
+            home = glance(read("index.html"))
+            self.assertGreater(home["towns"], 0)
+            for page in (read("about", "index.html"), read("es", "about", "index.html")):
+                self.assertEqual({k: v for k, v in home.items() if k != "meetings"}, about_figures(page))
+                self.assertNotRegex(page, r"\{(towns|boards|region|support_url)\}|<!-- /?(boards|support-line) -->")
+            self.assertIn('<li><a href="about/">About</a></li>', read("index.html"))
 
 
 if __name__ == "__main__":

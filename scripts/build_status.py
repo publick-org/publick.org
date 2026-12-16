@@ -396,6 +396,7 @@ def render(towns: list[dict], now: datetime) -> str:
       <p class="footer-brand">Publick</p>
       <ul class="footer-links">
         <li><a href="../">publick.org</a></li>
+        <li><a href="../about/">About</a></li>
         <li><a href="mailto:hello@publick.org">hello@publick.org</a></li>
         <li><a href="../privacy/">Privacy</a></li>
         <li><a href="../terms/">Terms</a></li>
