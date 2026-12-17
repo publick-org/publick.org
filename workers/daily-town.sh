@@ -124,6 +124,16 @@ if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ] || [ "${PUBLICK_IMAGE_FLAVOR:-
   fi
   give_up "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown} (${PUBLICK_IMAGE_FLAVOR:-no flavor}); engine-version pins $pinned, daily. Not run." 1 again
 fi
+# The item's commit is the oldest it runs at: main's latest, if later and pinning the image's engine, is run instead,
+# as the same job, once (FLOORED). A push made while the item waited (whose send found the town still queued) is then
+# in what it builds; one made after this is sent again when the run ends (daily_aws.py finish).
+if [ -z "${FLOORED:-}" ] && git -C "$root" fetch -q --filter=tree:0 --depth=1 origin main &&
+  head=$(git -C "$root" rev-parse FETCH_HEAD) && [ "$head" != "$NETWORK_COMMIT" ] &&
+  [ "$(git -C "$root" show "$head:engine-version")" = "${PUBLICK_ENGINE_VERSION:-}" ] && not_older "$head" &&
+  floored=$(aws_py floor "$head") && git -C "$root" checkout -q "$head"; then
+  echo "Run at $head, main's latest, rather than $NETWORK_COMMIT." >&2
+  FLOORED=1 ITEM=$floored exec bash "$root/workers/daily-town.sh"
+fi
 
 export PUBLICK_TOWN_DIR="$root/towns/$FOLDER" PUBLICK_NETWORK_DIR="$root"
 # The engine's TOWN is the town's config file's name, not its folder's.
