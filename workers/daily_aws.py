@@ -392,9 +392,10 @@ def send_wanted(sqs, table, current: dict, now: float, env=os.environ, root: Pat
                 not_run: bool = False) -> str | None:
     """Once `current` is over: the town's wanted publish for its group (want()), sent if it's at a later commit than
     `current` ran at (a push made after this run had checked out its commit), or, for a publish given up before its
-    run (not_run: its lock held, its data not pulled), whatever its commit: nothing was published. A daily group's
-    run sends it only if it ran and published (--deploy): dispatch sent the publish itself, and it's wanted again
-    only if this run may have published an older commit after it. While the town's publish group is marked (a
+    run (not_run: its lock held, its data not pulled), whatever its commit, BATCH_WAIT later: nothing was published.
+    A daily group's run sends it only if it ran and published (--deploy): dispatch sent the publish itself, and it's
+    wanted again only if this run may have published an older commit after it; one that didn't leaves the record
+    for the next that does. While the town's publish group is marked (a
     publish queued or running, which takes main's latest, or a mark left over), it isn't sent, and the record stays
     for that run, or the group's next, to read. Otherwise the record is taken away, unless a later one was written
     meanwhile. What was done, or None if nothing was wanted.
@@ -404,7 +405,9 @@ def send_wanted(sqs, table, current: dict, now: float, env=os.environ, root: Pat
 
     Rarely, a wanted publish waits: its send fails (the record stays), or a mark left over by a job that never
     finished holds the publish group. It's sent by the group's next run or the town's next send, at the latest once
-    that mark runs out (QUEUED_HOURS); the town's daily runs publish main's latest meanwhile."""
+    that mark runs out (QUEUED_HOURS); the town's daily runs publish main's latest meanwhile. And a daily run that
+    published an older commit while the publish it was wanted for was still finishing sends nothing (that publish's
+    mark is held, and it reads its own group's record): the town's next daily run publishes main's latest."""
     of = group(current["kind"], current["town"]).rsplit(":", 1)[1]
     key = f"wanted:{current['town']}:{of}"
     record = table.get_item(Key={"key": key}, ConsistentRead=True).get("Item")
@@ -414,9 +417,13 @@ def send_wanted(sqs, table, current: dict, now: float, env=os.environ, root: Pat
     ran = commit_time(root, current.get("commit", ""))
     said = f"ran at {current.get('commit')}, no older than the wanted publish's commit"
     if of != "publish" and (not_run or not current.get("deploy")):
-        said = f"{'given up' if not_run else 'ran'} at {current.get('commit')} without publishing"
-    elif not_run or (wanted.get("commit") != current.get("commit") and (ran is None or ran < at)):
+        # Not the run the record guards (a deploying daily run under way), which reads it when it finishes.
+        return f"{'given up' if not_run else 'ran'} at {current.get('commit')} without publishing"
+    if not_run or (wanted.get("commit") != current.get("commit") and (ran is None or ran < at)):
         again_ = wanted | {"resent": of, "run": f"{wanted['run']}-r{of[:1]}"}
+        if not_run:
+            # What made this one give up (its lock held by another run, its data not pulled) may not be past yet.
+            again_["not_before"] = int(now + BATCH_WAIT)
         if not mark_queued(table, again_, now):
             return "not sent: the town's publish is marked queued or running"
         if failed := send(sqs, env["DAILY_QUEUE_URL"], [again_]):

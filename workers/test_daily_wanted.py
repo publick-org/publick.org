@@ -210,7 +210,8 @@ class Finish(Times):
         self.want(table, "publish")
         floored = d.floor(item(), "new")
         sqs = self.finish(table, floored, not_run=True)
-        self.assertEqual([(b["commit"], b["run"]) for b in sqs.bodies()], [("new", "R-1-rp")])
+        self.assertEqual([(b["commit"], b["run"], b["not_before"]) for b in sqs.bodies()],
+                         [("new", "R-1-rp", 2000 + d.BATCH_WAIT)])
         self.assertNotIn(f"wanted:{TOWN}:publish", table.items)
         # Without --not-run, a run at the wanted commit sends nothing, as before.
         table = Table()
@@ -224,7 +225,8 @@ class Finish(Times):
         mark(table, item("daily"))
         self.want(table, "daily")
         self.assertEqual(self.finish(table, item("daily"), not_run=True).sent, [])
-        self.assertNotIn(f"wanted:{TOWN}:daily", table.items)
+        # Kept for the deploying daily run it guards, which reads it when it ends.
+        self.assertIn(f"wanted:{TOWN}:daily", table.items)
 
     def test_a_redelivered_item_of_the_dispatch_s_run_leaves_the_resent_one_s_mark(self):
         table = Table()
@@ -291,7 +293,7 @@ class Finish(Times):
         mark(table, item("daily", deploy=False))
         self.want(table, "daily")
         self.assertEqual(self.finish(table, item("daily", deploy=False)).sent, [])
-        self.assertNotIn(f"wanted:{TOWN}:daily", table.items)
+        self.assertIn(f"wanted:{TOWN}:daily", table.items)
 
     def test_a_publish_that_didnt_get_to_publish_still_sends_the_wanted_one(self):
         # Its push's own publish was never sent: the wanted one is the only one.
