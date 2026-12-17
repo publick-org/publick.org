@@ -132,6 +132,11 @@ except subprocess.CalledProcessError as e:
     sys.exit(3)
 except FileNotFoundError:
     config = {}
+except SystemExit as e:
+    # A config the image's engine refuses (a setting a newer engine reads, main's engine-version moved): not read,
+    # so the item stays for the queue, rather than finished as if main had moved the town.
+    print(f"main's config for {folder} can't be read by this engine: {e}", file=sys.stderr)
+    sys.exit(3)
 if town_config.runs_on(config, "archive")[0] != "aws":
     sys.exit(f"{folder}: main's config doesn't set [runs] archive = \"aws\" with [town_data] mode = \"store\".")
 PY
