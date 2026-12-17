@@ -338,26 +338,26 @@ shows no ward map; a town with neither (Bangor) has no 311 section yet.
       from `data-readmes`, and its daily check fails until it's merged. It
       does the same whenever a README the tool wrote drifts from what the
       tool would write now.
-- [ ] Nothing for email: a catch-all rule in Cloudflare's Email Routing
-      forwards every `@publick.org` address, the site's `contact_email`
-      among them.
+- [ ] Email: the site's `contact_email`, `<town>-<state>@publick.org`, is
+      received by publick.org's mail (Google Workspace, which its MX records
+      name). Send it a test message and check it arrives.
 - [ ] Add the town's municipal election dates to the schedule of
       officials checks if they differ.
 - [ ] **Search Console**, the morning after the town is launched: check
       `https://<town>-<state>.publick.org/sitemap.xml` is listed under
       **Sitemaps** on the `publick.org` domain property. The scheduler
       submits it by itself at the first daily run after its launch (the
-      engine's `worker/search.js`), as the town is in the network's
+      engine's `worker/search.js`, called from
+      `worker/edge/scheduler-jobs.mjs`), as the town is in the network's
       `sitemap.xml` from its launch. If it isn't listed, add it there
-      by hand, then read the scheduler's logs from that morning's first run
-      (Cloudflare, **Workers & Pages → publick-scheduler → Logs**) for why.
+      by hand, then read the scheduler's log from that morning's first run
+      (CloudWatch Logs, `/aws/lambda/scheduler`) for why.
 - [ ] **Weekly digest by email**, from launch: the town's config has an
       empty `[digest]` table (the helper writes it; add it if it's missing;
       the signup's settings are in `defaults/network.toml`). That's the only
-      edit: once it's merged, the **Worker** workflow deploys the scheduler
-      with the town in its `DIGEST_TOWNS`, made from the towns' configs
-      (`scripts/digest_towns.py`), and makes the town's Buttondown tag,
-      `<town>-<state>-en`. Check its run under **Actions → Worker** lists
-      `<town>-<state>.publick.org` among the digest's towns. A week with no
-      meetings and no new minutes has no issue, so nothing is sent before
-      the town's first fetches.
+      edit: the digest's sender (the engine's
+      `worker/edge/digest-sender.mjs`) sends every site in the sites bucket
+      whose build has a digest feed, so once the town is published its
+      Sunday issues are sent to its confirmed readers, with nothing to
+      deploy. A week with no meetings and no new minutes has no issue, so
+      nothing is sent before the town's first fetches.
