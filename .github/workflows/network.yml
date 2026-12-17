@@ -25,11 +25,21 @@
 #              for each town not yet launched, not one for each town; most checks end in the plan job.
 #   push       Rebuilds and publishes the towns a change touched: only what a
 #              town's build reads counts (the engine's build-inputs, the
-#              paths below). All of them when engine-version, defaults/, or
-#              the daily worker changed; a state's towns when
+#              paths below). All of them when defaults/ or the daily worker
+#              changed; a state's towns when
 #              defaults/states/<st>.toml did; a town when its folder did, less
 #              its data/; a config changed in its [runs] table alone rebuilds no town. A
-#              workflow touches no town. Records that in each
+#              workflow touches no town. engine-version moved to a newer
+#              release publishes the canaries alone (the engine's plan
+#              --engine-canaries; the pull request checked every town on it),
+#              and every other town takes the new engine at its next daily
+#              run, which builds with it: up to about a day later (a town no
+#              daily run builds, which the daily alert names, keeps the engine
+#              it has until one does). Moved back
+#              (a rollback), or to something that isn't a release, it
+#              publishes every town. To publish every town at once, run this
+#              workflow by hand with no towns (fetch off to rebuild and
+#              publish without fetching). Records that in each
 #              town's run record (data/run.json), and rebuilds the homepage and
 #              its status page. No fetching. The browser checks run on a
 #              sample of pages: the pull request already checked every one.
@@ -46,7 +56,8 @@
 #              the fewest towns with every kind of town between them (the
 #              engine's network.py canaries), and a sample of the rest, so it
 #              grows with the kinds of town rather than their number.
-#   workflow_dispatch  Any towns, with or without fetching, and with a choice of
+#   workflow_dispatch  Any towns (no towns: every town, whatever changed, and
+#              the homepage), with or without fetching, and with a choice of
 #              which data to fetch (figures alone takes minutes; 311 is the slow
 #              part). With fetching, pages are sampled as on a daily run;
 #              without, every page is checked.
@@ -444,6 +455,15 @@ jobs:
               if [ -n "$since" ] && [ "$since" != 0000000000000000000000000000000000000000 ]; then
                 case "$(python -m pipeline.network plan --help 2>/dev/null)" in
                   *--since*) args+=(--since "$since") ;;
+                esac
+              fi
+              # A push that moved engine-version to a newer release publishes the canaries alone: the pull request
+              # checked every town on it, and every other town builds with it at its next daily run. A rollback, or
+              # an engine without the option (engine-version moved back past it), publishes every town. A manual
+              # run never has it: with no towns, it publishes every town.
+              if [ "$EVENT" = push ]; then
+                case "$(python -m pipeline.network plan --help 2>/dev/null)" in
+                  *--engine-canaries*) args+=(--engine-canaries) ;;
                 esac
               fi
               grep -qE '^(home|scripts|defaults)/|^towns/[^/]+/config/' changed.txt && home=true

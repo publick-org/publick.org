@@ -3,9 +3,10 @@
 # runs after it, before the morning's daily runs. It opens a pull request
 # moving engine-version, waits for that pull request's run (network.yml) to
 # build and check every page of every town with the new engine, and merges it
-# when every town passes. The merge's push run publishes the towns with it.
-# So every town takes at most one new engine a day, and only one that passed
-# on every town.
+# when every town passes. The merge's push run publishes the canaries with
+# it, and every other town takes it at its next daily run, which builds with
+# the engine engine-version pins then: up to about a day later. So every town
+# takes at most one new engine a day, and only one that passed on every town.
 #
 # The pull request's run checks every page of the canaries (the fewest towns
 # with every kind of town between them) and a sample of the rest (network.yml).
@@ -24,10 +25,15 @@
 # assigned to the ALERT_ASSIGNEE secret's account, or comments on the one open
 # for the same failure (a run the scheduler starts sends no failure email). Fix
 # the engine (the next day's release is checked the same way), or merge the
-# pull request by hand. Rolling back is moving engine-version back by hand.
+# pull request by hand. Rolling back is moving engine-version back by hand:
+# its push publishes every town.
 #
 # An urgent fix: release the engine now (its Actions -> Release -> Run
-# workflow), then run this (Actions -> Engine -> Run workflow).
+# workflow), then run this (Actions -> Engine -> Run workflow). Its merge
+# publishes the canaries; the other towns take the fix at their next daily
+# run, up to about a day later. To publish every town at once, run the network
+# workflow by hand once this has merged (Actions -> Network -> Run workflow,
+# with no towns, and fetch off to publish without fetching).
 #
 # It needs the repository secret ENGINE_PR_TOKEN: a fine-grained token for this
 # repository with Contents and Pull requests read and write. This workflow's
@@ -190,7 +196,7 @@ jobs:
           # doesn't allow squashing.
           gh pr merge "$number" --squash --match-head-commit "$sha" --delete-branch \
             || gh pr merge "$number" --merge --match-head-commit "$sha" --delete-branch
-          echo "Merged #$number: every town${held:+ but ${held[*]}} moves to $newest on the push run that follows."
+          echo "Merged #$number: the push run that follows publishes the canaries on $newest, and every other town takes it at its next daily run${held:+, but ${held[*]}, held back}."
 
   # A run the scheduler started that failed: an issue, or a comment on the one open for the same cause
   # (.github/scripts/run-failed.sh). GitHub emails a failed run's notice to whoever started it, and the
