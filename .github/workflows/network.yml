@@ -25,8 +25,9 @@
 #              for each town not yet launched, not one for each town; most checks end in the plan job.
 #   push       Rebuilds and publishes the towns a change touched: only what a
 #              town's build reads counts (the engine's build-inputs, the
-#              paths below). All of them when defaults/ or the daily worker
-#              changed; a state's towns when
+#              paths below). All of them when defaults/ changed; the
+#              canaries alone when only the daily worker did (as for an
+#              engine move, below); a state's towns when
 #              defaults/states/<st>.toml did; a town when its folder did, less
 #              its data/; a config changed in its [runs] table alone rebuilds no town. A
 #              workflow touches no town. engine-version moved to a newer
