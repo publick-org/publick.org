@@ -425,11 +425,31 @@ jobs:
             # The daily runs on AWS Batch end after the Network run that sent them: when the daily queue still held
             # towns as the homepage was built, its status page and the issue for towns that need attention are built
             # again, an hour on (publick.org/home-check.json's refresh_after), until a build finds the queue empty.
-            # A file that can't be read builds nothing; the next check reads it again.
+            # A file that can't be read builds nothing; the next check reads it again. Nor does a check within the
+            # hour after another home check's home job ran (refreshed_lately): a build that wasn't published, its
+            # records unread or its publish failed, leaves the file as it was, and is tried again an hour on, not at
+            # every check. Runs that can't be listed count as such a build.
+            refreshed_lately() {
+              local since ids id
+              since=$(date -u -d "-55 minutes" +%Y-%m-%dT%H:%M:%SZ)
+              ids=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow network.yml --event workflow_dispatch \
+                --created ">=$since" --limit 100 --json databaseId,displayTitle \
+                --jq ".[] | select(.databaseId != $GITHUB_RUN_ID and .displayTitle == \"Home page check\") | .databaseId") || return 0
+              for id in $ids; do
+                jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" \
+                  --jq '[.jobs[] | select(.name == "home") | .conclusion // "running"] | join(" ")') || return 0
+                grep -qE '(^| )(success|failure|cancelled|running)( |$)' <<< "$jobs" && return 0
+              done
+              return 1
+            }
             if [ "$(python scripts/home_behind.py --refresh-due)" = due ]; then
-              echo "The daily queue held towns when the homepage was built: its status page is built again."
-              home=true
-              refresh=true
+              if refreshed_lately; then
+                echo "The status page is due to be built again, but a home check's home job ran within the hour: not this time."
+              else
+                echo "The daily queue held towns when the homepage was built: its status page is built again."
+                home=true
+                refresh=true
+              fi
             fi
             [ "$home" = true ] || echo "Nothing to do."
             printf '%s\n' 'matrix={"include":[]}' towns=false 'aws=[]' fetch=false sources=all deploy=true "home=$home" \
@@ -1557,7 +1577,8 @@ jobs:
       # for towns that need attention are due to be built again (build_home.py --runs-pending; the home check
       # builds them). Asked before the build reads any record, so a job that ends after that is counted. Main's runs
       # alone, with the daily queue's role (as the aws job's), in this step alone; without DAILY_ROLE no town runs on
-      # AWS. A count that can't be had counts as towns still held: the page is built again, not left behind.
+      # AWS. A count that can't be had is said, and counts as none: the page waits for the next build, as before,
+      # rather than be built again every hour while the count keeps failing.
       - name: Whether the daily queue's role is set
         id: daily-set
         env:
@@ -1590,7 +1611,7 @@ jobs:
           QUEUE_REGION: ${{ secrets.RECORDINGS_REGION }}
           DAILY_QUEUE_URL: ${{ secrets.DAILY_QUEUE_URL }}
         run: |
-          pending=true
+          pending=false
           if [ "$CREDENTIALS" = success ] && held=$(python - <<'PY'
           import os
           import boto3
@@ -1603,9 +1624,9 @@ jobs:
           PY
           ); then
             echo "The daily queue holds $held items."
-            [ "$held" = 0 ] && pending=false
+            [ "$held" = 0 ] || pending=true
           else
-            echo "::warning::Whether the daily queue still holds towns couldn't be told: the status page is built again in an hour."
+            echo "::warning::Whether the daily queue still holds towns couldn't be told: the status page isn't built again until the next run's build."
           fi
           echo "pending=$pending" >> "$GITHUB_OUTPUT"
 
