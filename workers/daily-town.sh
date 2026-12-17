@@ -258,6 +258,11 @@ if [ -n "$ALLOWANCE_SHARE" ]; then
     PUBLICK_SUMMARY_ALLOWANCE=0 PUBLICK_SUMMARY_BACKLOG_ALLOWANCE=0
 fi
 [ -n "$BATCH" ] && export PUBLICK_SUMMARY_BATCH=1
+# The run holding the town's daily lock, as its pushes name it: with it, the engine saves the summaries' batch file in
+# the bucket alone the moment the batch is sent (summarize.save_batch_file, town_data push's mid_run), so a job stopped
+# before its push leaves the batch for the town's next run to collect, not sent and never collected. An engine without
+# it ignores the variable; the push after the run saves the file as before.
+[ "$writer" = daily ] && export TOWN_DATA_RUN="$AWS_BATCH_JOB_ID"
 args=(--root "$root" --towns "$FOLDER" --reports /tmp/reports)
 [ -n "$DEPLOY" ] && args+=(--deploy)
 last_collect=$(python3 -c "import sys; sys.path.insert(0, '$root/workers'); import daily_aws; print(daily_aws.COLLECT_ATTEMPTS)")
