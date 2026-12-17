@@ -41,11 +41,11 @@ sys.path.insert(0, str(Path(__file__).parent))
 import daily_aws  # noqa: E402
 
 KIND = "archive"
-# The vendors given a limit that the archive reads all the same, at night, outside the gate. The archive takes no turn
-# at a vendor (a pass of hours would hold it), so a limited vendor's links wait, except these. "opengov" (Rhode
-# Island's Open Meetings portal) is one: its listing pass reads past what the daily reader reads, so its towns' archives
-# would otherwise never finish, and a few towns at its reader's 5 s a request are well within what the portal takes.
-# Until the archive takes a vendor's turns, a vendor here should have few towns.
+# The vendors given a limit that the archive reads all the same where it runs outside the gate (archive.yml's matrix,
+# on GitHub: skip() below). A limited vendor's links wait there, except these. "opengov" (Rhode Island's Open
+# Meetings portal) is one: its listing pass reads past what the daily reader reads, so its towns' archives would
+# otherwise never finish. On AWS the archive takes each limited vendor's turn at the gate (archive-town.sh), and this
+# list isn't read.
 ARCHIVE_READS = ("opengov",)
 # How long a town's queued mark stands: as long as the archive queue keeps an item (seven days, publick-internal's
 # infra/production/daily.tf), since one may wait that long behind the daily runs (archive-waiting alarms at two). So a
