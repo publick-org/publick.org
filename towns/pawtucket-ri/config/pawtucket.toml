@@ -222,7 +222,9 @@ page_url = "https://opengov.sos.ri.gov/OpenMeetingsPublic/OpenMeetingDashboard?s
 source_name = "Rhode Island Open Meetings portal"
 since = "2026-01-01"
 # Every public body whose name begins so, read three feeds a day however many
-# there are; meetings of bodies not listed below are left out.
+# there are. A body not listed below is left out, and named in the network's
+# report of meetings missing documents; [opengov_meetings.ignore] maps one
+# left out on purpose to why.
 prefix = "Pawtucket"
 
 [opengov_meetings.bodies]
@@ -244,8 +246,7 @@ prefix = "Pawtucket"
 "Pawtucket Mayor's Community Board" = "Mayor's Community Board"
 "Pawtucket Parks Commission" = "Parks Commission"
 "Pawtucket Pension Board" = "Pension Board"
-# The portal writes this board's name with two spaces.
-"Pawtucket Personnel  Board" = "Personnel Board"
+"Pawtucket Personnel Board" = "Personnel Board"
 "Pawtucket Public Library Trustees" = "Public Library Board of Trustees"
 "Pawtucket Purchasing Board" = "Purchasing Board"
 "Pawtucket Redevelopment Agency" = "Pawtucket Redevelopment Agency"

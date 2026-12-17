@@ -1,0 +1,36 @@
+# Vendors that refuse Publick's reader for every town on their platform: not
+# a town's site broken, and not fixed by a change to a town's config. The
+# daily "Towns need attention" issue (the engine's pipeline/alerts.py, read
+# by `python -m pipeline.network behind`) lists the towns they hold up in a
+# section of its own, "Blocked by a vendor, waiting", a line a vendor with its
+# count of towns, and leaves out of its table each town with no other
+# problem, so the table lists only what's newly or still broken.
+#
+# One entry a vendor, however many towns are on it:
+#
+#   platform  the platform as the alert names it (a source's `platform` key,
+#             its reader's, or the one its host was last seen on)
+#   kinds     optional: the kinds of failure it covers; by default a browser
+#             check and a network block
+#   since     when the vendor began refusing the reader
+#   reason    a sentence, shown in the issue
+#   asked     optional: when access was asked for
+#
+# Take an entry out when the vendor lets the reader in again: its towns'
+# failures, if any are left, go back to the table. This file is read by the
+# alert alone, so changing it rebuilds no town.
+
+[[block]]
+platform = "Finalsite"
+since = 2026-12-01
+reason = "Finalsite's school district websites answer automated readers, Publick's included, with a browser check."
+
+[[block]]
+platform = "Legistar"
+since = 2026-12-06
+reason = "Legistar's meeting calendars refuse automated readers, Publick's included."
+
+[[block]]
+platform = "Granicus"
+since = 2026-12-13
+reason = "Granicus's meeting video sites refuse automated readers, Publick's included."

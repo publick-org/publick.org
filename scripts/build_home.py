@@ -32,6 +32,10 @@ the meetings MCP server's page, publick.org/mcp-server/ (home/mcp-server/), the
 privacy policy, publick.org/privacy/ (home/privacy/), and the terms of use,
 publick.org/terms/ (home/terms/).
 
+The page for an address publick.org has no file for, home/404.html, is copied as
+written too: the engine's origin serves a site's 404.html with status 404, at
+any address, so its links and files are from the site's root.
+
 The About page, publick.org/about/ (home/about.html), and its Spanish, publick.org/es/about/ (home/about.es.html),
 are written as they read but for their figures: the number of towns, of boards and committees, and where the towns
 are, filled from the same live towns and the same counts as the homepage's glance (figures(), region()).
@@ -54,6 +58,14 @@ of the sitemap.
 And publick.org/llms.txt (llmstxt.org), the network in a few lines for a language
 model or an agent: the open data page, the sitemap, and each town's site, or, from
 INDEX_AT towns on, each state's page, as the homepage lists them.
+
+And publick.org/home-check.json, which says whether network.yml's home check has
+anything to do (home_check()): whether a town with a config isn't live yet (it may
+launch in its first fetches on AWS Batch, which no Network run follows), and, when
+the daily runs' queue still held towns as this build started (--runs-pending:
+their run records were still to come), when the status page is due to be built
+again (REFRESH_MINUTES after this build). The engine's scheduler starts the check
+only when it says so, and the check reads it too (home_behind.py --refresh-due).
 
     PYTHONPATH=../publick-engine python scripts/build_home.py --out _home    # the pages to publish
 """
@@ -109,15 +121,33 @@ COMING_DAYS = 7
 SITE = "https://publick.org"
 # The sitemap index's comment that says when its build started (sitemap_index()).
 BUILT = "built:"
+# What says whether the home check has anything to do (home_check()), and how long after a build that started while
+# the daily runs' queue held towns the status page is built again: once an hour, while their runs go on.
+HOME_CHECK = "home-check.json"
+REFRESH_MINUTES = 55
+
+
+def town_folders(root: Path) -> list[Path]:
+    """The towns' folders, each with exactly one config, as live_towns() counts them."""
+    return [folder for folder in sorted((root / "towns").iterdir())
+            if folder.is_dir() and len(list((folder / "config").glob("*.toml"))) == 1]
+
+
+def home_check(folders: int, live: int, built: datetime, runs_pending: bool) -> dict:
+    """The home check's file (HOME_CHECK): when the build started; whether a town with a config isn't live yet
+    (launch_pending: it may launch in its first fetches, which no Network run follows); and, when the daily runs'
+    queue held towns as it started, the time from which the status page is due to be built again (refresh_after,
+    REFRESH_MINUTES on), else None."""
+    def stamp(at: datetime) -> str:
+        return at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"built": stamp(built), "launch_pending": folders > live,
+            "refresh_after": stamp(built + timedelta(minutes=REFRESH_MINUTES)) if runs_pending else None}
 
 
 def live_towns(root: Path) -> list[dict]:
     towns = []
-    for folder in sorted((root / "towns").iterdir()):
-        configs = list((folder / "config").glob("*.toml")) if folder.is_dir() else []
-        if len(configs) != 1:
-            continue
-        config = read_config(configs[0], root)
+    for folder in town_folders(root):
+        config = read_config(next((folder / "config").glob("*.toml")), root)
         site, town = config["site"], config["town"]
         run = run_record(root, folder.name)
         if not is_launched(root, folder.name, run):
@@ -459,6 +489,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True, help="folder to write the pages to")
     parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--runs-pending", action="store_true",
+                        help="the daily runs' queue held towns before this build started: their records are still to "
+                             "come, so the status page is due to be built again (home-check.json)")
     args = parser.parse_args()
     # Before any town's record is read: a town launched after this may not be in the build (home_behind.py).
     started = datetime.now(timezone.utc)
@@ -491,6 +524,9 @@ def main() -> int:
     (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n", encoding="utf-8")
     (out / "llms.txt").write_text(llms_txt(live, description((source / "index.html").read_text(encoding="utf-8"))),
                                   encoding="utf-8")
+    (out / HOME_CHECK).write_text(
+        json.dumps(home_check(len(town_folders(args.root)), len(live), started, args.runs_pending)) + "\n",
+        encoding="utf-8")
     for page in out.rglob("*.html"):
         text = page.read_text(encoding="utf-8")
         if "<!-- support -->" in text:

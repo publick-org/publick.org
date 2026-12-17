@@ -31,8 +31,13 @@ states/ma/                    Statewide sources, fetched once for every town: Ma
                               states' figures are saved in the engine, or fetched by each town)
 states/<st>/municipalities.csv Every municipality of the state, from the Census Bureau's estimates (the engine's
                               pipeline.municipalities), which the coverage job (workers/coverage-state.sh) reads
-wrangler.toml                 The Worker that serves every site from the sites bucket
-wrangler.scheduler.toml       The Worker that starts the daily runs on time, and checks every site loads, hourly
+workers/                      The jobs on AWS Batch: a town's daily run, recordings and archive (daily-town.sh,
+                              recordings-town.sh, archive-town.sh), a state's coverage (coverage-state.sh), and what
+                              sends their items to the queues (daily_aws.py, recordings_aws.py, archive_aws.py)
+wrangler.toml                 The Cloudflare Worker that serves every site from the first sites bucket (the engine's
+                              worker/index.js); sites are read through CloudFront instead (below)
+wrangler.scheduler.toml       The Cloudflare scheduler Worker: with STARTS = "off" it starts nothing, and only opens an
+                              issue when the daily runs stop
 scripts/import-town.sh        Copies a town's own repository into towns/ (how the first three towns moved in)
 scripts/build_home.py         Writes the homepage's town lists, by state (each state's towns' names, linking their
                               sites), with the network's counts (from each town's data/run.json), and a page for each
@@ -44,29 +49,39 @@ scripts/build_home.py         Writes the homepage's town lists, by state (each s
                               language models and agents)
 scripts/build_status.py       Writes the network status page, publick.org/status/
 scripts/make_share_image.py   Draws home/share/publick.png, the homepage's card on Substack and social media
-scripts/digest_towns.py       Lists the towns whose weekly digest is emailed, from their configs ([digest]), for the
-                              scheduler; --check fails a pull request that would let the two disagree
+scripts/digest_towns.py       Lists the towns with a weekly digest, from their configs ([digest]), for the scheduler
+                              Worker; --check fails a pull request whose configs would disagree with it
 .github/workflows/network.yml The daily runs, and builds on push and pull request
 .github/workflows/engine.yml  Moves engine-version to each new engine release once the towns pass on it
 .github/workflows/add-town.yml Adds a town, by hand: the engine's helper and a draft pull request with its report, then,
                               once that's merged, the town's first fetching runs (ADDING-A-TOWN.md)
 .github/workflows/evaluate.yml Runs the engine's minutes or translation prompt against the real model before a prompt change
                               ships, or the minutes as a batch at each effort, to measure the Batches API (by hand)
-.github/workflows/worker.yml  Deploys the Workers: the scheduler by itself when engine-version moves to an engine whose
-                              scheduler changed, or wrangler.scheduler.toml, this workflow, recordings.yml, a town's
-                              config, defaults/ or scripts/digest_towns.py changes (its digest's towns are made from
-                              them); the sites Worker only by hand (Run workflow)
+.github/workflows/worker.yml  Deploys the Cloudflare Workers: the scheduler by itself when engine-version moves to an
+                              engine whose scheduler changed, or wrangler.scheduler.toml, this workflow, recordings.yml,
+                              a town's config, defaults/ or scripts/digest_towns.py changes; the sites Worker only by
+                              hand (Run workflow)
 ```
 
 ## How it runs
 
-Every site is built into the sites bucket (Cloudflare R2) and served by one
-Worker, which picks the site by hostname: `gloucester-ma.publick.org` is
-`towns/gloucester-ma`, and `publick.org` is `home/`. See the engine's
-`pipeline/deploy.py` and `worker/index.js`.
+Every site is built and published to the sites bucket on Amazon S3 and
+served from it by Amazon CloudFront, which picks the site by hostname:
+`gloucester-ma.publick.org` is `towns/gloucester-ma`, and `publick.org` is
+`home/`. See the engine's `pipeline/deploy.py`, `worker/edge/`, and its
+docs/network.md, "Serving the bucket through CloudFront". Each publish
+writes the first sites bucket (`SITES_*`, which `wrangler.toml`'s Worker
+reads) and then the S3 one (`SITES_MIRROR_*`). Saved agendas and minutes are
+at `files.publick.org`, the documents bucket on S3, through a CloudFront
+distribution of its own.
 
 - **Daily**, started every hour from 09:05 to 14:05 UTC by the
-  network's scheduler. There is no GitHub schedule: GitHub starts scheduled
+  network's scheduler: the engine's `worker/edge/scheduler-jobs.mjs` on AWS
+  Lambda, from EventBridge Scheduler, which logs each start to
+  `/aws/lambda/scheduler`. A town whose config says `[runs] daily = "aws"`
+  (each town's does) is sent to a queue and run by a job on AWS Batch
+  (`workers/daily_aws.py`, `workers/daily-town.sh`); the rest run in this
+  workflow's own jobs, below. There is no GitHub schedule: GitHub starts scheduled
   runs late or not at all. Each start takes the towns that are due (their last full fetch,
   daily or by hand, finished more than `DUE_HOURS`, 12, ago; a run that fetches
   only meetings doesn't count), oldest first; a start with nothing
@@ -134,18 +149,21 @@ Worker, which picks the site by hostname: `gloucester-ma.publick.org` is
 - **On a pull request:** builds and checks the towns it touches. Nothing is published.
 - **The weekly digest**, each Sunday at 7 AM in the town's time, from the
   issue each town's Saturday run builds (its Sunday run, if Saturday's
-  didn't publish): the scheduler Worker emails each digest town,
-  every town whose config has a `[digest]` table (`scripts/digest_towns.py`,
-  run when `.github/workflows/worker.yml` deploys it, which writes the list to
-  the scheduler's `DIGEST_STORE`), its newest issue through Buttondown, to that
-  town's readers alone. The signup form on a town's `/digest/` page (its
-  config's `[digest] signup`) posts to the sites Worker, which passes the
-  address on to Buttondown, within the `SIGNUP_LIMITER` rate limit
-  (`wrangler.toml`). A new town joins at launch (ADDING-A-TOWN.md, step 7):
-  its config's `[digest]` table, and once that's merged the Worker workflow
-  deploys the scheduler with the town in its list, and makes its Buttondown
-  tag. A run makes two requests for each town and two more. See the engine's docs/site.md,
-  Weekly digest.
+  didn't publish): the digest's sender, the engine's
+  `worker/edge/digest-sender.mjs` on AWS Lambda, runs at 35 minutes past
+  every hour of Sunday and Monday (UTC), puts each site in the sites bucket on
+  a queue, and sends each town's newest issue, once it's due, through Amazon
+  SES to that town's confirmed readers alone. The signup form on a town's
+  `/digest/` page (its config's `[digest] signup`) posts to the site's own
+  `/digest/subscribe`, which the forms' Lambda function answers (the engine's
+  `worker/edge/forms.mjs`): it keeps the address in its own tables and sends
+  the confirmation through SES (`defaults/network.toml`, `[digest]`). A new
+  town joins at launch (ADDING-A-TOWN.md, step 7): its config's `[digest]`
+  table turns the signup on, and its issues are sent once its site has one,
+  with nothing to deploy. A test of a town's newest issue, to a few addresses
+  and no reader, is the digest function's `{"digestTest": {"host": ...,
+  "to": [...]}}` event (the engine's `worker/edge/forms-lambda.mjs`). See the
+  engine's docs/site.md, Weekly digest.
 - **By hand** (**Actions → Network → Run workflow**): tick **daily** for a daily
   run, as the scheduler starts; or any towns, with or without fetching; with no
   towns named, every town and the homepage.
@@ -181,8 +199,8 @@ the state's code. Add an `[analytics]` table with `prefix` set to the town's
 folder, so its page views count apart on the network's GoatCounter site, and a
 `[storage]` table with `prefix` set to the town's folder too (it defaults to
 the config file's name). Its
-`contact_email`, `<town>-<state>@publick.org`, needs no rule of its own: the
-catch-all rule in Cloudflare Email Routing forwards it.
+`contact_email` is `<town>-<state>@publick.org`, received by publick.org's
+mail (Google Workspace, which its MX records name).
 Merge, then run the workflow for the town by hand to fetch its data (set
 `catch_up` to a few percent of the month's budget to summarize its first
 months' documents in that run, within the town's share). No DNS
