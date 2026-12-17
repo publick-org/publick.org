@@ -18,9 +18,9 @@
 # wrong image, a town not set to "aws", its lock held), a run out of its own time, and a push that failed; but an
 # item whose commit pins an older engine than the image, when main's commit now pins the image's (engine-version moved
 # while it waited), is run at main's commit in the same job, once (daily_aws.py moved). Only a run
-# stopped by a signal (a Spot instance's two-minute notice, Batch's timeout) leaves its item, after pushing what it
-# finished: the job's next attempt, or the queue's next receive, runs the town again. The vendors' turns are the
-# engine's (PUBLICK_VENDOR_GATE), through daily_aws.py gate.
+# stopped by a signal (a Spot instance's stop, Batch's timeout) leaves its item, after pushing what it finished:
+# the job's next attempt, or the queue's next receive, runs the town again. The vendors' turns are the engine's
+# (PUBLICK_VENDOR_GATE), through daily_aws.py gate.
 #
 # Given by the job: ITEM (workers/daily_aws.py), RECEIPT_HANDLE and QUEUE_URL (the feeder's), AWS_BATCH_JOB_ID
 # (the same on each attempt, so an attempt retried after its instance was stopped takes back its own lock),
@@ -179,6 +179,11 @@ python -c 'from pipeline.network import all_busy' 2>/dev/null && named_steps=1
 # and lists its data in the bucket. An older engine's full push saves it the same.
 push_only=""
 python -c 'from pipeline import town_data; town_data.push_only' 2>/dev/null && push_only=1
+# The engine pushes without the weekly snapshot (town_data push --no-snapshot, town_data.NO_SNAPSHOT) from the release
+# that has it: a stopped run's push then fits the seconds a stop leaves. An older engine's push makes the snapshot
+# when one is due, as before.
+no_snapshot=""
+python -c 'from pipeline import town_data; town_data.NO_SNAPSHOT' 2>/dev/null && no_snapshot=1
 # The steps a put-off item runs after the others to summarize what they fetch: the image's engine's own list
 # (network.FOLLOW_ON_STEPS), none from an engine without it, which would run them, and publish, even when the others
 # found their vendor busy again.
@@ -305,19 +310,26 @@ stop_run() {
   wait "$run" || true
 }
 stopped() {
+  # Once: a second SIGTERM (a stop sends more than one) would run this again, after the EXIT trap has let the lock go.
+  # The deadline's USR1 too, which would push and give the item up while this holds it.
+  trap '' TERM USR1
   echo "Stopped: saving what the run finished; the job's next attempt runs the town again."
   # From here on (the push, the item's hold, the lock's unlock) with the role's saved credentials, while they last.
   # The renewals stop (they'd use the ECS agent's credentials, gone now): the push renews the lock once, with these.
   kill "$creds_keeper" ${renewer:+"$renewer"} 2>/dev/null || true
   if python3 "$root/workers/role_credentials.py" fresh "$creds"; then export AWS_SHARED_CREDENTIALS_FILE="$creds"; fi
   stop_run
+  # A stop leaves the job seconds, not the Spot notice's two minutes (the host is already shutting down): the push saves
+  # the run's files alone, and the weekly snapshot, which uploads the whole folder, waits for the town's next push.
   renew_lock
-  town_data push || true
+  town_data push ${no_snapshot:+--no-snapshot} || true
   kill "$keeper" 2>/dev/null || true
   aws_py hold || echo "The item couldn't be held for the next attempt; the queue gives it again." >&2
   exit 143
 }
 out_of_time() {
+  # Once. A SIGTERM still runs stopped, after the command under way: a stop's push and hold, with the saved credentials.
+  trap '' USR1
   # Cut off: not a run that ended well, so it counts nothing waiting (first_again).
   status=124
   echo "Out of time: saving what the run finished."

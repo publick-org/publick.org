@@ -12,7 +12,7 @@
 # finished is pushed even when it failed partway, or was stopped, as recordings.yml commits it:
 # pipeline.fetch_recordings saves recordings.json after each recording. The script stops the run itself at HOURS
 # and a half, half an hour before Batch's timeout, so its push is inside the lock; a SIGTERM (Batch's timeout, or
-# a Spot instance's two-minute notice, with the ECS agent's draining on) stops it the same way.
+# a Spot instance's stop, which leaves seconds rather than the two-minute notice) stops it the same way.
 #
 # A pull with no recordings manifest starts the town's recordings from empty only if the bucket has none of its
 # recordings files and no deleted manifest of theirs (the engine's town_data pull): a town kept in "store" from the
@@ -115,6 +115,9 @@ find_only=()
 python -m pipeline.fetch_recordings --town "$TOWN_SLUG" --hours "$HOURS" "${find_only[@]}" "${sent[@]}" &
 run=$!
 stopped() {
+  # Once: a second SIGTERM (a stop sends more than one), or the deadline's USR1, would run this again, after the EXIT
+  # trap has let the lock go. A SIGTERM after the deadline's still runs it again as a stop, with the saved credentials.
+  if [ "$2" = 143 ]; then trap '' TERM USR1; else trap '' USR1; fi
   echo "$1: saving what the run finished."
   # After a SIGTERM (not the run's own deadline), the push and the lock's unlock with the role's saved credentials,
   # while they last. The renewals stop then (they'd use the ECS agent's credentials, gone): the push renews the lock

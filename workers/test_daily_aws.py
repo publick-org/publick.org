@@ -718,12 +718,32 @@ class Requeue(unittest.TestCase):
 
     def test_a_given_up_collect_is_sent_again_as_the_next_attempt_at_its_batch(self):
         sqs = Sent()
-        self.assertIsNone(d.requeue(sqs, self.collect, 1000.0, env=self.env))
+        self.assertIsNone(d.requeue(sqs, self.collect, 1000.0, env=self.env, wait=lambda lo, hi: 0))
         [nxt] = sqs.sent
         self.assertEqual((nxt["kind"], nxt["attempt"], nxt["batch_id"], nxt["commit"], nxt["memory"]),
                          ("collect", 4, "msgbatch_1", "abc", 4096))
         self.assertEqual(nxt["not_before"], 1000 + d.BATCH_WAIT)
         self.assertNotEqual(nxt["_dedup"], d.dedup(self.collect))
+
+    def test_collects_given_up_together_come_back_spread(self):
+        # A failure every pending collect meets (an image not built yet) gives them up in the same minute: each is due
+        # at random within REQUEUE_SPREAD after BATCH_WAIT, not all at once.
+        asked = []
+        sqs = Sent()
+        d.requeue(sqs, self.collect, 1000.0, env=self.env, wait=lambda lo, hi: asked.append((lo, hi)) or hi)
+        self.assertEqual(asked, [(0, d.REQUEUE_SPREAD)])
+        self.assertEqual(sqs.sent[0]["not_before"], 1000 + d.BATCH_WAIT + d.REQUEUE_SPREAD)
+        sqs = Sent()
+        for _ in range(50):
+            d.requeue(sqs, self.collect, 1000.0, env=self.env)
+        due = {nxt["not_before"] for nxt in sqs.sent}
+        self.assertGreater(len(due), 10)
+        self.assertTrue(all(1000 + d.BATCH_WAIT <= t <= 1000 + d.BATCH_WAIT + d.REQUEUE_SPREAD for t in due))
+
+    def test_a_follow_after_a_run_is_due_at_batch_wait(self):
+        sqs = Sent()
+        d.follow(sqs, self.collect | {"kind": "daily"}, "msgbatch_2", 1000.0, env=self.env)
+        self.assertEqual(sqs.sent[0]["not_before"], 1000 + d.BATCH_WAIT)
 
     def test_main_s_commit_when_given(self):
         # The image is the engine main pins, not the item's commit's: sent again at the same commit, it would be
@@ -757,8 +777,9 @@ class Requeue(unittest.TestCase):
         self.assertEqual(sqs.sent, [])
 
     def test_moved_still_refuses_a_collect(self):
-        self.assertEqual(d.moved(MarkTable(), self.collect, "def", 1000.0),
-                         (None, "a collect: the town's next run collects its batch"))
+        new, why = d.moved(MarkTable(), self.collect, "def", 1000.0)
+        self.assertIsNone(new)
+        self.assertIn("requeue", why)
 
 
 class GiveUp(unittest.TestCase):
@@ -953,6 +974,206 @@ class TownLock(unittest.TestCase):
             # (daily's stopped and out-of-time are two functions, recordings' one).
             renewed = re.findall(r"^\s*renew_lock\n.*town_data push", script, re.M)
             self.assertEqual(len(renewed), {"daily-town.sh": 3, "recordings-town.sh": 2}[name], name)
+
+
+
+class DeadSqs:
+    """A dead-letter queue's stand-in, FIFO enough: a receive gives the visible items (one a message group) and hides
+    them; a change of visibility shows them again. Nothing deletes."""
+
+    def __init__(self, items: dict[str, list[dict]], denied=False):
+        self.items = items  # queue URL -> its dead-letter queue's items, in order
+        self.hidden: set[tuple[str, int]] = set()
+        self.denied, self.received, self.shown = denied, [], []
+
+    def get_queue_attributes(self, QueueUrl, AttributeNames):
+        found = self.items.get(QueueUrl, [])
+        return {"Attributes": {n: str(len(found)) if n == "ApproximateNumberOfMessages" else "0"
+                               for n in AttributeNames}}
+
+    def receive_message(self, QueueUrl, MaxNumberOfMessages, VisibilityTimeout, WaitTimeSeconds,
+                        MessageSystemAttributeNames):
+        if self.denied:
+            raise Denied()
+        self.received.append(VisibilityTimeout)
+        given, groups = [], set()
+        for n, item in enumerate(self.items.get(QueueUrl, [])):
+            group = item.get("town") if isinstance(item, dict) else n
+            if group in groups:
+                continue
+            groups.add(group)
+            if (QueueUrl, n) in self.hidden or len(given) == MaxNumberOfMessages:
+                continue
+            self.hidden.add((QueueUrl, n))
+            given.append({"ReceiptHandle": f"{QueueUrl}#{n}", "Body": json.dumps(item),
+                          "Attributes": {"SentTimestamp": "1765800000000"}})
+        return {"Messages": given}
+
+    def change_message_visibility_batch(self, QueueUrl, Entries):
+        for e in Entries:
+            url, n = e["ReceiptHandle"].rsplit("#", 1)
+            assert url == QueueUrl and e["VisibilityTimeout"] == 0
+            self.hidden.discard((url, int(n)))
+            self.shown.append(e["ReceiptHandle"])
+        return {}
+
+
+class DeadItems(unittest.TestCase):
+    """The dead-letter queues' items, by town, in the dispatch's report: read, never taken."""
+
+    def report(self, sqs, queue="https://sqs/daily.fifo", env=None) -> str:
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            d.queue_state(sqs, queue, env or {})
+        return out.getvalue()
+
+    def test_listed_by_town_and_left_where_they_are(self):
+        dead = [{"town": "salem-ma", "kind": "collect", "run": "1-1"},
+                {"town": "lynn-ma", "kind": "daily", "run": "2-1"}]
+        sqs = DeadSqs({"https://sqs/daily-dead.fifo": dead})
+        out = self.report(sqs)
+        self.assertIn("::error::2 items are in the daily dead-letter queue: each was received ten times without being "
+                      "finished. By town: lynn-ma (daily), salem-ma (collect).", out)
+        self.assertIn("daily dead-letter queue: salem-ma: collect, sent 2025-12-15 12:00 UTC, run 1-1", out)
+        # Each hidden while read, then shown again at once; none deleted (the stand-in can't).
+        self.assertEqual(set(sqs.received), {d.DEAD_PEEK})
+        self.assertEqual(sqs.hidden, set())
+        self.assertEqual(len(sqs.shown), 2)
+
+    def test_more_than_a_receive_gives(self):
+        dead = [{"town": f"town{n:03}-ma", "kind": "daily", "run": "1"} for n in range(25)]
+        sqs = DeadSqs({"https://sqs/daily-dead.fifo": dead})
+        out = self.report(sqs)
+        self.assertIn("By town: town000-ma (daily), ", out)
+        self.assertIn("town024-ma (daily).", out)
+        self.assertEqual(sqs.hidden, set())
+
+    def test_at_most_dead_listed(self):
+        dead = [{"town": f"town{n:03}-ma", "kind": "daily", "run": "1"} for n in range(d.DEAD_LISTED + 7)]
+        sqs = DeadSqs({"https://sqs/daily-dead.fifo": dead})
+        out = self.report(sqs)
+        self.assertIn(", and 7 more.", out)
+        self.assertEqual(sqs.hidden, set())
+
+    def test_a_town_with_two_items_is_listed_once(self):
+        dead = [{"town": "salem-ma", "kind": "daily", "run": "1"}, {"town": "salem-ma", "kind": "collect", "run": "1"}]
+        out = self.report(DeadSqs({"https://sqs/daily-dead.fifo": dead}))
+        self.assertIn("::error::2 items are in the daily dead-letter queue: each was received ten times without being "
+                      "finished. By town: salem-ma (daily), and 1 more.", out)
+
+    def test_a_later_receive_that_fails_lists_what_was_read(self):
+        dead = [{"town": f"town{n:03}-ma", "kind": "daily", "run": "1"} for n in range(15)]
+        sqs = DeadSqs({"https://sqs/daily-dead.fifo": dead})
+        receive = sqs.receive_message
+
+        def flaky(**k):
+            if sqs.received:
+                raise Denied()
+            return receive(**k)
+        sqs.receive_message = flaky
+        out = self.report(sqs)
+        self.assertIn("By town: town000-ma (daily), ", out)
+        self.assertIn("town009-ma (daily), and 5 more.", out)
+        self.assertEqual(sqs.hidden, set())
+
+    def test_counted_alone_when_the_role_may_not_read_them(self):
+        sqs = DeadSqs({"https://sqs/daily-dead.fifo": [{"town": "salem-ma", "kind": "daily"}]}, denied=True)
+        out = self.report(sqs)
+        self.assertIn("::error::1 items are in the daily dead-letter queue: each was received ten times without being "
+                      "finished. They couldn't be listed (AccessDeniedException).", out)
+        self.assertNotIn("arn:aws", out)
+
+    def test_an_unreadable_body_is_still_counted(self):
+        sqs = DeadSqs({"https://sqs/daily-dead.fifo": [{"town": "salem-ma", "kind": "daily"}]})
+        sqs.items["https://sqs/daily-dead.fifo"] = ["not an item"]  # json.dumps gives a JSON string, not an object
+        out = self.report(sqs)
+        self.assertIn("By town: ? (?).", out)
+
+    def test_the_other_queues_named_are_listed_too(self):
+        env = {"DAILY_QUEUE_URL": "https://sqs/daily.fifo", "FIRST_QUEUE_URL": "https://sqs/first.fifo",
+               "ARCHIVE_QUEUE_URL": "https://sqs/archive.fifo",
+               "ARCHIVE_ONLY_QUEUE_URL": "https://sqs/archive-only.fifo"}
+        sqs = DeadSqs({"https://sqs/first-dead.fifo": [{"town": "bangor-me", "kind": "first"}],
+                       "https://sqs/archive-dead.fifo": [{"town": "lowell-ma", "kind": "archive"}],
+                       "https://sqs/archive-only-dead.fifo": [{"town": "ri-4400", "kind": "archive-only"}]})
+        out = self.report(sqs, env=env)
+        self.assertIn("The daily queue: 0 items waiting", out)
+        self.assertNotIn("in the daily dead-letter queue", out)
+        self.assertIn("in the first fetches dead-letter queue: each was received ten times without being finished. "
+                      "By town: bangor-me (first).", out)
+        self.assertIn("in the archive dead-letter queue: each was received ten times without being finished. By town: "
+                      "lowell-ma (archive).", out)
+        self.assertIn("By town: ri-4400 (archive-only).", out)
+        # The first fetches' dispatch: its own queue first, named so.
+        out = self.report(DeadSqs({}), "https://sqs/first.fifo", env)
+        self.assertIn("The first fetches queue: 0 items waiting", out)
+
+    def test_the_archive_dispatch_lists_its_own(self):
+        import contextlib
+        import io
+
+        import archive_aws
+        sqs = DeadSqs({"https://sqs/archive-dead.fifo": [{"town": "lowell-ma", "kind": "archive"}]})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            archive_aws.queue_state(sqs, "https://sqs/archive.fifo")
+        self.assertIn("::error::1 items are in the archive dead-letter queue: each was received ten times without "
+                      "being finished. By town: lowell-ma (archive). Their jobs' log: /aws/batch/archive.",
+                      out.getvalue())
+
+
+class StopHandler(unittest.TestCase):
+    """The workers' SIGTERM handler, run in bash with what it calls written down: it runs once, however many SIGTERMs
+    come while it does (a stop sends more than one), and a daily run's push skips the weekly snapshot."""
+
+    def stopped(self, script: str, trap: str, no_snapshot: str = "1", first: str = "TERM") -> list[str]:
+        import re
+        import subprocess
+        text = (Path(__file__).parent / script).read_text()
+        function = re.search(r"^stopped\(\) \{\n.*?^\}\n", text, re.S | re.M).group(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls"
+            # Each step it runs sends the script another SIGTERM, and the deadline's USR1.
+            again = 'kill -TERM $$; kill -USR1 $$; sleep 0.1'
+            program = (f'set -euo pipefail\nlog={log}\nroot={tmp}\ncreds=""\ncreds_keeper=""\nkeeper=""\nrenewer=""\n'
+                       f'no_snapshot="{no_snapshot}"\nrun=""\n'
+                       f'python3() {{ return 1; }}\nstop_run() {{ {again}; }}\nrenew_lock() {{ {again}; }}\n'
+                       f'town_data() {{ echo "town_data $*" >> {log}; {again}; }}\n'
+                       f'aws_py() {{ echo "aws_py $*" >> {log}; {again}; }}\n'
+                       f'wait() {{ {again}; }}\n'
+                       f'{function}{trap}\nkill -{first} $$\nsleep 1\necho "not stopped" >> {log}\n')
+            status = subprocess.run(["bash", "-c", program], check=False, timeout=20).returncode
+            calls = log.read_text().splitlines() if log.exists() else []
+            return [str(status), *calls]
+
+    def test_daily_runs_once_and_pushes_without_the_snapshot(self):
+        self.assertEqual(self.stopped("daily-town.sh", "trap stopped TERM\ntrap 'echo usr1 >> $log' USR1"),
+                         ["143", "town_data push --no-snapshot", "aws_py hold"])
+
+    def test_daily_with_an_engine_that_has_no_such_push(self):
+        self.assertEqual(self.stopped("daily-town.sh", "trap stopped TERM", no_snapshot=""),
+                         ["143", "town_data push", "aws_py hold"])
+
+    def test_recordings_runs_once(self):
+        self.assertEqual(self.stopped("recordings-town.sh", "trap 'stopped Stopped 143' TERM\n"
+                                                             "trap 'stopped \"Out of time\" 124' USR1"),
+                         ["143", "town_data push"])
+
+    def test_recordings_stopped_after_its_deadline_runs_again_as_a_stop(self):
+        # Out of time, then a SIGTERM while it pushes: the stop's push, with the saved credentials, and exit 143.
+        self.assertEqual(self.stopped("recordings-town.sh", "trap 'stopped Stopped 143' TERM\n"
+                                                             "trap 'stopped \"Out of time\" 124' USR1",
+                                      first="USR1"),
+                         ["143", "town_data push"])
+
+    def test_out_of_time_runs_once_but_a_stop_still_runs(self):
+        import re
+        text = (Path(__file__).parent / "daily-town.sh").read_text()
+        function = re.search(r"^out_of_time\(\) \{\n(.*?)^\}\n", text, re.S | re.M).group(1)
+        lines = [line.strip() for line in function.splitlines() if not line.strip().startswith("#")]
+        self.assertEqual(lines[0], "trap '' USR1")
 
 
 if __name__ == "__main__":

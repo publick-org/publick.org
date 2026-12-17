@@ -92,19 +92,15 @@ def item_for(town: str, commit: str, run: str) -> dict:
 
 
 def queue_state(sqs, queue: str) -> None:
-    """How many items wait or run, and how many are in the dead-letter queue: an error for those."""
+    """How many items wait or run, and the items in the dead-letter queue, by town: an error for those."""
     names = ["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"]
     try:
         here = sqs.get_queue_attributes(QueueUrl=queue, AttributeNames=names)["Attributes"]
-        dead = queue.replace(".fifo", "-dead.fifo")
-        lost = int(sqs.get_queue_attributes(QueueUrl=dead, AttributeNames=names[:1])["Attributes"][names[0]])
     except Exception as e:  # botocore's errors
         print(f"::warning::The archive queue's state couldn't be read ({type(e).__name__}).")
-        return
-    print(f"The archive queue: {here[names[0]]} items waiting, {here[names[1]]} taken by jobs.")
-    if lost:
-        print(f"::error::{lost} items are in the archive's dead-letter queue: each was received ten times without "
-              f"being finished. Their jobs' log: /aws/batch/archive.")
+    else:
+        print(f"The archive queue: {here[names[0]]} items waiting, {here[names[1]]} taken by jobs.")
+    daily_aws.dead_state(sqs, queue, "archive", " Their jobs' log: /aws/batch/archive.")
 
 
 def dispatch(towns: list[str], commit: str, run: str, sqs, table, ecr, env=os.environ, now=None,
