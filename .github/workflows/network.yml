@@ -55,8 +55,12 @@
 #              colors have the contrast they need (the colors job). An engine update's (engine.yml's, from
 #              its engine-version branch) checks every page of the canaries,
 #              the fewest towns with every kind of town between them (the
-#              engine's network.py canaries), and a sample of the rest, so it
-#              grows with the kinds of town rather than their number.
+#              engine's network.py canaries), and a sample of the pages of a
+#              rotating sample of the other towns (ENGINE_SAMPLE, below), so it
+#              grows with the kinds of town rather than their number. A move
+#              back, or to something that isn't a release, or a pull request
+#              titled "... (every town)" (engine.yml's every_town), checks
+#              every town.
 #   workflow_dispatch  Any towns (no towns: every town, whatever changed, and
 #              the homepage), with or without fetching, and with a choice of
 #              which data to fetch (figures alone takes minutes; 311 is the slow
@@ -198,6 +202,12 @@ env:
   # scheduler's morning starts span (09:05 to 14:05 UTC) and a run, so no town is taken twice in a morning; few
   # enough that a town fetched the evening before, up to 02:05 UTC, is due again by the last start.
   DUE_HOURS: "12"
+  # An engine update's pull request checks the canaries and about ENGINE_SAMPLE other towns: the other towns are
+  # dealt by their names' hashes into slices of about that many, at most ENGINE_SAMPLE_WITHIN slices (larger ones
+  # past that many towns), and each move takes the next slice, so every town is checked within that many moves (the
+  # engine's network.py sample()). Each move's turn is how many times engine-version has changed on main.
+  ENGINE_SAMPLE: "6"
+  ENGINE_SAMPLE_WITHIN: "20"
   PYTHONPATH: ${{ github.workspace }}/.publick-engine
 
 jobs:
@@ -362,6 +372,8 @@ jobs:
           BEFORE: ${{ github.event.before }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_REF: ${{ github.head_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          ENGINE: ${{ steps.engine.outputs.ref }}
           GH_TOKEN: ${{ github.token }}
         run: |
           # The towns whose first fetches are running or waiting, other than this run (each run's title names
@@ -471,11 +483,33 @@ jobs:
               # A pull request checks every page, and builds the homepage to check it, but publishes nothing.
               # After it merges, the push checks a sample: the pages were checked on the pull request.
               if [ "$EVENT" = pull_request ]; then deploy=false; else sample=true; fi
-              # An engine update (engine.yml's pull request): every page of the canaries, a sample of the rest.
-              # An engine without the command checks every page of every town, as before.
+              # An engine update (engine.yml's pull request): every page of the canaries, a sample of the pages of
+              # the other towns it checks. An engine without the command checks every page of every town, as before.
               if [ "$EVENT" = pull_request ] && [ "$HEAD_REF" = engine-version ]; then
                 full=$(python -m pipeline.network canaries 2>/dev/null || true)
                 echo "Every page of: ${full:-every town}"
+                # The towns it checks: the canaries and a rotating sample of the rest, with an engine whose plan
+                # takes --sample-within. The plan checks every town for a move back or to something that isn't a
+                # release (--engine-canaries), and so does a pull request titled "... (every town)". The turn is
+                # how many commits on the base changed engine-version (the last page of the list, one a page), so
+                # consecutive moves take consecutive towns; if it can't be read, a number from the engine version.
+                if [[ "$PR_TITLE" == *"(every town)" ]]; then
+                  echo "Asked for every town."
+                else
+                  case "$(python -m pipeline.network plan --help 2>/dev/null)" in
+                    *--sample-within*)
+                      turn=""
+                      if listed=$(gh api -i "repos/$GITHUB_REPOSITORY/commits?sha=$BASE&path=engine-version&per_page=1"); then
+                        turn=$(tr -d '\r' <<< "$listed" | sed -nE 's/^[Ll]ink:.*[?&]page=([0-9]+)>; rel="last".*/\1/p')
+                        turn=${turn:-1}
+                      else
+                        turn=$(printf '%s' "$ENGINE" | cksum | cut -d' ' -f1)
+                        echo "::warning::How many times engine-version has changed couldn't be read: the sample's turn comes from the engine version."
+                      fi
+                      echo "The sample's turn: $turn"
+                      args+=(--engine-canaries --sample "$ENGINE_SAMPLE" --sample-within "$ENGINE_SAMPLE_WITHIN" --turn "$turn") ;;
+                  esac
+                fi
               fi
               ;;
           esac

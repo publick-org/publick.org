@@ -116,18 +116,21 @@ Worker, which picks the site by hostname: `gloucester-ma.publick.org` is
 - **The engine, once a day, by itself** (`engine.yml`, 08:40 UTC): the
   network's scheduler starts the engine's release at 08:20 and this at 08:40.
   After the release, it opens a pull request moving `engine-version` to
-  it, waits for that pull request's run to build and check every town (every
-  page of the canaries, the fewest towns with every kind of town between them,
-  and a sample of the rest), and merges it if every town passes; the merge
-  publishes them. A run that fails has its failed jobs run once more. If a few
-  towns still fail (at most one in 20, and at least one), it merges anyway and
-  holds them back: each keeps the site it has, and an issue (label
-  `engine held back`) names them. If more fail, or anything but a town, the
-  pull request stays open, the towns stay where they are, and the failed
-  workflow opens an issue (label `run failed`). So the towns take at most one
-  new engine a day, and only one that passed on nearly all of them. For an
-  urgent fix, release the engine now (its **Actions → Release → Run
-  workflow**) and run **Actions → Engine**.
+  it, waits for that pull request's run to build and check the canaries (every
+  page of the fewest towns with every kind of town between them) and a
+  rotating sample of the other towns (a sample of their pages; the next towns
+  at each move, so every town is checked within a bounded number of moves),
+  and merges it if they pass; the merge publishes the canaries, and every
+  other town takes the engine at its next daily run, which publishes only a
+  build that passes its checks. A move back checks every town, and so does a
+  run of **Actions → Engine** with `every_town`. A run that fails has its
+  failed jobs run once more. If a few towns still fail (at most one in 20 of
+  those checked, and at least one), it merges anyway and holds them back: each
+  keeps the site it has, and an issue (label `engine held back`) names them.
+  If more fail, or anything but a town, the pull request stays open, the towns
+  stay where they are, and the failed workflow opens an issue (label
+  `run failed`). For an urgent fix, release the engine now (its **Actions →
+  Release → Run workflow**) and run **Actions → Engine**.
 - **On a pull request:** builds and checks the towns it touches. Nothing is published.
 - **The weekly digest**, each Sunday at 7 AM in the town's time, from the
   issue each town's Saturday run builds (its Sunday run, if Saturday's
