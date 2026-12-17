@@ -168,6 +168,23 @@ class AboutTest(unittest.TestCase):
                 self.assertNotRegex(page, r"\{(towns|boards|region|support_url)\}|<!-- /?(boards|support-line) -->")
             self.assertIn('<li><a href="about/">About</a></li>', read("index.html"))
 
+    def test_the_not_found_page(self):
+        """publick.org's 404.html: an HTML page with the homepage's policy (no scripts), and every link and file
+        from the site's root, since it's served at any address."""
+        with tempfile.TemporaryDirectory() as out:
+            subprocess.run([sys.executable, str(build_home.ROOT / "scripts" / "build_home.py"), "--out", out],
+                           check=True, capture_output=True)
+            page = Path(out, "404.html").read_text(encoding="utf-8")
+        self.assertIn("<title>Page not found: Publick</title>", page)
+        self.assertIn('<meta name="robots" content="noindex">', page)
+        self.assertRegex(page, r'<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; '
+                               r"script-src 'none';[^\"]*object-src 'none'; base-uri 'self'; form-action 'none'\">")
+        self.assertNotIn("<script", page)
+        links = re.findall(r'(?:href|src)="([^"]*)"', page)
+        self.assertTrue(links)
+        self.assertEqual([u for u in links if not u.startswith(("/", "https://", "mailto:", "#"))], [])
+        self.assertNotIn("<!-- support -->", page)
+
 
 if __name__ == "__main__":
     unittest.main()

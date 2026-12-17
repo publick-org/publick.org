@@ -23,6 +23,13 @@
 #              ended, so no home job follows the launch. The check reads publick.org/sitemap.xml and the
 #              towns' configs, and the run records of only the towns it doesn't list, so it costs a few reads
 #              for each town not yet launched, not one for each town; most checks end in the plan job.
+#              It also builds the status page again, and updates the issue for towns that need attention, when
+#              the daily queue still held towns as the homepage was last built: their jobs on AWS Batch write
+#              their run records after the Network run that sent them has ended. Once an hour while the queue
+#              holds towns, and not again once a build finds it empty (publick.org/home-check.json, which
+#              scripts/build_home.py writes and home_behind.py --refresh-due reads). The network's scheduler
+#              starts a check only when that file says there's something to do: a town with a config not yet
+#              live, or the status page's refresh due.
 #   push       Rebuilds and publishes the towns a change touched: only what a
 #              town's build reads counts (the engine's build-inputs, the
 #              paths below). All of them when defaults/ changed; the
@@ -237,6 +244,9 @@ jobs:
       full_towns: ${{ steps.plan.outputs.full_towns }}
       first_fetching: ${{ steps.plan.outputs.first_fetching }}
       home_only: ${{ steps.plan.outputs.home_only }}
+      # A home check that builds the status page again for the daily runs that ended on AWS (home_behind.py
+      # --refresh-due): the home job also updates the issue for towns that need attention.
+      refresh: ${{ steps.plan.outputs.refresh }}
       engine: ${{ steps.engine.outputs.ref }}
     steps:
       # A home check is a run of its own: with daily or first_fetches it would be named and queued as one of those.
@@ -394,10 +404,12 @@ jobs:
             done
           }
           # The home check: no town runs, and the home job only if a town launched since the homepage was built
-          # (scripts/home_behind.py prints them; it reads none of the network's other records). The home job then
-          # builds and publishes the homepage and its status page, and leaves the issues as they are.
+          # (scripts/home_behind.py prints them; it reads none of the network's other records), or the status page
+          # is due to be built again (below). The home job then builds and publishes the homepage and its status
+          # page, and leaves the issues as they are but, for a refresh, the one for towns that need attention.
           if [ "$HOME_CHECK" = true ]; then
             home=false
+            refresh=false
             if ! launched=$(python scripts/home_behind.py); then
               echo "::warning::Whether a town launched since the homepage was built couldn't be told: the homepage is left as it is."
               launched=""
@@ -408,10 +420,21 @@ jobs:
               echo "Launched since the homepage was built: $(paste -sd, - <<< "$launched" | sed 's/,/, /g')"
               home=true
             else
-              echo "No town launched since the homepage was built: nothing to do."
+              echo "No town launched since the homepage was built."
             fi
+            # The daily runs on AWS Batch end after the Network run that sent them: when the daily queue still held
+            # towns as the homepage was built, its status page and the issue for towns that need attention are built
+            # again, an hour on (publick.org/home-check.json's refresh_after), until a build finds the queue empty.
+            # A file that can't be read builds nothing; the next check reads it again.
+            if [ "$(python scripts/home_behind.py --refresh-due)" = due ]; then
+              echo "The daily queue held towns when the homepage was built: its status page is built again."
+              home=true
+              refresh=true
+            fi
+            [ "$home" = true ] || echo "Nothing to do."
             printf '%s\n' 'matrix={"include":[]}' towns=false 'aws=[]' fetch=false sources=all deploy=true "home=$home" \
-              alert_only=false prune=false sample=false full_towns= first_fetching=0 home_only=true >> "$GITHUB_OUTPUT"
+              alert_only=false prune=false sample=false full_towns= first_fetching=0 home_only=true "refresh=$refresh" \
+              >> "$GITHUB_OUTPUT"
             exit 0
           fi
           args=()
@@ -578,6 +601,7 @@ jobs:
             echo "sample=$sample"
             echo "full_towns=$full"
             echo "home_only=false"
+            echo "refresh=false"
             # The towns of other runs' first fetches, which share what's left of the month's summary budget
             # with this run's towns (the budget job).
             # A town's first fetches count, besides, the towns due for a daily run, which may start beside them.
@@ -1528,9 +1552,68 @@ jobs:
           echo "read=$read" >> "$GITHUB_OUTPUT"
 
       # The town lists, from towns/.
+      # Whether the daily queue still holds towns as the homepage is built: their jobs on AWS Batch write their run
+      # records after this run has ended, so the build's home-check.json then says when the status page and the issue
+      # for towns that need attention are due to be built again (build_home.py --runs-pending; the home check
+      # builds them). Asked before the build reads any record, so a job that ends after that is counted. Main's runs
+      # alone, with the daily queue's role (as the aws job's), in this step alone; without DAILY_ROLE no town runs on
+      # AWS. A count that can't be had counts as towns still held: the page is built again, not left behind.
+      - name: Whether the daily queue's role is set
+        id: daily-set
+        env:
+          ROLE: ${{ secrets.DAILY_ROLE }}
+          ASKS: ${{ needs.plan.outputs.alert_only != 'true' && steps.records.outputs.read == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        run: echo "set=$([ "$ASKS" = true ] && [ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Daily queue credentials
+        id: daily-creds
+        if: ${{ steps.daily-set.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.DAILY_ROLE }}
+          role-session-name: daily-queue-${{ github.run_id }}-${{ github.job }}
+          aws-region: ${{ secrets.RECORDINGS_REGION }}
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Whether the daily queue still holds towns
+        id: daily-queue
+        if: ${{ steps.daily-set.outputs.set == 'true' }}
+        env:
+          CREDENTIALS: ${{ steps.daily-creds.outcome }}
+          QUEUE_KEY_ID: ${{ steps.daily-creds.outputs.aws-access-key-id }}
+          QUEUE_SECRET_KEY: ${{ steps.daily-creds.outputs.aws-secret-access-key }}
+          QUEUE_SESSION_TOKEN: ${{ steps.daily-creds.outputs.aws-session-token }}
+          QUEUE_REGION: ${{ secrets.RECORDINGS_REGION }}
+          DAILY_QUEUE_URL: ${{ secrets.DAILY_QUEUE_URL }}
+        run: |
+          pending=true
+          if [ "$CREDENTIALS" = success ] && held=$(python - <<'PY'
+          import os
+          import boto3
+          sqs = boto3.client("sqs", region_name=os.environ["QUEUE_REGION"], aws_access_key_id=os.environ["QUEUE_KEY_ID"],
+                             aws_secret_access_key=os.environ["QUEUE_SECRET_KEY"],
+                             aws_session_token=os.environ["QUEUE_SESSION_TOKEN"])
+          names = ["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"]
+          found = sqs.get_queue_attributes(QueueUrl=os.environ["DAILY_QUEUE_URL"], AttributeNames=names)["Attributes"]
+          print(sum(int(found[n]) for n in names))
+          PY
+          ); then
+            echo "The daily queue holds $held items."
+            [ "$held" = 0 ] && pending=false
+          else
+            echo "::warning::Whether the daily queue still holds towns couldn't be told: the status page is built again in an hour."
+          fi
+          echo "pending=$pending" >> "$GITHUB_OUTPUT"
+
       - name: Build the homepage
         if: needs.plan.outputs.alert_only != 'true' && (steps.records.outputs.read == 'true' || github.event_name == 'pull_request')
-        run: python scripts/build_home.py --out _home
+        env:
+          RUNS_PENDING: ${{ steps.daily-queue.outputs.pending == 'true' && 'true' || '' }}
+        run: python scripts/build_home.py --out _home ${RUNS_PENDING:+--runs-pending}
 
       # Every town's last daily run and data sources, from towns/*/data/run.json.
       - name: Build the status page
@@ -1538,10 +1621,11 @@ jobs:
         run: python scripts/build_status.py --out _home
 
       # One issue for every town that needs attention, rather than a failed run for each: updated after
-      # each run that fetches or publishes, and closed when every town is caught up. An edit sends no
+      # each run that fetches or publishes, and after a home check's refresh for the daily runs that ended on AWS
+      # since, and closed when every town is caught up. An edit sends no
       # email, so a comment names the towns that weren't in it before (none for one already listed).
       - name: Update the issue for towns that need attention
-        if: (needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && needs.plan.outputs.home_only != 'true' && github.event_name != 'pull_request'
+        if: ((needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && needs.plan.outputs.home_only != 'true' || needs.plan.outputs.refresh == 'true') && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
