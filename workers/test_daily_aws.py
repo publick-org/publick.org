@@ -786,6 +786,23 @@ class GiveUp(unittest.TestCase):
         self.assertRegex(script, r'= "\$PUBLICK_ENGINE_VERSION" \] &&\n\s+\{ ! not_older "\$head" \|\| later=\$head; \} &&'
                                  r'\n\s+moved=\$\(aws_py moved')
 
+    def test_the_run_is_named_to_the_engine_for_the_daily_writer_alone(self):
+        import re
+        import subprocess
+        script = (Path(__file__).parent / "daily-town.sh").read_text()
+        line = re.search(r"^\[ \"\$writer\" = daily \] && export TOWN_DATA_RUN=.*$", script, re.M).group(0)
+        # Before the run starts, so its steps have it.
+        self.assertLess(script.index(line), script.index("setsid python -m pipeline.network run"))
+
+        def given(writer: str) -> str:
+            program = (f'set -euo pipefail\nwriter={writer}\nAWS_BATCH_JOB_ID=job-1\n{line}\n'
+                       f'bash -c \'echo "${{TOWN_DATA_RUN:-}}"\'\n')
+            return subprocess.run(["bash", "-c", program], env={"PATH": d.os.environ["PATH"]}, capture_output=True,
+                                  text=True, check=True).stdout.strip()
+
+        self.assertEqual(given("daily"), "job-1")
+        self.assertEqual(given("publish"), "")
+
     def test_main_s_commit_is_kept_only_when_no_older_than_the_item_s(self):
         import re
         import subprocess
