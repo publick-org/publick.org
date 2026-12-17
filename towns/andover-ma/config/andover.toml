@@ -6,11 +6,10 @@
 # and minutes in its Agenda Center, each board in a category of its own, and
 # its Main Calendar lists their meetings with times and places. The School
 # Committee's meetings are on the school district's website (Apptegy): its
-# calendar feed gives their dates and times, and its document library the
-# minutes; its agendas are posted with each meeting's presentations on a page
-# the engine doesn't read yet, so its meetings are summarized from their
-# minutes and recordings. The town's media division records the meetings, on
-# its YouTube channel. The town takes service requests through its own
+# calendar feed gives their dates and times, its document library the
+# minutes, and its Presentations page each meeting's agenda, presentations and
+# recording ([page_meetings]). The town's media division records the
+# meetings, on its YouTube channel. The town takes service requests through its own
 # website, which publishes nothing, so the site has no 311 section. The state
 # sources (DLS, DESE, BLS, Census, the Subsidized Housing Inventory) are the
 # same as Malden's.
@@ -59,7 +58,7 @@ areas = "precincts"
 [[sections]]
 slug = "meetings"
 title = "Meetings"
-summary = "Every board and committee meeting on the town calendar and in its Agenda Center, and the School Committee's, with agendas, and minutes from July 2026 on. The School Committee's agendas are posted with its presentations on the school district's website, so its meetings are summarized from their minutes and recordings."
+summary = "Every board and committee meeting on the town calendar and in its Agenda Center, and the School Committee's, with agendas, and minutes from July 2026 on."
 status = "live"
 
 [[sections]]
@@ -108,6 +107,12 @@ governing_body = "Select Board"
 # The town's robots.txt asks every crawler to wait 10 seconds between
 # requests (Crawl-delay: 10): the engine's client reads it and waits that
 # long, so no request_delay is set here.
+# Regional bodies, not the town's, whose meetings the town lists: the Greater
+# Lawrence Sanitary District, the Greater Lawrence Technical School (GLTS),
+# the Merrimack Valley Planning Commission, MassHire Merrimack Valley's
+# workforce board, and CREST. Left out whichever of the town's sources lists
+# them.
+exclude_bodies = ["Greater Lawrence", "GLTS", "Merrimack Valley", "MassHire", "CREST"]
 
 # The town calendar, read month by month: the meetings the town lists before
 # their agendas are posted, with their times and places. Its other calendars
@@ -120,15 +125,12 @@ calendars = ["Main Calendar"]
 boards_only = true
 # Two of the town's bodies whose names have none of those words.
 include_pattern = 'Pesticide Use Working Group|Towle Fund'
-# Not the town's boards: the regional bodies whose meetings the town lists
-# (the Greater Lawrence Sanitary District, the Greater Lawrence Technical
-# School, the Merrimack Valley Planning Commission, MassHire Merrimack Valley,
-# CREST), as the Agenda Center's "State/Regional Meetings" are left out below;
-# and the School Committee's meetings and subcommittees ("ASC Regular
-# Meeting", "ASC Subcommittee on Finance"), read from the district's own
-# calendar feed ([ical_meetings]), and the schools' councils ("Doherty Middle
-# School: School Council Meeting"), as their Agenda Center category is.
-exclude_pattern = 'Greater Lawrence|\bGLTS\b|Merrimack Valley|MassHire|\bCREST\b|\bASC\b|Andover SC\b|School Council'
+# Not the town's boards' meetings here (the regional bodies are [meetings]
+# exclude_bodies): the School Committee's meetings and subcommittees ("ASC
+# Regular Meeting", "ASC Subcommittee on Finance"), read from the district's
+# own calendar feed ([ical_meetings]), and the schools' councils ("Doherty
+# Middle School: School Council Meeting"), as their Agenda Center category is.
+exclude_pattern = '\bASC\b|Andover SC\b|School Council'
 
 # The calendar's names for boards the Agenda Center names otherwise, so a
 # meeting on both is shown once; and the Agenda Center's "Council on Aging"
@@ -182,17 +184,29 @@ committees = [
   "School Committee Policy Subcommittee",
 ]
 
-# The School Committee's minutes, in the district's document library
-# (Apptegy): a folder a school year, named "SC Minutes SY: 2025-2026", which
-# the engine's folder of years doesn't read as a year, so the year's folder is
-# given itself. The 2025-2026 folder holds the fall of 2026's minutes too (to
-# October 2026); a new folder, when the district starts one, goes in
-# other_pages, read with this one.
+# The School Committee's documents, from the school district's website
+# (Apptegy). Its minutes are in the document library, in a folder a school
+# year ("SC Minutes SY: 2025-2026"), read from the folder of years; a new
+# year's folder is read when the district adds it. Its agendas, presentations
+# and recordings are on its Presentations page (other_pages), in a panel a
+# meeting titled with its date ("December 4, 2026"). The minutes' file names
+# say "SC", "Meeting", "Final" or "Minutes_" around the date
+# (name_ignore_pattern), so a meeting's files are kept as one. Its joint
+# meetings with the Select Board and Finance Committee ("TriBoard") are named
+# as the Agenda Center names them, and its subcommittees as its calendar does.
 [page_meetings]
-page_url = "https://www.aps1.net/documents/school-committee/meeting-minutes/school-committee-minutes/sc-minutes-sy%3A-2025-2026/18904158"
+page_url = "https://www.aps1.net/documents/school-committee/meeting-minutes/school-committee-minutes/18904148"
+other_pages = ["https://www.aps1.net/page/presentations"]
 source_name = "Andover Public Schools"
 since = "2026-07-01"
 body = "School Committee"
+name_ignore_pattern = '\bSC\b|\bmeetings?\b|\bfinal\b|\bminutes_'
+
+[page_meetings.bodies]
+"TriBoard" = "Tri-Board Meeting of the Finance Committee, School Committee & Select Board"
+"Tri-Board" = "Tri-Board Meeting of the Finance Committee, School Committee & Select Board"
+"Finance Subcommittee" = "School Committee Finance Subcommittee"
+"Policy Subcommittee" = "School Committee Policy Subcommittee"
 
 # Agenda and minutes PDFs live in the network's documents bucket, not in git
 # (see pipeline/documents.py for its keys or credentials).
@@ -237,24 +251,16 @@ since = "2026-12-15"
 # Board, the Zoning Board of Appeals, the Conservation Commission, the Finance
 # Committee, the Retirement Board, the Commission on Disability, the
 # historic district commissions, and the Select Board's joint meetings with
-# the Finance Committee and School Committee. Titles
-# name the board and the date ("Select Board - 12.7.2026", "Planning Board -
-# 12.8.2026").
+# the Finance Committee and School Committee. Titles name the board and the
+# date ("Select Board - 12.7.2026", "Planning Board - 12.8.2026"); the joint
+# meetings' ("Tri-Board Meeting - 12.02.2026") are named as the Agenda
+# Center's committees above name them (patterns).
 [[recordings.sources]]
 platform = "youtube"
 channel = "UCc2KxyCL9bnAOxCV-QJFnuQ"
 boards = "listed"
 
-# The same channel, for the Select Board's joint meetings with the Finance
-# Committee and School Committee, named as the Agenda Center's committees
-# above name them, which the channel titles "Tri-Board Meeting -
-# 12.02.2026". A video is kept once,
-# whichever source finds it.
-[[recordings.sources]]
-platform = "youtube"
-channel = "UCc2KxyCL9bnAOxCV-QJFnuQ"
-
-[recordings.sources.boards]
+[recordings.sources.patterns]
 "Tri-Board Meeting of the Finance Committee, School Committee & Select Board" = '\bTri-Board\b'
 
 # School district figures from the state's education data portal (DESE).
@@ -288,6 +294,7 @@ local_series = "LAUCS250146500000003"
 [freshness]
 sources = [
   { label = "Meetings (Agenda Center)", file = "meetings/status.json", max_days = 2 },
+  { label = "Meetings (School Committee documents)", file = "meetings/page_status.json", max_days = 2 },
 ]
 
 # The About page's "What this site doesn't cover": why there's no 311 section.

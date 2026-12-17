@@ -8,8 +8,7 @@
 # and lists a few bodies that post their documents elsewhere (the Retirement
 # Board, the Housing Authority). The School Committee's agendas and minutes are
 # on the school district's website (SharpSchool), as Google Docs linked from a
-# page for each meeting, which the engine doesn't read yet: its meetings are
-# listed from the city's calendar, and summarized from their recordings. Quincy
+# page for each meeting, read with the meetings' times ([page_meetings]). Quincy
 # Access Television (QATV) records the meetings, on its YouTube channel. The
 # city takes service requests through its own request system, which publishes
 # nothing, so the site has no 311 section. The state sources (DLS, DESE, BLS,
@@ -57,7 +56,7 @@ official_site = "https://www.quincyma.gov"
 [[sections]]
 slug = "meetings"
 title = "Meetings"
-summary = "When the City Council, its committees, the School Committee, and the city's boards and commissions meet, with agendas, and minutes from July 2026 on. The School Committee's agendas and minutes are on the school district's website, so its meetings are summarized from their recordings."
+summary = "When the City Council, its committees, the School Committee, and the city's boards and commissions meet, with agendas, and minutes from July 2026 on."
 status = "live"
 
 [[sections]]
@@ -130,9 +129,15 @@ boards = [
 # & Minutes" pages: about 45 pages, found on the site's two lists of them
 # (index), the boards' and the City Council's. Each run reads the lists too,
 # and a board's page the city adds there is read from then on, named as the
-# list names it, and warned of once. The lists' links to other sites (Norfolk
-# County's bodies, Quincy College, the Housing Authority, QCAP, the School
-# Committee) aren't read: the reader follows only the city's own pages.
+# list names it, and warned of once. The City Council's list is the council's
+# own, so the committees on it are named as the council's ("Finance Committee"
+# there is the "City Council Finance Committee", as the calendar names it), as
+# is its Joint Convention; its Special Permit Granting Authority keeps its own
+# name. Every board the two lists link is the city's, by the name the list
+# gives it ("Board of Library Trustees", "Forestry Tree Hearings"), but for
+# the three regional bodies in skip_pages. The lists' links to other sites
+# (Norfolk County's bodies, Quincy College, the Housing Authority, QCAP, the
+# School Committee) aren't read: the reader follows only the city's own pages.
 [revize_meetings]
 site_url = "https://www.quincyma.gov"
 source_name = "City of Quincy"
@@ -151,29 +156,11 @@ skip_pages = [
   "government/agendas___minutes/metro_boston_homeland_security.php",
 ]
 
-# Pages named otherwise than their lists name them: the council's committees
-# as the council's (the list says "Finance Committee"), the Community
-# Preservation Committee and the Local Emergency Planning Committee by their
-# full names, as the calendar and the page's heading give them.
+# Pages named otherwise than their lists name them: the Community Preservation
+# Committee and the Local Emergency Planning Committee by their full names, as
+# the calendar and the page's heading give them ("Community Preservation",
+# "LEPC" on the list).
 [revize_meetings.boards]
-"City Council" = "government/elected_officials/city_council/council_agendas___minutes/city_council.php"
-"City Council Community Engagement Committee" = "government/elected_officials/city_council/council_agendas___minutes/community_engagement_committee.php"
-"City Council Downtown and Economic Growth Committee" = "government/elected_officials/city_council/council_agendas___minutes/downtown___economic_growth_committee.php"
-"City Council Education Committee" = "government/elected_officials/city_council/council_agendas___minutes/education_committee.php"
-"City Council Environmental and Public Health Committee" = "government/elected_officials/city_council/council_agendas___minutes/environmental___public_health_committee.php"
-"City Council Finance Committee" = "government/elected_officials/city_council/council_agendas___minutes/finance_committee.php"
-"City Council Housing Committee" = "government/elected_officials/city_council/council_agendas___minutes/housing_committee.php"
-"City Council Library and Historic Places Committee" = "government/elected_officials/city_council/council_agendas___minutes/library___historic_places_committee.php"
-"City Council Muni-Tech Information Management Committee" = "government/elected_officials/city_council/council_agendas___minutes/muni-tech_information_management_committee.php"
-"City Council Ordinance Committee" = "government/elected_officials/city_council/council_agendas___minutes/ordinance_committee.php"
-"City Council Oversight Committee" = "government/elected_officials/city_council/council_agendas___minutes/oversight_committee.php"
-"City Council Park and Recreation Committee" = "government/elected_officials/city_council/council_agendas___minutes/park___recreation_committee.php"
-"City Council Public Buildings Committee" = "government/elected_officials/city_council/council_agendas___minutes/public_buildings_committee.php"
-"City Council Public Safety Committee" = "government/elected_officials/city_council/council_agendas___minutes/public_safety_committee.php"
-"City Council Public Works Committee" = "government/elected_officials/city_council/council_agendas___minutes/public_works_committee.php"
-"City Council Rules Committee" = "government/elected_officials/city_council/council_agendas___minutes/rules_committee.php"
-"City Council Senior Citizens Committee" = "government/elected_officials/city_council/council_agendas___minutes/senior_citizens_committee.php"
-"City Council Veterans Services Committee" = "government/elected_officials/city_council/council_agendas___minutes/veterans_services_committee.php"
 "Community Preservation Committee" = "government/agendas___minutes/community_preservation.php"
 "Local Emergency Planning Committee" = "government/agendas___minutes/lepc.php"
 
@@ -181,11 +168,9 @@ skip_pages = [
 # place, and for the bodies with no Agendas & Minutes page on the city's site
 # (the Retirement Board and the Housing Authority link their own sites). The
 # School Committee's calendar lists its meetings and subcommittees' from
-# January 2027 on; their agendas and minutes are on the district's site,
-# which isn't read. (The district's page of the year's dates,
-# /school_committee/2026-2027_school_committee_meeting_calendar, has the
-# fall's too, but its address changes each school year, and the city's
-# calendar has the dates ahead.) Left out: Elder Services, the Thomas Crane Library, Special Events, the Health
+# January 2027 on, with their times; their agendas and minutes, and the fall
+# of 2026's meetings, are read from the district's site ([page_meetings]).
+# Left out: Elder Services, the Thomas Crane Library, Special Events, the Health
 # Department and "City of Quincy" (events, early voting, ceremonies), and
 # Quincy College's (its board's documents are on the college's site).
 [revize_calendar_meetings]
@@ -249,6 +234,32 @@ exclude_pattern = '^Mass ?Hire|^South Shore Home|Neighborhood Workshop|^Public H
 "Veterans Services Committee" = "City Council Veterans Services Committee"
 "Affordable Housing Trust" = "Affordable Housing Trust Committee"
 # The School Committee's subcommittees, as its members page names them.
+"Athletics & Wellness" = "School Committee Athletics and Wellness Subcommittee"
+"Budget, Finance & Audit" = "School Committee Budget, Finance and Audit Subcommittee"
+"Equity, Diversity & Inclusion" = "School Committee Equity, Diversity and Inclusion Subcommittee"
+"Facilities, Transportation & Security" = "School Committee Facilities, Transportation and Security Subcommittee"
+"Policy Subcommittee" = "School Committee Policy Subcommittee"
+"Special Education Subcommittee" = "School Committee Special Education Subcommittee"
+"Teaching & Learning" = "School Committee Teaching and Learning Subcommittee"
+
+# The School Committee's meetings, agendas and minutes, from Quincy Public
+# Schools' website (SharpSchool): its Agendas and Minutes page has a page a
+# school year, and under it a page a meeting ("November 18, 2026 School
+# Committee Meeting"), giving its time and linking its agenda and minutes
+# (Google Docs) and its recording. Every page of the site links the pages
+# under it, so one request lists them; each meeting's page is read once, and
+# again while its minutes aren't posted (child_pages). A meeting's page may
+# carry a subcommittee's meeting that evening too, its links labelled with
+# its name ("Policy Subcommittee Meeting Agenda"), named as the calendar names
+# the subcommittees.
+[page_meetings]
+page_url = "https://www.quincypublicschools.com/school_committee/agendas_and_minutes"
+source_name = "Quincy Public Schools"
+since = "2026-07-01"
+body = "School Committee"
+child_pages = true
+
+[page_meetings.bodies]
 "Athletics & Wellness" = "School Committee Athletics and Wellness Subcommittee"
 "Budget, Finance & Audit" = "School Committee Budget, Finance and Audit Subcommittee"
 "Equity, Diversity & Inclusion" = "School Committee Equity, Diversity and Inclusion Subcommittee"
@@ -341,6 +352,7 @@ local_series = "LAUCT255574500000003"
 sources = [
   { label = "Meetings (city calendar)", file = "meetings/revize_calendar_status.json", max_days = 2 },
   { label = "Agendas and minutes (city website)", file = "meetings/revize_status.json", max_days = 2 },
+  { label = "School Committee (district website)", file = "meetings/page_status.json", max_days = 2 },
 ]
 
 # The About page's "What this site doesn't cover": why there's no 311 section.
