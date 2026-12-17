@@ -10,11 +10,16 @@ each town's recordings_status.json from the town data bucket, as its job pushed 
 transcribed something, comma-separated, to the step's `transcribed` output. A job that failed, or that didn't end in
 time, fails the command, after the others are read; its log is in the queue's log group under the stream named.
 
+With --when-due (a run the network's scheduler started, which names no towns), a town is submitted only when its
+last run's recordings_status.json, in the town data bucket, says it's due (due()): its next_due has come (the engine's
+pipeline/fetch_recordings.py writes when its next run has something likely to do), or its last run was DAILY or more
+ago, or there's no status to tell, or none that reads.
+
 Run with the engine on PYTHONPATH (it reads each town's config and its place in the bucket through the engine),
 PUBLICK_NETWORK_DIR naming this repository's checkout, and AWS credentials that may submit, list and describe the
 jobs, describe the images, and read the towns' recordings status (TOWN_DATA_BUCKET, TOWN_DATA_REGION).
 
-    python workers/recordings_aws.py --towns lowell-ma,salem-ma --commit SHA --hours 4 [--find-only]
+    python workers/recordings_aws.py --towns lowell-ma,salem-ma --commit SHA --hours 4 [--find-only] [--when-due]
                                      [--again town:id ...] [--redo town:id ...] [--wait-hours 5]
 """
 
@@ -25,7 +30,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # Jobs described in one request, at most (Batch's DescribeJobs).
@@ -35,6 +40,12 @@ ACTIVE = ("SUBMITTED", "PENDING", "RUNNABLE", "STARTING", "RUNNING")
 PREFIX = "recordings-"
 # Past a job's hours: its pull, its push, and an attempt retried after its instance was stopped.
 JOB_MARGIN_HOURS = 1.0
+
+
+# A town is run at least this long after its last run, due or not: each run lists every recording of its window, so
+# one a day finds what next_due can't foresee (a meeting listed since, a recording posted days after its meeting).
+# Under a day, so a town run at one of the day's runs is run again at the same one the next day, not the one after.
+DAILY = timedelta(hours=20)
 
 
 def job_name(town: str, started: datetime) -> str:
@@ -175,6 +186,35 @@ def bucket_status(network: Path):
     return read
 
 
+def due(status, now: datetime) -> bool:
+    """Whether a town's run is due, by its last run's recordings_status.json (None where it has none): its next_due
+    has come, or its last run was DAILY or more ago. Due where the status doesn't say (none, an engine that doesn't
+    write next_due, a time that doesn't read)."""
+    try:
+        if not isinstance(status, dict) or "next_due" not in status:
+            return True
+        if now - datetime.fromisoformat(status["updated_at"]) >= DAILY:
+            return True
+        return status["next_due"] is not None and datetime.fromisoformat(status["next_due"]) <= now
+    except (KeyError, TypeError, ValueError):
+        return True
+
+
+def due_towns(towns: list[str], now: datetime, read_status) -> tuple[list[str], list[str], dict[str, str]]:
+    """The towns whose run is due (due()), and those not; and the towns whose status couldn't be read, with why,
+    which are due."""
+    todo, idle, unread = [], [], {}
+    for town in towns:
+        try:
+            status = read_status(town)
+        except (Exception, SystemExit) as e:  # read_config stops at a bad config with SystemExit.
+            unread[town] = str(e) or type(e).__name__
+            todo.append(town)
+            continue
+        (todo if due(status, now) else idle).append(town)
+    return todo, idle, unread
+
+
 def failure(job: dict) -> str:
     reason = f": {job['statusReason']}" if job.get("statusReason") else ""
     stream = (job.get("container") or {}).get("logStreamName")
@@ -187,6 +227,8 @@ def main() -> int:
     parser.add_argument("--commit", required=True, help="the commit the jobs check out")
     parser.add_argument("--hours", type=float, default=4.0)
     parser.add_argument("--find-only", action="store_true")
+    parser.add_argument("--when-due", action="store_true",
+                        help="submit only the towns whose last run's status says they're due")
     parser.add_argument("--again", action="append", default=[], metavar="TOWN:ID")
     parser.add_argument("--redo", action="append", default=[], metavar="TOWN:ID")
     parser.add_argument("--wait-hours", type=float, default=5.0, help="how long to wait for the jobs to end")
@@ -213,6 +255,13 @@ def main() -> int:
     for town in sorted(running & set(towns)):
         print(f"::notice::{town}: its recordings job from an earlier run is still going; left to it.")
     todo = [t for t in towns if t not in running]
+    read_status = bucket_status(Path(os.environ["PUBLICK_NETWORK_DIR"]))
+    if args.when_due:
+        todo, idle, unread = due_towns(todo, started, read_status)
+        for town, why in unread.items():
+            print(f"::warning::{town}: its recordings status couldn't be read, so it's run: {why}")
+        print(f"Due: {', '.join(todo) or 'none'}")
+        print(f"Not due (nothing likely to do since their last run): {', '.join(idle) or 'none'}")
     ids, failed = submit(batch, todo, args.commit, args.hours, args.find_only, args.again, args.redo, queue,
                          os.environ["RECORDINGS_JOB_DEFINITION"], started)
     jobs = wait(batch, ids, deadline)
@@ -220,7 +269,7 @@ def main() -> int:
         if jobs.get(town, {}).get("status") != "SUCCEEDED":
             failed[town] = f"job {ids[town]} {failure(jobs.get(town, {}))}"
 
-    new, unread = transcribed(list(ids), started, bucket_status(Path(os.environ["PUBLICK_NETWORK_DIR"])))
+    new, unread = transcribed(list(ids), started, read_status)
     for town, why in failed.items():
         print(f"::error::{town}: its recordings on AWS: {why}")
     for town, why in unread.items():

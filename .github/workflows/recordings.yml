@@ -39,6 +39,10 @@
 # towns whose job transcribed something are updated as the others are. Without
 # RECORDINGS_ROLE, RECORDINGS_REGION, RECORDINGS_QUEUE, RECORDINGS_JOB_DEFINITION,
 # ENGINE_IMAGE_REPOSITORY and TOWN_DATA_BUCKET, such a town fails the run.
+# In a run that names no towns (the scheduler's), such a town is submitted only
+# when its last run's recordings_status.json says it's due, or that run was
+# most of a day ago (workers/recordings_aws.py --when-due): a run that names
+# towns, or sends recordings back, or only finds, runs each town it gives.
 name: Recordings
 
 on:
@@ -46,7 +50,7 @@ on:
   workflow_dispatch:
     inputs:
       towns:
-        description: Town folders, comma-separated (empty for every town with [recordings])
+        description: Town folders, comma-separated (empty for every town with [recordings]; on AWS, those due)
         type: string
         default: ""
       hours:
@@ -792,6 +796,8 @@ jobs:
           TOWNS: ${{ needs.plan.outputs.aws }}
           HOURS: ${{ inputs.hours || '4' }}
           FIND_ONLY: ${{ inputs.find_only && '--find-only' || '' }}
+          # A run that names no towns, sends none back and transcribes: only the towns that are due.
+          WHEN_DUE: ${{ inputs.towns == '' && inputs.again == '' && inputs.redo == '' && !inputs.find_only && '--when-due' || '' }}
           AGAIN: ${{ inputs.again }}
           REDO: ${{ inputs.redo }}
           RECORDINGS_QUEUE: ${{ secrets.RECORDINGS_QUEUE }}
@@ -819,7 +825,7 @@ jobs:
           # At most 5.25, so the towns' statuses are read and written out inside the job's timeout.
           wait=$(python3 -c "print(min($HOURS + 1, 5.25))")
           python "$GITHUB_WORKSPACE/workers/recordings_aws.py" --towns "$towns" --commit "$COMMIT" --hours "$HOURS" \
-            --wait-hours "$wait" $FIND_ONLY "${sent[@]}"
+            --wait-hours "$wait" $FIND_ONLY $WHEN_DUE "${sent[@]}"
 
   # A run the scheduler started that failed: an issue, or a comment on the one open for the same cause
   # (.github/scripts/run-failed.sh). GitHub emails a failed run's notice to whoever started it, and the
