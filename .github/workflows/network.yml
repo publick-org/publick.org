@@ -1508,6 +1508,13 @@ jobs:
           aws-region: ${{ secrets.TOWN_DATA_REGION }}
           mask-aws-account-id: true
 
+      # The steps below each read the run records of every town kept in the bucket alone. The first to read them all
+      # keeps them in this file for the job, and the others read it rather than the bucket (the engine's
+      # network.stored_records()), so each town's are read once a job, not once a step. Nothing in this job writes a
+      # run record. An engine without it reads the bucket in each step, as before.
+      - name: Read the towns' run records once a job
+        run: echo "PUBLICK_RUN_RECORDS=$RUNNER_TEMP/run-records.json" >> "$GITHUB_ENV"
+
       # Whether the run records of every town kept in the bucket alone can be read here: without them, those towns'
       # folders have none, and the homepage, the status page and the issues below would show each as never
       # updated. When any can't be, neither page is published (the last ones stay up; a pull request still builds
