@@ -5,23 +5,23 @@ their items sent after each state's coverage job, and each item's run made ready
     dispatch  (workers/coverage-state.sh, after the state's coverage job) The state's archive-only towns, from
               archive-towns/<st>.json, which the coverage job writes, each put on the archive-only queue
               (ARCHIVE_ONLY_QUEUE_URL) as an item {"kind": "archive-only", "town": "<st>-<geoid>", "state", "geoid",
-              "entry", "commit", "run", "not_before"}, largest first, in the town's own message group, marked queued in
+              "entry", "commit", "run", "first_sent"}, largest first, in the town's own message group, marked queued in
               the daily table as archive_aws.py's are. That queue yields to the archive's (the feeder starts none of
               its jobs while archive.fifo has a town waiting), so the towns with sites are archived first. entry is the
               town's entry in the list, so its job needn't read the state's whole list. Sends nothing while
-              switches.json's archive_only isn't true, nor in the daily runs' hours (ARCHIVE_QUIET_FROM to
-              ARCHIVE_QUIET_UNTIL, minutes of the UTC day, the job's settings, as the feeder keeps the archive out of
-              them). Each item is fed no earlier than the next NOT_BEFORE (UTC). Not sent: a town whose config is
-              kept as none (below) and still fresh; and a town whose last run caught up (its archive had nothing more
-              to do then) less than RUN_EVERY_DAYS ago, spread by its geoid. A town's item still queued or running
-              isn't sent again; a site's town is never in the list (the coverage job leaves out a town with a site, or
-              that had one), and its item names its folder, never <st>-<geoid>, so no town is sent twice.
+              switches.json's archive_only doesn't switch the state on (switched_on()). Its items are fed at any
+              hour: the feeder stops archive-only jobs when the daily runs need their slots. Not sent: a town whose
+              config is kept as none (below) and still fresh; and a town whose last run caught up (its archive had
+              nothing more to do then) less than RUN_EVERY_DAYS ago, spread by its geoid. A town's item still queued or
+              running isn't sent again; a site's town is never in the list (the coverage job leaves out a town with a
+              site, or that had one), and its item names its folder, never <st>-<geoid>, so no town is sent twice.
     prepare   (workers/archive-town.sh, for such an item) The run's folder under OUT: towns/<slug>/config/<slug>.toml,
               its config; towns/<slug>/data/meetings/meetings.json, an empty store; entry.json, the town's entry, its
               sources switched off since it was sent added to its off; and verify.json, its last check, where it has
               one that's this town's, of the format the engine reads. Not run (exit 4) when switches.json no longer
-              turns archive-only towns on, or switches the town off. A town that's had a site since it was sent runs
-              once more as it was sent (under its own prefix), and isn't sent again: the next list leaves it out. The
+              turns its state's archive-only towns on, or switches the town off. A town that's had a site since it
+              was sent runs once more as it was sent (under its own prefix), and isn't sent again by dispatch: the
+              next list leaves it out (again may send it for a few days more while it's backfilling). The
               config is the one kept at archive-config/<st>/<geoid>.json while it was written for the same entry (its
               website, sources and those switched off) and the same engine code that writes configs
               (pipeline/archive_only.py and new_town.py, config_code()), and is younger than CONFIG_DAYS (spread over
@@ -33,6 +33,11 @@ their items sent after each state's coverage job, and each item's run made ready
               verify/<st>/<geoid>.json, where it differs from the one kept; and, where the run wrote its summary
               (summary.json: document_archive --summary), when it ran and whether it caught up (more_now false),
               kept with the town's config for dispatch.
+    again     (workers/archive-town.sh, after a whole run, once its item is finished) A town still backfilling (the
+              run's summary: more to download now, some downloaded, no error) sent its next item at once, in place
+              of waiting for its state's next coverage job: the same item, its attempt counted, marked queued. Not
+              while its state or the town is switched off, nor after AGAIN_DAYS from its first send (its commit
+              must stay within the job command's fifteen days); its state's next coverage job sends it then.
 
 Run dispatch with credentials that may read the coverage bucket, send to the queue, write the daily table and
 describe the images; prepare and finish with the archive job's role.
@@ -48,7 +53,7 @@ import re
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -57,9 +62,10 @@ import daily_aws  # noqa: E402
 
 KIND = "archive-only"
 LIST, CONFIGS, VERIFY, SWITCHES = "archive-towns", "archive-config", "verify", "switches.json"
-# Minutes of the UTC day: no send while the daily runs have the job queue (the job's ARCHIVE_QUIET_FROM and
-# ARCHIVE_QUIET_UNTIL, else these), and no item fed before archive.yml's nightly sends.
-QUIET_FROM, QUIET_UNTIL, NOT_BEFORE = 7 * 60 + 35, 14 * 60 + 35, 4 * 60 + 15
+# How long after its first send a town's item is sent again by its own run (again()): the archive job command takes
+# a commit of main's last fifteen days, an item may wait up to the queue's seven, and the commit its state's coverage
+# job sent may be a few days old already (main's head when that job started).
+AGAIN_DAYS = 5
 CONFIG_DAYS, CONFIG_SPREAD_DAYS, NO_CONFIG_DAYS, CONFIG_SECONDS = 30, 7, 7, 900
 # A town whose last run caught up is sent again after this many days (and up to RUN_SPREAD_DAYS more, by its geoid).
 RUN_EVERY_DAYS, RUN_SPREAD_DAYS = 7, 3
@@ -90,23 +96,6 @@ class Bucket:
         self.client.put_object(Bucket=self.name, Key=key, Body=body, ContentType="application/json")
 
 
-def quiet(now: float, env=os.environ) -> bool:
-    """Whether now is in the daily runs' hours, the window wrapping past midnight where it does."""
-    start = int(env.get("ARCHIVE_QUIET_FROM") or QUIET_FROM)
-    end = int(env.get("ARCHIVE_QUIET_UNTIL") or QUIET_UNTIL)
-    minute = int(now // 60) % (24 * 60)
-    return start <= minute < end if start <= end else minute >= start or minute < end
-
-
-def not_before(now: float) -> int:
-    """The next NOT_BEFORE of the UTC day, from now."""
-    day = datetime.fromtimestamp(now, timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    at = day + timedelta(minutes=NOT_BEFORE)
-    if at.timestamp() <= now:
-        at += timedelta(days=1)
-    return int(at.timestamp())
-
-
 def switches(bucket: Bucket) -> dict:
     body = bucket.get(SWITCHES)
     try:
@@ -116,9 +105,10 @@ def switches(bucket: Bucket) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-def switched_on(found: dict) -> bool:
-    """Whether the switches turn archive-only towns' runs on: only a true value does."""
-    return found.get("archive_only") is True
+def switched_on(found: dict, state: str) -> bool:
+    """Whether the switches turn the state's archive-only towns' runs on: true (every state), or a list naming it."""
+    on = found.get("archive_only")
+    return on is True or (isinstance(on, list) and state in on)
 
 
 def listing(bucket: Bucket, state: str) -> list[dict]:
@@ -135,7 +125,7 @@ def listing(bucket: Bucket, state: str) -> list[dict]:
 
 def item_for(state: str, town: dict, commit: str, run: str, now: float) -> dict:
     return {"kind": KIND, "town": f"{state}-{town['geoid']}", "commit": commit, "run": run, "state": state,
-            "geoid": town["geoid"], "entry": town, "not_before": not_before(now)}
+            "geoid": town["geoid"], "entry": town, "first_sent": int(now)}
 
 
 def config_code(engine: Path) -> str:
@@ -221,11 +211,8 @@ def dispatch(state: str, commit: str, run: str, bucket: Bucket, sqs, table, ecr,
              now=None) -> int:
     now = now or time.time()
     found = switches(bucket)
-    if not switched_on(found):
-        print("Archive-only towns aren't switched on (switches.json archive_only): nothing sent.")
-        return 0
-    if quiet(now, env):
-        print("The daily runs have the job queue now: nothing sent; the state's next coverage job sends them.")
+    if not switched_on(found, state):
+        print(f"Archive-only towns aren't switched on in {state} (switches.json archive_only): nothing sent.")
         return 0
     code = config_code(engine)
     towns, resting = [], {}
@@ -285,7 +272,7 @@ def prepare(item: dict, bucket: Bucket, root: Path, out: Path, engine: Path, now
     state, geoid = item["state"], item["geoid"]
     found = switches(bucket)
     off = found.get("off") if isinstance(found.get("off"), dict) else {}
-    if not switched_on(found) or geoid in off:
+    if not switched_on(found, state) or geoid in off:
         print(f"{state}-{geoid}: switched off since it was sent: not run.", file=sys.stderr)
         return 4, None
     town = with_off(dict(item["entry"]), found)
@@ -359,6 +346,34 @@ def finish(item: dict, bucket: Bucket, out: Path, now=None) -> bool:
                   file=sys.stderr)
 
 
+def again(item: dict, bucket: Bucket, out: Path, sqs, table, queue: str, now=None) -> bool:
+    """The town's next item sent, where its run left it still backfilling (the module's docstring); whether it was."""
+    now = now or time.time()
+    try:
+        summary = json.loads((out / "summary.json").read_text())
+    except (OSError, ValueError):
+        return False
+    found = switches(bucket)
+    off = found.get("off") if isinstance(found.get("off"), dict) else {}
+    first = item.get("first_sent")
+    if (not isinstance(summary, dict) or summary.get("more_now") is not True or summary.get("errors")
+            or not isinstance(summary.get("archived"), int) or summary["archived"] <= 0
+            or not switched_on(found, item["state"]) or item["geoid"] in off
+            or not isinstance(first, (int, float)) or now - first > AGAIN_DAYS * 86400):
+        return False
+    new = dict(item, attempt=int(item.get("attempt") or 0) + 1)
+    new.pop("not_before", None)
+    if not daily_aws.mark_queued(table, new, now, archive_aws.QUEUED_HOURS):
+        return False
+    if daily_aws.send(sqs, queue, [new]):
+        try:
+            daily_aws.unmark(table, new)
+        except Exception:  # botocore's errors: the mark runs out by itself, as dispatch's
+            pass
+        return False
+    return True
+
+
 def _save_check(item: dict, bucket: Bucket, out: Path) -> bool:
     path = out / "verify.json"
     if not path.exists():
@@ -390,7 +405,7 @@ def main() -> int:
     d.add_argument("--commit", required=True)
     d.add_argument("--run", required=True)
     d.add_argument("--engine", type=Path, default=Path("/engine"))
-    for name in ("prepare", "finish"):
+    for name in ("prepare", "finish", "again"):
         p = sub.add_parser(name)
         p.add_argument("--out", required=True, type=Path)
         if name == "prepare":
@@ -413,6 +428,11 @@ def main() -> int:
         if slug:
             print(f"SLUG={slug}")
         return status
+    if args.command == "again":
+        sent = again(item, bucket, args.out, boto3.client("sqs", config=config), daily_aws.daily_table(),
+                     os.environ["QUEUE_URL"])
+        print(f"{item['town']}: {'its next item sent' if sent else 'not sent again'}.")
+        return 0
     finish(item, bucket, args.out)
     return 0
 

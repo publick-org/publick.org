@@ -18,8 +18,7 @@
 # job once they're sent.
 #
 # Given by the job: ITEM ({"commit", "state"}), COVERAGE_BUCKET and DOCUMENTS_BUCKET (the job definition's), and the
-# job's role; for the archive-only towns' sends, ARCHIVE_ONLY_QUEUE_URL, DAILY_TABLE, ENGINE_IMAGE_REPOSITORY,
-# ARCHIVE_QUIET_FROM and ARCHIVE_QUIET_UNTIL (the feeder's window for the archive, minutes of the UTC day) and
+# job's role; for the archive-only towns' sends, ARCHIVE_ONLY_QUEUE_URL, DAILY_TABLE, ENGINE_IMAGE_REPOSITORY and
 # AWS_BATCH_JOB_ID.
 set -euo pipefail
 
