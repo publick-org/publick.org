@@ -13,7 +13,7 @@ import archive_only_aws as o  # noqa: E402
 from test_archive_aws import Sqs  # noqa: E402
 from test_daily_aws import Table  # noqa: E402
 
-# 2026-12-15 at 01:00 UTC: outside the daily runs' hours.
+# 2026-12-15 at 01:00 UTC.
 NIGHT = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc).timestamp()
 ENV = {"ARCHIVE_ONLY_QUEUE_URL": "https://sqs/archive-only.fifo", "ENGINE_IMAGE_REPOSITORY": "x/engine",
        "ENGINE_VERSION": "1.2.3"}
@@ -83,17 +83,25 @@ def dispatch(b, sqs=None, table=None, now=NIGHT):
 
 
 class Dispatch(unittest.TestCase):
-    def test_off_unless_the_switch_is_true(self):
-        for on in (False, "true", None):
+    def test_off_unless_the_switch_is_true_or_names_the_state(self):
+        for on in (False, "true", None, ["ri", "ma"], "vt", []):
             status, sqs, _ = dispatch(bucket(on=on))
-            self.assertEqual((status, sqs.sent), (0, []))
+            self.assertEqual((status, sqs.sent), (0, []), on)
+        for on in (True, ["vt"], ["ri", "vt"]):
+            status, sqs, _ = dispatch(bucket(on=on))
+            self.assertEqual(len(sqs.sent), 2, on)
         status, sqs, _ = dispatch(o.Bucket(S3({"archive-towns/vt.json": listing(town("5003175", "barre-vt"))}), "c"))
         self.assertEqual(sqs.sent, [])
 
-    def test_nothing_while_the_daily_runs_have_the_queue(self):
+    def test_sent_at_any_hour_to_be_fed_at_once(self):
+        # The feeder stops archive-only jobs when the daily runs need their slots: nothing waits for a time of day.
         morning = datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc).timestamp()
         status, sqs, _ = dispatch(bucket(), now=morning)
-        self.assertEqual((status, sqs.sent), (0, []))
+        self.assertEqual(status, 0)
+        bodies = [json.loads(e["MessageBody"]) for _, e in sqs.sent]
+        self.assertEqual(len(bodies), 2)
+        self.assertFalse(any("not_before" in b for b in bodies))
+        self.assertEqual({b["first_sent"] for b in bodies}, {int(morning)})
 
     def test_a_town_kept_as_having_no_config_isnt_sent_while_that_stands(self):
         b = bucket()
@@ -114,17 +122,11 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(bodies[0]["state"], "vt")
         self.assertEqual(bodies[0]["geoid"], "5061225")
         self.assertEqual(bodies[0]["entry"]["slug"], "rutland-city-vt")
-        after = datetime(2026, 12, 15, 4, 15, tzinfo=timezone.utc).timestamp()
-        self.assertEqual({b["not_before"] for b in bodies}, {after})
         self.assertEqual([e["MessageGroupId"] for _, e in sqs.sent], ["vt-5061225:archive-only",
                                                                          "vt-5003175:archive-only"])
         # Sent again the same night, nothing goes twice: each is still queued.
         status, again, _ = dispatch(bucket(), table=table)
         self.assertEqual(again.sent, [])
-
-    def test_not_before_is_the_next_one(self):
-        late = datetime(2026, 12, 15, 5, 0, tzinfo=timezone.utc).timestamp()
-        self.assertEqual(o.not_before(late), datetime(2026, 12, 16, 4, 15, tzinfo=timezone.utc).timestamp())
 
     def test_a_list_of_another_state_or_format_is_refused(self):
         b = o.Bucket(S3({"switches.json": b'{"archive_only": true}',
@@ -268,11 +270,10 @@ class Runs(unittest.TestCase):
         prepare(b, Path(tempfile.mkdtemp()), NIGHT + 86400, run, engine=engine_dir("v3"))
         self.assertIn("ran_at", json.loads(b.client.objects["archive-config/vt/5003175.json"]))
 
-    def test_the_quiet_hours_come_from_the_job_and_may_wrap_midnight(self):
-        at = datetime(2026, 12, 15, 23, 30, tzinfo=timezone.utc).timestamp()
-        self.assertFalse(o.quiet(at, {}))
-        self.assertTrue(o.quiet(at, {"ARCHIVE_QUIET_FROM": "1380", "ARCHIVE_QUIET_UNTIL": "60"}))
-        self.assertFalse(o.quiet(at - 3 * 3600, {"ARCHIVE_QUIET_FROM": "1380", "ARCHIVE_QUIET_UNTIL": "60"}))
+    def test_a_state_switched_off_since_the_send_isnt_run(self):
+        run, _ = engine(0, "[town]\n")
+        self.assertEqual(prepare(bucket(on=["ri"]), Path(tempfile.mkdtemp()), run=run), (4, None))
+        self.assertEqual(prepare(bucket(on=["vt"]), Path(tempfile.mkdtemp()), run=run)[0], 0)
 
     def test_a_kept_config_stands_across_engine_releases_that_dont_change_its_code(self):
         b = bucket()
@@ -312,6 +313,61 @@ class Runs(unittest.TestCase):
         second = o.config_code(root)
         (root / "pipeline" / "unrelated.py").write_text("y")
         self.assertEqual(o.config_code(root), second)
+
+
+class Again(unittest.TestCase):
+    """A town still backfilling after a whole run: its next item sent by the run (again())."""
+
+    URL = "https://sqs/archive-only.fifo"
+
+    def run_again(self, summary, item=None, b=None, now=NIGHT + 3600, sqs=None, table=None):
+        out = Path(tempfile.mkdtemp())
+        if summary is not None:
+            (out / "summary.json").write_text(json.dumps(summary))
+        sqs, table = sqs or Sqs(), table or Table()
+        item = item or dict(ITEM, first_sent=int(NIGHT))
+        sent = o.again(item, b or bucket(), out, sqs, table, self.URL, now=now)
+        return sent, sqs, table
+
+    BACKFILLING = {"more_now": True, "archived": 40, "errors": []}
+
+    def test_sent_again_with_its_attempt_counted(self):
+        sent, sqs, table = self.run_again(self.BACKFILLING)
+        self.assertTrue(sent)
+        [(url, entry)] = sqs.sent
+        body = json.loads(entry["MessageBody"])
+        self.assertEqual((url, body["attempt"], body["first_sent"], body["commit"]), (self.URL, 1, int(NIGHT), COMMIT))
+        self.assertEqual(entry["MessageGroupId"], "vt-5003175:archive-only")
+        self.assertIn("queued:vt-5003175:archive-only", table.items)
+        # Its next run's item: counted again, so its id differs from the last.
+        sent, again, _ = self.run_again(self.BACKFILLING, item=body)
+        self.assertEqual(json.loads(again.sent[0][1]["MessageBody"])["attempt"], 2)
+        self.assertNotEqual(again.sent[0][1]["MessageDeduplicationId"], entry["MessageDeduplicationId"])
+
+    def test_not_sent_when_its_run_left_nothing_to_go_on_with(self):
+        for summary in (None, {"more_now": False, "archived": 40, "errors": []},
+                        {"more_now": True, "archived": 0, "errors": []},
+                        {"more_now": True, "archived": 40, "errors": ["The search file could not be built"]},
+                        {"more_now": True, "errors": []}, ["not a summary"]):
+            sent, sqs, _ = self.run_again(summary)
+            self.assertEqual((sent, sqs.sent), (False, []), summary)
+
+    def test_not_sent_once_switched_off_or_past_its_days(self):
+        for b in (bucket(on=False), bucket(on=["ri"]), bucket(off={"5003175": "another town's documents"})):
+            self.assertFalse(self.run_again(self.BACKFILLING, b=b)[0])
+        self.assertFalse(self.run_again(self.BACKFILLING, now=NIGHT + (o.AGAIN_DAYS + 1) * 86400)[0])
+        # An item sent before first_sent existed: its state's coverage job sends it.
+        self.assertFalse(self.run_again(self.BACKFILLING, item=dict(ITEM))[0])
+
+    def test_not_sent_while_its_town_is_still_marked_queued_and_unmarked_when_the_send_fails(self):
+        table = Table()
+        table.items["queued:vt-5003175:archive-only"] = {"key": "queued:vt-5003175:archive-only", "run": "other",
+                                                         "until": int(NIGHT + 86400)}
+        sent, sqs, _ = self.run_again(self.BACKFILLING, table=table)
+        self.assertEqual((sent, sqs.sent), (False, []))
+        sent, _, table = self.run_again(self.BACKFILLING, sqs=Sqs(fail={"vt-5003175"}))
+        self.assertFalse(sent)
+        self.assertNotIn("queued:vt-5003175:archive-only", table.items)
 
 
 if __name__ == "__main__":

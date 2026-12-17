@@ -2,9 +2,9 @@
 # One town's document archive, by a worker on AWS Batch rather than by archive.yml's matrix: for a town whose config
 # says `[runs] archive = "aws"` and keeps its data in the town data bucket alone ([town_data] mode = "store").
 # archive.yml's aws job puts an item a town on the archive queue (workers/archive_aws.py dispatch); the queue's feeder
-# submits a job for it after the daily runs, whose command checks out this repository at the item's commit (refused
-# unless it's on main), this folder only, and runs this script in the engine's daily image, which holds the engine at
-# /engine with Tesseract and pdftoppm.
+# submits a job for it in the slots the daily runs leave (and stops it when they need them), whose command checks out
+# this repository at the item's commit (refused unless it's on main), this folder only, and runs this script in the
+# engine's daily image, which holds the engine at /engine with Tesseract and pdftoppm.
 #
 # The script checks out the town's config and the network's defaults at that commit; when the image isn't the engine
 # engine-version pins there (engine-version moved while the item waited), runs at main's commit instead if that pins
@@ -15,11 +15,12 @@
 # limited vendor's turn held while the run reads it, and renewed by the keeper), until HOURS after the job started. The archive saves its manifests as it goes, so a run stopped partway keeps what it
 # saved.
 #
-# The item is deleted (daily_aws.py finish) once the run is over, whatever its result: what's left is the next
-# night's. A run stopped by a signal before its hours were up (a Spot instance's two-minute notice) leaves its item,
-# held for the job's next attempt; one stopped after them (Batch's timeout) finishes it. After a signal the ECS agent no
-# longer serves the role's credentials, so the hold or finish uses the ones saved while it did
-# (workers/role_credentials.py).
+# The item is deleted (daily_aws.py finish) once the run is over, whatever its result: what's left is the town's next
+# item's (an archive-only town still backfilling sends it at once: archive_only_aws.py again). A run stopped by a signal
+# before its hours were up (a Spot instance's two-minute notice, or the feeder stopping it for the daily runs) leaves
+# its item, held for three hours, for the job's next attempt or, after the feeder's stop, the item's next receive; one
+# stopped after them (Batch's timeout) finishes it. After a signal the ECS agent no longer serves the role's
+# credentials, so the hold or finish uses the ones saved while it did (workers/role_credentials.py).
 #
 # A town with no site of its own (an item with its state and geoid, workers/archive_only_aws.py) has no folder: its run's
 # folder is made from the coverage bucket (archive_only_aws.py prepare: its config, an empty meetings store, its entry
@@ -46,10 +47,19 @@ creds="" creds_dir="" creds_keeper="" keeper="" run=""
 saved() {
   [ -n "$creds" ] && python3 "$root/workers/role_credentials.py" fresh "$creds" && AWS_SHARED_CREDENTIALS_FILE="$creds" "$@"
 }
-# The item is over: deleted, with the town's queued mark, and the job ends with this status.
+# The item is over: deleted, with the town's queued mark, and the job ends with this status. After a whole run of an
+# archive-only town (again set), its next item is sent once this one is done, where it's still backfilling.
+again=""
 give_up() {
   echo "$1" >&2
-  aws_py finish || saved aws_py finish || echo "The item couldn't be finished; the queue gives it again." >&2
+  if aws_py finish || saved aws_py finish; then
+    if [ -n "$again" ]; then
+      python3 "$root/workers/archive_only_aws.py" again --out "$work" ||
+        echo "$FOLDER: its next item couldn't be sent; its state's next coverage job sends it." >&2
+    fi
+  else
+    echo "The item couldn't be finished; the queue gives it again." >&2
+  fi
   exit "${2:-1}"
 }
 # Held for the job's next attempt (a Spot instance taken back).
@@ -130,7 +140,7 @@ fi
 
 pinned=$(cat "$root/engine-version")
 if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ]; then
-  # engine-version moved while the item waited behind the daily runs, and the image with it: the item runs at main's
+  # engine-version moved while the item waited, and the image with it: the item runs at main's
   # commit, which pins the image's engine, in the same job (its item, handle and queued mark are the same: the commit
   # isn't part of its keys). The archive writes nothing a commit holds, so nothing else follows the item.
   if [ -n "${PUBLICK_ENGINE_VERSION:-}" ] && [ "$head" != "$NETWORK_COMMIT" ] &&
@@ -248,12 +258,12 @@ stopped() {
     export AWS_SHARED_CREDENTIALS_FILE="$creds"
   fi
   end_run
-  # Batch's timeout, or a signal after the run's hours: the night's work is over. Before them (a Spot instance taken
-  # back): held for the job's next attempt.
+  # Batch's timeout, or a signal after the run's hours: the run's work is over. Before them (a Spot instance taken
+  # back, or the feeder stopping it for the daily runs): held for the job's next attempt or the item's next receive.
   if [ "$(left)" -le 0 ]; then
-    give_up "Stopped after the run's hours: what it saved is kept; the rest is the next night's." 143
+    give_up "Stopped after the run's hours: what it saved is kept; the rest is the town's next item's." 143
   fi
-  echo "Stopped: what the run saved is kept; the job's next attempt runs the town again." >&2
+  echo "Stopped: what the run saved is kept; the item is held, and its next attempt or receive runs the town again." >&2
   hold
   exit 143
 }
@@ -274,4 +284,5 @@ kill "$timer" 2>/dev/null || true
 [ "$status" = 0 ] || echo "$FOLDER: the archive run failed ($status)." >&2
 # An archive-only town's check of its sources, saved for the coverage job, and for the next run to go on from.
 save_check || status=1
+[ -z "$ARCHIVE_ONLY" ] || [ "$status" != 0 ] || again=yes
 give_up "$FOLDER: archive run over." "$status"
