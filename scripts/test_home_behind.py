@@ -148,6 +148,45 @@ class BehindTest(unittest.TestCase):
         self.assertEqual(out, ["t4-ma"])
 
 
+class HomeCheckTest(unittest.TestCase):
+    """publick.org/home-check.json (build_home.py home_check()), and whether it says the status page is due to be built
+    again (home_behind.py --refresh-due)."""
+
+    def test_the_file(self):
+        started = datetime(2026, 12, 14, 13, 6, 30, tzinfo=timezone.utc)
+        self.assertEqual(build_home.home_check(5, 4, started, runs_pending=True),
+                         {"built": "2026-12-14T13:06:30Z", "launch_pending": True,
+                          "refresh_after": "2026-12-14T14:01:30Z"})
+        self.assertEqual(build_home.home_check(4, 4, started, runs_pending=False),
+                         {"built": "2026-12-14T13:06:30Z", "launch_pending": False, "refresh_after": None})
+
+    def test_refresh_due(self):
+        check = build_home.home_check(4, 4, NOW, runs_pending=True)
+        after = NOW.replace(minute=55)
+        self.assertFalse(home_behind.refresh_due(check, after.replace(minute=54)))
+        self.assertTrue(home_behind.refresh_due(check, after))
+        # The queue held no towns: never due. Nor is a file that isn't the home check's.
+        self.assertFalse(home_behind.refresh_due(build_home.home_check(4, 4, NOW, runs_pending=False), after))
+        for other in (None, [], {}, {"refresh_after": "soon"}, {"refresh_after": 5}):
+            self.assertFalse(home_behind.refresh_due(other, after), other)
+
+    def run_main(self, text):
+        out = io.StringIO()
+        with mock.patch.object(home_behind, "fetch", return_value=text) as fetch, \
+                mock.patch.object(sys, "argv", ["home_behind.py", "--refresh-due"]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(home_behind.main(), 0)
+        self.assertEqual(fetch.call_args.args[0], home_behind.HOME_CHECK)
+        return out.getvalue()
+
+    def test_main_prints_due_alone(self):
+        self.assertEqual(self.run_main('{"refresh_after": "2026-12-14T00:00:00Z"}'), "due\n")
+        self.assertEqual(self.run_main('{"refresh_after": "2999-01-01T00:00:00Z"}'), "")
+        self.assertEqual(self.run_main('{"refresh_after": null}'), "")
+        self.assertEqual(self.run_main("<html>"), "")
+        self.assertEqual(self.run_main(None), "")
+
+
 class RecordsTest(unittest.TestCase):
     """records() on this repository: the engine is asked for the towns named alone, not every town."""
 

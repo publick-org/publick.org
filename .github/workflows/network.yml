@@ -23,6 +23,13 @@
 #              ended, so no home job follows the launch. The check reads publick.org/sitemap.xml and the
 #              towns' configs, and the run records of only the towns it doesn't list, so it costs a few reads
 #              for each town not yet launched, not one for each town; most checks end in the plan job.
+#              It also builds the status page again, and updates the issue for towns that need attention, when
+#              the daily queue still held towns as the homepage was last built: their jobs on AWS Batch write
+#              their run records after the Network run that sent them has ended. Once an hour while the queue
+#              holds towns, and not again once a build finds it empty (publick.org/home-check.json, which
+#              scripts/build_home.py writes and home_behind.py --refresh-due reads). The network's scheduler
+#              starts a check only when that file says there's something to do: a town with a config not yet
+#              live, or the status page's refresh due.
 #   push       Rebuilds and publishes the towns a change touched: only what a
 #              town's build reads counts (the engine's build-inputs, the
 #              paths below). All of them when defaults/ changed; the
@@ -237,6 +244,9 @@ jobs:
       full_towns: ${{ steps.plan.outputs.full_towns }}
       first_fetching: ${{ steps.plan.outputs.first_fetching }}
       home_only: ${{ steps.plan.outputs.home_only }}
+      # A home check that builds the status page again for the daily runs that ended on AWS (home_behind.py
+      # --refresh-due): the home job also updates the issue for towns that need attention.
+      refresh: ${{ steps.plan.outputs.refresh }}
       engine: ${{ steps.engine.outputs.ref }}
     steps:
       # A home check is a run of its own: with daily or first_fetches it would be named and queued as one of those.
@@ -394,10 +404,12 @@ jobs:
             done
           }
           # The home check: no town runs, and the home job only if a town launched since the homepage was built
-          # (scripts/home_behind.py prints them; it reads none of the network's other records). The home job then
-          # builds and publishes the homepage and its status page, and leaves the issues as they are.
+          # (scripts/home_behind.py prints them; it reads none of the network's other records), or the status page
+          # is due to be built again (below). The home job then builds and publishes the homepage and its status
+          # page, and leaves the issues as they are but, for a refresh, the one for towns that need attention.
           if [ "$HOME_CHECK" = true ]; then
             home=false
+            refresh=false
             if ! launched=$(python scripts/home_behind.py); then
               echo "::warning::Whether a town launched since the homepage was built couldn't be told: the homepage is left as it is."
               launched=""
@@ -408,10 +420,41 @@ jobs:
               echo "Launched since the homepage was built: $(paste -sd, - <<< "$launched" | sed 's/,/, /g')"
               home=true
             else
-              echo "No town launched since the homepage was built: nothing to do."
+              echo "No town launched since the homepage was built."
             fi
+            # The daily runs on AWS Batch end after the Network run that sent them: when the daily queue still held
+            # towns as the homepage was built, its status page and the issue for towns that need attention are built
+            # again, an hour on (publick.org/home-check.json's refresh_after), until a build finds the queue empty.
+            # A file that can't be read builds nothing; the next check reads it again. Nor does a check within the
+            # hour after another home check's home job ran (refreshed_lately): a build that wasn't published, its
+            # records unread or its publish failed, leaves the file as it was, and is tried again an hour on, not at
+            # every check. Runs that can't be listed count as such a build.
+            refreshed_lately() {
+              local since ids id
+              since=$(date -u -d "-55 minutes" +%Y-%m-%dT%H:%M:%SZ)
+              ids=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow network.yml --event workflow_dispatch \
+                --created ">=$since" --limit 100 --json databaseId,displayTitle \
+                --jq ".[] | select(.databaseId != $GITHUB_RUN_ID and .displayTitle == \"Home page check\") | .databaseId") || return 0
+              for id in $ids; do
+                jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" \
+                  --jq '[.jobs[] | select(.name == "home") | .conclusion // "running"] | join(" ")') || return 0
+                grep -qE '(^| )(success|failure|cancelled|running)( |$)' <<< "$jobs" && return 0
+              done
+              return 1
+            }
+            if [ "$(python scripts/home_behind.py --refresh-due)" = due ]; then
+              if refreshed_lately; then
+                echo "The status page is due to be built again, but a home check's home job ran within the hour: not this time."
+              else
+                echo "The daily queue held towns when the homepage was built: its status page is built again."
+                home=true
+                refresh=true
+              fi
+            fi
+            [ "$home" = true ] || echo "Nothing to do."
             printf '%s\n' 'matrix={"include":[]}' towns=false 'aws=[]' fetch=false sources=all deploy=true "home=$home" \
-              alert_only=false prune=false sample=false full_towns= first_fetching=0 home_only=true >> "$GITHUB_OUTPUT"
+              alert_only=false prune=false sample=false full_towns= first_fetching=0 home_only=true "refresh=$refresh" \
+              >> "$GITHUB_OUTPUT"
             exit 0
           fi
           args=()
@@ -578,6 +621,7 @@ jobs:
             echo "sample=$sample"
             echo "full_towns=$full"
             echo "home_only=false"
+            echo "refresh=false"
             # The towns of other runs' first fetches, which share what's left of the month's summary budget
             # with this run's towns (the budget job).
             # A town's first fetches count, besides, the towns due for a daily run, which may start beside them.
@@ -706,13 +750,17 @@ jobs:
   # engine's docs/storage.md, Cost records). Only a run that fetches makes summaries. A job of its own, so the budget's
   # and the private store's secrets are in no other job's outputs: GitHub drops an output that contains a
   # secret's value. For the same reason the shares go out with their digits as letters (0-9 as a-j), since a
-  # short number such as the budget could be part of a share's digits.
+  # short number such as the budget could be part of a share's digits. The towns whose first fetches are under way
+  # on AWS are counted too: their GitHub runs ended once each town was queued, but each spends what's left of the
+  # share its dispatch was given, run after run, until it ends.
   budget:
     needs: plan
     if: needs.plan.outputs.fetch == 'true' && (needs.plan.outputs.towns == 'true' || needs.plan.outputs.aws != '[]')
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # The daily queue's role (below), to count the first fetches under way on AWS.
+      id-token: write
     outputs:
       allowance_share: ${{ steps.budget.outputs.allowance_share }}
       backlog_share: ${{ steps.budget.outputs.backlog_share }}
@@ -730,6 +778,7 @@ jobs:
             /defaults/
             /towns/*/config/
             /towns/*/data/summary-costs.json
+            /workers/daily_aws.py
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -743,11 +792,53 @@ jobs:
         with:
           requirements: requirements-keys.txt
 
+      # The towns whose first fetches are under way on AWS: one item each on the first fetches' queue until they end,
+      # read from the queue's counts in one request, however many towns (workers/daily_aws.py first-open). From main
+      # only, as the aws job: the daily queue's role is main's. The private store's keys below are given to its
+      # client directly, so these credentials don't reach it.
+      - name: Whether the first fetches' queue is set
+        id: first-queue
+        env:
+          ROLE: ${{ secrets.DAILY_ROLE }}
+          QUEUE: ${{ secrets.FIRST_QUEUE_URL }}
+        run: echo "set=$([ -n "$ROLE" ] && [ -n "$QUEUE" ] && [ "$GITHUB_REF" = refs/heads/main ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Daily queue credentials
+        id: first-credentials
+        if: ${{ steps.first-queue.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.DAILY_ROLE }}
+          role-session-name: daily-budget-${{ github.run_id }}
+          aws-region: ${{ secrets.RECORDINGS_REGION }}
+          mask-aws-account-id: true
+
+      - name: First fetches under way on AWS
+        id: first-open
+        if: ${{ steps.first-queue.outputs.set == 'true' }}
+        env:
+          FIRST_QUEUE_URL: ${{ secrets.FIRST_QUEUE_URL }}
+          CREDENTIALS: ${{ steps.first-credentials.outcome }}
+        run: |
+          open=""
+          if [ "$CREDENTIALS" = success ]; then
+            open=$(python workers/daily_aws.py first-open) || open=""
+          fi
+          if ! [[ "$open" =~ ^[0-9]+$ ]]; then
+            echo "::warning::The first fetches under way on AWS couldn't be counted: each town's summary share in this run leaves them out."
+            open=0
+          fi
+          echo "First fetches under way on AWS: $open"
+          echo "open=$open" >> "$GITHUB_OUTPUT"
+
       - id: budget
         env:
           MATRIX: ${{ needs.plan.outputs.matrix }}
           AWS: ${{ needs.plan.outputs.aws }}
           FIRST_FETCHING: ${{ needs.plan.outputs.first_fetching }}
+          FIRST_OPEN: ${{ steps.first-open.outputs.open }}
           # A manual run's catch-up for older documents (a new town's first months), as a percent of the month's
           # budget, never above its share of what's left of the month.
           CATCH_UP: ${{ github.event_name == 'workflow_dispatch' && !inputs.daily && inputs.catch_up || '' }}
@@ -764,8 +855,11 @@ jobs:
             printf 'allowance_share=a\nbacklog_share=a\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # With the towns of other runs' first fetches, which summarize from what's left at the same time.
-          towns=$(( $(jq '[.include[].towns | split(" ")[]] | length' <<< "$MATRIX") + $(jq 'length' <<< "${AWS:-[]}") + ${FIRST_FETCHING:-0} ))
+          # With the towns of other runs' first fetches, which summarize from what's left at the same time: those
+          # whose GitHub run is still running or waiting (the plan's), and those under way on AWS (above). The count
+          # on AWS has no names, so a town there may be counted twice (its GitHub run not yet over, or due today and
+          # in the plan's list too): that makes each share smaller, never larger.
+          towns=$(( $(jq '[.include[].towns | split(" ")[]] | length' <<< "$MATRIX") + $(jq 'length' <<< "${AWS:-[]}") + ${FIRST_FETCHING:-0} + ${FIRST_OPEN:-0} ))
           # The shares on stdout; the budget's use, as a fraction, on stderr, for this log.
           budget=$(python -m pipeline.network budget --towns-in-run "$towns")
           allowance=$(jq -r .allowance_share <<< "$budget")
@@ -1406,6 +1500,10 @@ jobs:
           FIRST_FETCHES: ${{ github.event_name == 'workflow_dispatch' && inputs.first_fetches && 'true' || '' }}
           FIRST_RUNS: ${{ github.event_name == 'workflow_dispatch' && inputs.first_fetches && inputs.first_runs || '' }}
           FIRST_QUEUE_URL: ${{ secrets.FIRST_QUEUE_URL }}
+          # The report lists by town the items in these queues' dead-letter queues too (workers/daily_aws.py
+          # REPORTED_QUEUES); one not set isn't listed.
+          ARCHIVE_QUEUE_URL: ${{ secrets.ARCHIVE_QUEUE_URL }}
+          ARCHIVE_ONLY_QUEUE_URL: ${{ secrets.ARCHIVE_ONLY_QUEUE_URL }}
           ALLOWANCE_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.allowance_share || 'a') || '' }}
           BACKLOG_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.backlog_share || 'a') || '' }}
           DAILY_QUEUE_URL: ${{ secrets.DAILY_QUEUE_URL }}
@@ -1463,6 +1561,8 @@ jobs:
             /defaults/
             /home/
             /scripts/
+            # The vendors known to refuse the reader for every town on them, which the issue below lists apart.
+            /vendor-blocks.toml
             /towns/*/config/
             /towns/*/data/run.json
             /towns/*/data/published.json
@@ -1504,6 +1604,13 @@ jobs:
           aws-region: ${{ secrets.TOWN_DATA_REGION }}
           mask-aws-account-id: true
 
+      # The steps below each read the run records of every town kept in the bucket alone. The first to read them all
+      # keeps them in this file for the job, and the others read it rather than the bucket (the engine's
+      # network.stored_records()), so each town's are read once a job, not once a step. Nothing in this job writes a
+      # run record. An engine without it reads the bucket in each step, as before.
+      - name: Read the towns' run records once a job
+        run: echo "PUBLICK_RUN_RECORDS=$RUNNER_TEMP/run-records.json" >> "$GITHUB_ENV"
+
       # Whether the run records of every town kept in the bucket alone can be read here: without them, those towns'
       # folders have none, and the homepage, the status page and the issues below would show each as never
       # updated. When any can't be, neither page is published (the last ones stay up; a pull request still builds
@@ -1528,9 +1635,69 @@ jobs:
           echo "read=$read" >> "$GITHUB_OUTPUT"
 
       # The town lists, from towns/.
+      # Whether the daily queue still holds towns as the homepage is built: their jobs on AWS Batch write their run
+      # records after this run has ended, so the build's home-check.json then says when the status page and the issue
+      # for towns that need attention are due to be built again (build_home.py --runs-pending; the home check
+      # builds them). Asked before the build reads any record, so a job that ends after that is counted. Main's runs
+      # alone, with the daily queue's role (as the aws job's), in this step alone; without DAILY_ROLE no town runs on
+      # AWS. A count that can't be had is said, and counts as none: the page waits for the next build, as before,
+      # rather than be built again every hour while the count keeps failing.
+      - name: Whether the daily queue's role is set
+        id: daily-set
+        env:
+          ROLE: ${{ secrets.DAILY_ROLE }}
+          ASKS: ${{ needs.plan.outputs.alert_only != 'true' && steps.records.outputs.read == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        run: echo "set=$([ "$ASKS" = true ] && [ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Daily queue credentials
+        id: daily-creds
+        if: ${{ steps.daily-set.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.DAILY_ROLE }}
+          role-session-name: daily-queue-${{ github.run_id }}-${{ github.job }}
+          aws-region: ${{ secrets.RECORDINGS_REGION }}
+          mask-aws-account-id: true
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Whether the daily queue still holds towns
+        id: daily-queue
+        if: ${{ steps.daily-set.outputs.set == 'true' }}
+        env:
+          CREDENTIALS: ${{ steps.daily-creds.outcome }}
+          QUEUE_KEY_ID: ${{ steps.daily-creds.outputs.aws-access-key-id }}
+          QUEUE_SECRET_KEY: ${{ steps.daily-creds.outputs.aws-secret-access-key }}
+          QUEUE_SESSION_TOKEN: ${{ steps.daily-creds.outputs.aws-session-token }}
+          QUEUE_REGION: ${{ secrets.RECORDINGS_REGION }}
+          DAILY_QUEUE_URL: ${{ secrets.DAILY_QUEUE_URL }}
+        run: |
+          pending=false
+          if [ "$CREDENTIALS" = success ] && held=$(python - <<'PY'
+          import os
+          import boto3
+          sqs = boto3.client("sqs", region_name=os.environ["QUEUE_REGION"], aws_access_key_id=os.environ["QUEUE_KEY_ID"],
+                             aws_secret_access_key=os.environ["QUEUE_SECRET_KEY"],
+                             aws_session_token=os.environ["QUEUE_SESSION_TOKEN"])
+          names = ["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"]
+          found = sqs.get_queue_attributes(QueueUrl=os.environ["DAILY_QUEUE_URL"], AttributeNames=names)["Attributes"]
+          print(sum(int(found[n]) for n in names))
+          PY
+          ); then
+            echo "The daily queue holds $held items."
+            [ "$held" = 0 ] || pending=true
+          else
+            echo "::warning::Whether the daily queue still holds towns couldn't be told: the status page isn't built again until the next run's build."
+          fi
+          echo "pending=$pending" >> "$GITHUB_OUTPUT"
+
       - name: Build the homepage
         if: needs.plan.outputs.alert_only != 'true' && (steps.records.outputs.read == 'true' || github.event_name == 'pull_request')
-        run: python scripts/build_home.py --out _home
+        env:
+          RUNS_PENDING: ${{ steps.daily-queue.outputs.pending == 'true' && 'true' || '' }}
+        run: python scripts/build_home.py --out _home ${RUNS_PENDING:+--runs-pending}
 
       # Every town's last daily run and data sources, from towns/*/data/run.json.
       - name: Build the status page
@@ -1538,10 +1705,11 @@ jobs:
         run: python scripts/build_status.py --out _home
 
       # One issue for every town that needs attention, rather than a failed run for each: updated after
-      # each run that fetches or publishes, and closed when every town is caught up. An edit sends no
+      # each run that fetches or publishes, and after a home check's refresh for the daily runs that ended on AWS
+      # since, and closed when every town is caught up. An edit sends no
       # email, so a comment names the towns that weren't in it before (none for one already listed).
       - name: Update the issue for towns that need attention
-        if: (needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && needs.plan.outputs.home_only != 'true' && github.event_name != 'pull_request'
+        if: ((needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && needs.plan.outputs.home_only != 'true' || needs.plan.outputs.refresh == 'true') && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

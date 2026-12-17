@@ -13,11 +13,12 @@ and the commands its workers use.
               publishes), so one town's runs never overlap. The queue's feeder submits a Batch job for each. It
               doesn't wait for them: each town's run record, which
               its job pushes, is what the home job reads, then or at its next run. It says how many items wait, and
-              how many went to the dead-letter queue. A publish also writes its item as the town's wanted publish
-              (want()): on its daily group, and, for a town whose publish is still queued or running, on its publish
-              group, which is then marked again in case that run ended meanwhile. A run's worker sends the wanted
-              publish when it finishes, if it built an older commit (finish()), so a push that came while the town's
-              run was under way isn't lost.
+              lists by town the items in the dead-letter queue, and in those of the other queues the job names
+              (REPORTED_QUEUES: the first fetches', the archive's). A publish also writes its item as the town's
+              wanted publish (want()): on its daily group, and, for a town whose publish is still queued or
+              running, on its publish group, which is then marked again in case that run ended meanwhile. A run's
+              worker sends the wanted publish when it finishes, if it built an older commit (finish()), so a push
+              that came while the town's run was under way isn't lost.
     keep      (a worker) Keeps its item hidden while the run goes on, and renews its job's vendor turns, every 5 minutes
               (KEEP_EVERY), until stopped.
     hold      (a worker stopped by a signal) Hides its item for HOLD_SECONDS, so Batch's next attempt of the job,
@@ -33,16 +34,21 @@ and the commands its workers use.
     moved     (a worker whose image is a newer engine than its item's commit pins: engine-version moved while the
               item waited) `moved COMMIT`: prints the item as it runs at COMMIT, a later commit on main that pins
               the image's engine, for the worker to run in the same job. Exits 1, saying why, for an item moved once
-              already, a collect (the town's next run collects its batch), or a town whose queued mark isn't this
-              item's run any more (it ran out, so a later send may be queued behind it): those are given up.
+              already, a collect (given up, and its batch's next collect sent: requeue), or a town whose queued mark
+              isn't this item's run any more (it ran out, so a later send may be queued behind it): those are given
+              up.
     follow    (a worker) Puts the item that follows on the queue: a collect of the town's summaries batch, due
               BATCH_WAIT later, in the town's group, behind this one. Its attempts count from 1 again for a new
               batch (one the last collect sent, such as its translations).
     requeue   (a worker giving up a collect before its run: its image not the engine its commit pins, or its data
               not pulled) `requeue [--commit COMMIT]`: puts the same batch's next collect on the queue, as
               follow does, under COLLECT_ATTEMPTS, at COMMIT if given (main's, when it pins the image's engine and
-              the item's commit doesn't), else at the item's own. Without it the batch waits for the town's next
-              daily run, which can be more than a day off. Does nothing for an item that isn't a collect.
+              the item's commit doesn't), else at the item's own, and due at random within REQUEUE_SPREAD after
+              BATCH_WAIT, so the collects a shared failure gives up together (an image not built yet, the town data
+              bucket out) come back apart. Without it the batch waits for the town's next daily run, which can be
+              more than a day off. Does nothing for an item that isn't a collect. A collect sent again at main's
+              commit may run a newer engine than the one that sent its batch: the engine reads an older engine's
+              batch file (its pipeline/summarize.py, BATCH_FILE).
     again     (a worker, after a town's first fetch item, kind first) Decides from what the town's readers left waiting
               whether its first fetches go on, and if so puts the next first item on the first fetches' queue
               (FIRST_QUEUE_URL), handing the town's queued mark over to it in one conditional write. Writes where they
@@ -60,6 +66,11 @@ and the commands its workers use.
               name to its limit), held in the daily table until released or its lease runs out (LEASE_SECONDS,
               renewed by keep while the job that took it runs, AWS_BATCH_JOB_ID, and its process too). A vendor with no limit of its own
               is limited only by how many towns run at once: nothing is asked.
+    first-open (network.yml's budget job) Prints how many towns' first fetches are under way on AWS (first_open()):
+              each is one item on the first fetches' queue (FIRST_QUEUE_URL) until they end, so the budget job counts
+              them among the towns that share what's left of the month's summary budget. Read with one request,
+              however many towns. 0 without FIRST_QUEUE_URL; nothing printed, and exit 1, when the queue's counts
+              can't be read.
     busy      (a worker, after a daily item's run) `busy REPORT`: the steps of the run's update (the town's report)
               that found their vendor's turns all taken, put on the queue as the town's daily item for those steps
               alone, BUSY_WAIT later (defer()), so a step that waits behind other towns runs later that day rather
@@ -134,6 +145,10 @@ DONE_DAYS = 5
 # the towns job's last collect does.
 BATCH_WAIT = 1800
 COLLECT_ATTEMPTS = 8
+# A collect sent again after it was given up before its run (requeue()) is due BATCH_WAIT later and at random within
+# this much more: a cause every pending collect meets at once gives them all up in the same minute, and they'd come
+# back together on each attempt.
+REQUEUE_SPREAD = 1800
 # A town's queued mark lets no other send of its group through until its job finishes, or this long after it was
 # sent (an item that went to the dead-letter queue): past the queue's four days would be too long, a day too short
 # for a backlog.
@@ -459,20 +474,120 @@ def image_ready(ecr, repository: str, engine: str) -> str | None:
     return None
 
 
-def queue_state(sqs, queue: str) -> None:
-    """How many items wait and run, and how many are in the dead-letter queue: an error for those."""
-    dead = queue.replace(".fifo", "-dead.fifo")
+# The queues whose dead-letter queues the daily dispatch's report lists: the variable naming each, and what it's
+# called.
+REPORTED_QUEUES = (("DAILY_QUEUE_URL", "daily"), ("FIRST_QUEUE_URL", "first fetches"), ("ARCHIVE_QUEUE_URL", "archive"),
+                   ("ARCHIVE_ONLY_QUEUE_URL", "archive-only"))
+# A dead-letter queue's items are listed by town, at most DEAD_LISTED of them; each read is hidden for DEAD_PEEK
+# seconds, then made visible again at once (dead_items()).
+DEAD_LISTED = 100
+DEAD_PEEK = 60
+
+
+def queue_state(sqs, queue: str, env=os.environ) -> None:
+    """How many items wait and run, and the items in the dead-letter queue, by town: an error for those. Then the
+    dead-letter queues of the other queues the job names (REPORTED_QUEUES), so one report lists them all."""
     names = ["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"]
+    said = {env.get(var): name for var, name in REPORTED_QUEUES if env.get(var)}
     try:
         here = sqs.get_queue_attributes(QueueUrl=queue, AttributeNames=names)["Attributes"]
-        lost = int(sqs.get_queue_attributes(QueueUrl=dead, AttributeNames=names[:1])["Attributes"][names[0]])
     except Exception as e:  # botocore's errors
-        print(f"::warning::The daily queue's state couldn't be read ({type(e).__name__}).")
+        print(f"::warning::The {said.get(queue, 'daily')} queue's state couldn't be read ({type(e).__name__}).")
+    else:
+        print(f"The {said.get(queue, 'daily')} queue: {here[names[0]]} items waiting, {here[names[1]]} taken by jobs "
+              f"or deferred.")
+    dead_state(sqs, queue, said.get(queue, "daily"))
+    for other, name in said.items():
+        if other != queue:
+            dead_state(sqs, other, name)
+
+
+def dead_state(sqs, queue: str, name: str, more: str = "") -> None:
+    """The items in a queue's dead-letter queue (<name>-dead.fifo), by town, as an error; nothing if it's empty. Where
+    they can't be read, they're counted alone, and the error says why (its code)."""
+    dead = queue.replace(".fifo", "-dead.fifo")
+    count = "ApproximateNumberOfMessages"
+    try:
+        lost = int(sqs.get_queue_attributes(QueueUrl=dead, AttributeNames=[count])["Attributes"][count])
+    except Exception as e:  # botocore's errors
+        print(f"::warning::The {name} dead-letter queue couldn't be read ({type(e).__name__}).")
         return
-    print(f"The daily queue: {here[names[0]]} items waiting, {here[names[1]]} taken by jobs or deferred.")
-    if lost:
-        print(f"::error::{lost} items are in the daily dead-letter queue: "
-              f"each was received ten times without being finished.")
+    if not lost:
+        return
+    try:
+        items = dead_items(sqs, dead)
+    except Exception as e:  # botocore's errors
+        listed = f" They couldn't be listed ({error_code(e)})."
+    else:
+        towns: dict[str, list[str]] = {}
+        for i in items:
+            towns.setdefault(i["town"], []).append(i["kind"])
+        listed = " By town: " + ", ".join(f"{t} ({', '.join(sorted(set(k)))})" for t, k in sorted(towns.items()))
+        if not items:
+            listed = " None could be read: another read has them hidden, or the count is behind."
+        elif lost > len(items):
+            listed += f", and {lost - len(items)} more."
+        else:
+            listed += "."
+        for i in sorted(items, key=lambda i: (i["town"], i["sent"])):
+            sent = datetime.fromtimestamp(i["sent"], timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if i["sent"] else "?"
+            print(f"{name} dead-letter queue: {i['town']}: {i['kind']}, sent {sent}, run {i['run']}")
+    print(f"::error::{lost} items are in the {name} dead-letter queue: each was received ten times without being "
+          f"finished.{listed}{more}")
+
+
+def dead_items(sqs, dead: str, most: int = DEAD_LISTED, wait: int = 1) -> list[dict]:
+    """The items in a dead-letter queue, read without taking any: each {town, kind, run, sent (epoch seconds, 0 if
+    not given)}, at most `most`. Received ten at a time, each hidden for DEAD_PEEK seconds so the next receive gives
+    others, then all made visible again at once; if that fails, they're visible again DEAD_PEEK after. None is
+    deleted. A FIFO queue gives a message group's next item only once its first is visible again, so a town with two
+    items there may be listed once. While they're hidden, another read lists none of them, and a redrive started then
+    leaves them in the queue (start it again). Raises botocore's errors from the first receive; a later one that
+    fails ends the listing with what was read."""
+    found, handles = [], []
+    try:
+        while len(found) < most:
+            try:
+                got = sqs.receive_message(QueueUrl=dead, MaxNumberOfMessages=min(10, most - len(found)),
+                                          VisibilityTimeout=DEAD_PEEK, WaitTimeSeconds=wait,
+                                          MessageSystemAttributeNames=["SentTimestamp"]).get("Messages") or []
+            except Exception:
+                if not handles:
+                    raise
+                break  # botocore's errors after the first receive: what was read is listed
+            if not got:
+                break
+            for message in got:
+                handles.append(message["ReceiptHandle"])
+                try:
+                    body = json.loads(message.get("Body") or "")
+                except ValueError:
+                    body = None
+                body = body if isinstance(body, dict) else {}
+                sent = str((message.get("Attributes") or {}).get("SentTimestamp", ""))
+                found.append({"town": str(body.get("town") or "?"), "kind": str(body.get("kind") or "?"),
+                              "run": str(body.get("run") or "?"), "sent": int(sent) // 1000 if sent.isdigit() else 0})
+    finally:
+        for i in range(0, len(handles), 10):
+            entries = [{"Id": str(n), "ReceiptHandle": h, "VisibilityTimeout": 0}
+                       for n, h in enumerate(handles[i:i + 10])]
+            try:
+                sqs.change_message_visibility_batch(QueueUrl=dead, Entries=entries)
+            except Exception:  # noqa: BLE001 - visible again DEAD_PEEK after the receive anyway
+                pass
+    return found
+
+
+def first_open(sqs, queue: str) -> int:
+    """How many towns' first fetches are under way on AWS: the items on the first fetches' queue, waiting, taken by a
+    job, or not yet due. A town's first fetches keep one item there from dispatch until they end: a run's worker sends
+    the next (again()) before it deletes its own (finish()), so a town may count twice for a moment, never less. The
+    queue's own counts, one request whatever the number of towns; approximate, as SQS gives them. Raises botocore's
+    errors."""
+    names = ["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible",
+             "ApproximateNumberOfMessagesDelayed"]
+    found = sqs.get_queue_attributes(QueueUrl=queue, AttributeNames=names)["Attributes"]
+    return sum(int(found.get(name) or 0) for name in names)
 
 
 def building(why: str) -> bool:
@@ -565,7 +680,7 @@ def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
     print(f"Sent {len(sent)} towns to the {'first fetches' if first else 'daily'} queue: {', '.join(sent) or 'none'}")
     for town, why in failed.items():
         print(f"::error::{town}: its daily run on AWS: {why}")
-    queue_state(sqs, queue)
+    queue_state(sqs, queue, env)
     return 1 if failed else 0
 
 
@@ -633,7 +748,7 @@ def moved(table, current: dict, commit: str, now: float) -> tuple[dict | None, s
     if current.get("moved"):
         return None, "it was moved to a later commit once already"
     if current.get("kind") == "collect":
-        return None, "a collect: the town's next run collects its batch"
+        return None, "a collect isn't moved: its worker gives it up and sends its batch's next collect (requeue)"
     if not commit or commit == current.get("commit"):
         return None, "no later commit"
     mark = table.get_item(Key={"key": f"queued:{group(current['kind'], current['town'])}"},
@@ -650,27 +765,29 @@ def moved(table, current: dict, commit: str, now: float) -> tuple[dict | None, s
     return {**current, "commit": commit, "moved": True}, ""
 
 
-def follow(sqs, current: dict, batch_id: str, now: float, env=os.environ) -> str | None:
-    """The town's next collect of batch `batch_id` on the queue, unless it has been asked for too often; why not,
-    else None. A batch other than the one this item collected starts its attempts again."""
+def follow(sqs, current: dict, batch_id: str, now: float, env=os.environ, due: float = BATCH_WAIT) -> str | None:
+    """The town's next collect of batch `batch_id` on the queue, `due` seconds from now, unless it has been asked for
+    too often; why not, else None. A batch other than the one this item collected starts its attempts again."""
     same = current.get("kind") == "collect" and current.get("batch_id") == batch_id
     attempt = int(current.get("attempt", 0)) + 1 if same else 1
     if attempt > COLLECT_ATTEMPTS:
         return f"the summaries batch wasn't collected after {COLLECT_ATTEMPTS} tries"
     # A collect is the daily queue's, as any: a first item's carries none of its first fetches' count.
-    nxt = {k: v for k, v in current.items() if not k.startswith("first_")} | {"kind": "collect", "attempt": attempt, "batch_id": batch_id, "not_before": int(now + BATCH_WAIT)}
+    nxt = {k: v for k, v in current.items() if not k.startswith("first_")} | {"kind": "collect", "attempt": attempt, "batch_id": batch_id, "not_before": int(now + due)}
     failed = send(sqs, env["DAILY_QUEUE_URL"], [nxt])
     return failed.get(current["town"])
 
 
-def requeue(sqs, current: dict, now: float, commit: str = "", env=os.environ) -> str | None:
+def requeue(sqs, current: dict, now: float, commit: str = "", env=os.environ, wait=random.uniform) -> str | None:
     """A given-up collect's next attempt at the same batch on the queue (follow()), at `commit` if given, else the
-    item's own; why not, else None. An item that isn't a collect isn't sent again: a daily run's next send runs it."""
+    item's own, due BATCH_WAIT later and at random within REQUEUE_SPREAD more; why not, else None. An item that isn't
+    a collect isn't sent again: a daily run's next send runs it."""
     if current.get("kind") != "collect":
         return "not a collect"
     if not current.get("batch_id"):
         return "the collect names no batch"
-    return follow(sqs, {**current, "commit": commit or current["commit"]}, current["batch_id"], now, env)
+    return follow(sqs, {**current, "commit": commit or current["commit"]}, current["batch_id"], now, env,
+                  due=BATCH_WAIT + wait(0, REQUEUE_SPREAD))
 
 
 def next_shares(current: dict, runs: int) -> dict:
@@ -1178,6 +1295,7 @@ def main() -> int:
     f.add_argument("batch_file", type=Path, help="the town's data/summary-batch.json")
     r = sub.add_parser("requeue")
     r.add_argument("--commit", default="", help="main's commit, when it pins the image's engine and the item's doesn't")
+    sub.add_parser("first-open")
     s = sub.add_parser("split")
     s.add_argument("--root", type=Path, default=Path.cwd())
     a = sub.add_parser("again")
@@ -1215,6 +1333,15 @@ def main() -> int:
     from botocore.config import Config
     config = Config(retries={"mode": "adaptive", "max_attempts": 8})
     sqs = boto3.client("sqs", config=config)
+    if args.command == "first-open":
+        queue = os.environ.get("FIRST_QUEUE_URL", "")
+        try:
+            print(first_open(sqs, queue) if queue else 0)
+        except Exception as e:  # botocore's errors: its code alone, since the message can name the account
+            print(f"::warning::The first fetches' queue couldn't be read ({error_code(e)}): the towns whose first "
+                  f"fetches are under way on AWS aren't counted in this run's summary shares.", file=sys.stderr)
+            return 1
+        return 0
     if args.command == "dispatch":
         return dispatch(args, sqs, daily_table(), boto3.client("ecr", config=config))
     if args.command == "keep":
