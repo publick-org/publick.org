@@ -352,6 +352,24 @@ class Again(unittest.TestCase):
             sent, sqs, _ = self.run_again(summary)
             self.assertEqual((sent, sqs.sent), (False, []), summary)
 
+    def test_a_listing_with_more_to_read_is_sent_to_wait_its_turn(self):
+        listing = {"more_now": False, "archived": 0, "errors": [], "listing_more": True}
+        sent, sqs, table = self.run_again(listing)
+        self.assertTrue(sent)
+        body = json.loads(sqs.sent[0][1]["MessageBody"])
+        self.assertEqual((body["attempt"], body["not_before"]), (1, int(NIGHT + 3600 + o.LISTING_WAIT)))
+        self.assertIn("queued:vt-5003175:archive-only", table.items)
+        # Even with a download's error: the listing goes on.
+        self.assertTrue(self.run_again(dict(listing, errors=["a download failed"]))[0])
+        # Backfilling too: fed at once.
+        sent, sqs, _ = self.run_again(dict(self.BACKFILLING, listing_more=True))
+        self.assertNotIn("not_before", json.loads(sqs.sent[0][1]["MessageBody"]))
+        # Not past its days, nor switched off.
+        self.assertFalse(self.run_again(listing, now=NIGHT + (o.AGAIN_DAYS + 1) * 86400)[0])
+        self.assertFalse(self.run_again(listing, b=bucket(on=False))[0])
+        # A listing with nothing more to read (a step that failed waits its week) isn't sent.
+        self.assertFalse(self.run_again(dict(listing, listing_more=False))[0])
+
     def test_not_sent_once_switched_off_or_past_its_days(self):
         for b in (bucket(on=False), bucket(on=["ri"]), bucket(off={"5003175": "another town's documents"})):
             self.assertFalse(self.run_again(self.BACKFILLING, b=b)[0])

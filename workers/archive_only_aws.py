@@ -35,7 +35,9 @@ their items sent after each state's coverage job, and each item's run made ready
               kept with the town's config for dispatch.
     again     (workers/archive-town.sh, after a whole run, once its item is finished) A town still backfilling (the
               run's summary: more to download now, some downloaded, no error) sent its next item at once, in place
-              of waiting for its state's next coverage job: the same item, its attempt counted, marked queued. Not
+              of waiting for its state's next coverage job: the same item, its attempt counted, marked queued. One
+              whose listing has more to read on its next pass (listing_more: a step put off for a vendor's turn, or
+              one that read what fits its turn) is sent too, to be fed LISTING_WAIT later (its not_before). Not
               while its state or the town is switched off, nor after AGAIN_DAYS from its first send (its commit
               must stay within the job command's fifteen days); its state's next coverage job sends it then.
 
@@ -66,6 +68,9 @@ LIST, CONFIGS, VERIFY, SWITCHES = "archive-towns", "archive-config", "verify", "
 # a commit of main's last fifteen days, an item may wait up to the queue's seven, and the commit its state's coverage
 # job sent may be a few days old already (main's head when that job started).
 AGAIN_DAYS = 5
+# How long a town whose listing has more to read waits before its next item is fed: long enough for the other towns
+# waiting for the same vendor's turn to take theirs.
+LISTING_WAIT = 20 * 60
 CONFIG_DAYS, CONFIG_SPREAD_DAYS, NO_CONFIG_DAYS, CONFIG_SECONDS = 30, 7, 7, 900
 # A town whose last run caught up is sent again after this many days (and up to RUN_SPREAD_DAYS more, by its geoid).
 RUN_EVERY_DAYS, RUN_SPREAD_DAYS = 7, 3
@@ -356,13 +361,18 @@ def again(item: dict, bucket: Bucket, out: Path, sqs, table, queue: str, now=Non
     found = switches(bucket)
     off = found.get("off") if isinstance(found.get("off"), dict) else {}
     first = item.get("first_sent")
-    if (not isinstance(summary, dict) or summary.get("more_now") is not True or summary.get("errors")
-            or not isinstance(summary.get("archived"), int) or summary["archived"] <= 0
-            or not switched_on(found, item["state"]) or item["geoid"] in off
+    if (not isinstance(summary, dict) or not switched_on(found, item["state"]) or item["geoid"] in off
             or not isinstance(first, (int, float)) or now - first > AGAIN_DAYS * 86400):
+        return False
+    backfilling = (summary.get("more_now") is True and not summary.get("errors")
+                   and isinstance(summary.get("archived"), int) and summary["archived"] > 0)
+    listing = summary.get("listing_more") is True
+    if not (backfilling or listing):
         return False
     new = dict(item, attempt=int(item.get("attempt") or 0) + 1)
     new.pop("not_before", None)
+    if not backfilling:
+        new["not_before"] = int(now + LISTING_WAIT)
     if not daily_aws.mark_queued(table, new, now, archive_aws.QUEUED_HOURS):
         return False
     if daily_aws.send(sqs, queue, [new]):
