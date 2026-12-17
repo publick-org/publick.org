@@ -812,7 +812,9 @@ jobs:
             exit 0
           fi
           # With the towns of other runs' first fetches, which summarize from what's left at the same time: those
-          # whose GitHub run is still running or waiting (the plan's), and those under way on AWS (above).
+          # whose GitHub run is still running or waiting (the plan's), and those under way on AWS (above). The count
+          # on AWS has no names, so a town there may be counted twice (its GitHub run not yet over, or due today and
+          # in the plan's list too): that makes each share smaller, never larger.
           towns=$(( $(jq '[.include[].towns | split(" ")[]] | length' <<< "$MATRIX") + $(jq 'length' <<< "${AWS:-[]}") + ${FIRST_FETCHING:-0} + ${FIRST_OPEN:-0} ))
           # The shares on stdout; the budget's use, as a fraction, on stderr, for this log.
           budget=$(python -m pipeline.network budget --towns-in-run "$towns")
