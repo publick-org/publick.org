@@ -1406,6 +1406,10 @@ jobs:
           FIRST_FETCHES: ${{ github.event_name == 'workflow_dispatch' && inputs.first_fetches && 'true' || '' }}
           FIRST_RUNS: ${{ github.event_name == 'workflow_dispatch' && inputs.first_fetches && inputs.first_runs || '' }}
           FIRST_QUEUE_URL: ${{ secrets.FIRST_QUEUE_URL }}
+          # The report lists by town the items in these queues' dead-letter queues too (workers/daily_aws.py
+          # REPORTED_QUEUES); one not set isn't listed.
+          ARCHIVE_QUEUE_URL: ${{ secrets.ARCHIVE_QUEUE_URL }}
+          ARCHIVE_ONLY_QUEUE_URL: ${{ secrets.ARCHIVE_ONLY_QUEUE_URL }}
           ALLOWANCE_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.allowance_share || 'a') || '' }}
           BACKLOG_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.backlog_share || 'a') || '' }}
           DAILY_QUEUE_URL: ${{ secrets.DAILY_QUEUE_URL }}
