@@ -2,7 +2,7 @@
 # merging that state's night into its coverage state and writing its public file under coverage/ on the documents host.
 # The states are those with a states/<st>/municipalities.csv (the engine's pipeline.municipalities writes them).
 #
-# Runs nightly at 05:17 UTC for every state, and by hand for the states given. It submits the jobs with COVERAGE_ROLE
+# Runs nightly at 04:17 UTC for every state, and by hand for the states given. It submits the jobs with COVERAGE_ROLE
 # and waits up to 40 minutes for them, printing each job's id and how it ended; what a job did is in its own log on
 # AWS. The jobs share the job queue with the archive jobs and can wait for a slot: one still queued or running after
 # 40 minutes is reported as a warning, and the run fails only for a job that failed. A state with a job still queued
@@ -13,7 +13,7 @@ name: Coverage
 
 on:
   schedule:
-    - cron: "17 5 * * *"
+    - cron: "17 4 * * *"
   workflow_dispatch:
     inputs:
       states:
@@ -110,17 +110,21 @@ jobs:
             ids+=("$id")
           done
           if [ "${#ids[@]}" = 0 ]; then
+            echo "::error::No job submitted: every state given was skipped"
             exit 1
           fi
-          for _ in $(seq 80); do
+          # 40 minutes of waiting by the clock, well inside the job's timeout and the credentials' hour.
+          deadline=$((SECONDS + 2400))
+          while :; do
             statuses=$(aws batch describe-jobs --jobs "${ids[@]}" --query 'jobs[].[jobName,status]' --output text)
-            if ! grep -qvE '\s(SUCCEEDED|FAILED)$' <<<"$statuses"; then
+            ended=$(grep -cE '\s(SUCCEEDED|FAILED)$' <<<"$statuses" || true)
+            if [ "$ended" = "${#ids[@]}" ] || [ "$SECONDS" -ge "$deadline" ]; then
               break
             fi
             sleep 30
           done
           echo "$statuses"
-          if grep -qvE '\s(SUCCEEDED|FAILED)$' <<<"$statuses"; then
+          if [ "$ended" != "${#ids[@]}" ]; then
             echo "::warning::Not every job ended within 40 minutes; they keep running, and their logs on AWS say how they end"
           fi
           ! grep -q 'FAILED$' <<<"$statuses" && [ "$skipped" = 0 ]
