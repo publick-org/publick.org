@@ -106,6 +106,18 @@ digest_output_price = 20.0
 # at once. A request past it isn't sent, and its video waits for a later run.
 [recordings]
 gemini_daily_requests = 300
+# Each model's prices per million tokens of input and of output (its thoughts
+# included), for the cost log, where they count in the month's recording_cost:
+# every model a YouTube source's requests may go to needs one (its model, else
+# the engine's gemini.MODEL, and gemini.FALLBACK), or the config check stops
+# that town's runs. From Google's pricing page
+# (https://ai.google.dev/gemini-api/docs/pricing), standard requests, read
+# 2026-12-15; both models' prices change on 2027-01-01. recording_cost counts
+# in the month's total with the summaries.
+
+[recordings.gemini_prices]
+"gemini-3.8-flash" = { input_price = 0.75, output_price = 3.75 }
+"gemini-3.6-flash" = { input_price = 0.75, output_price = 3.75 }
 
 # New agendas and minutes can wait this long for a summary before the daily run
 # flags them. Older ones are summarized a little each day within the network's
