@@ -889,6 +889,72 @@ class RequeueCommand(unittest.TestCase):
                                       f"summaries batch wasn't collected after {d.COLLECT_ATTEMPTS} tries")
 
 
+class Counts:
+    """SQS's get_queue_attributes, with the counts given, or raising `error`."""
+
+    def __init__(self, counts: dict | None = None, error: Exception | None = None):
+        self.counts, self.error, self.asked = counts or {}, error, []
+
+    def get_queue_attributes(self, QueueUrl, AttributeNames):
+        self.asked.append((QueueUrl, list(AttributeNames)))
+        if self.error:
+            raise self.error
+        return {"Attributes": {k: str(v) for k, v in self.counts.items() if k in AttributeNames}}
+
+
+class FirstOpen(unittest.TestCase):
+    """How many towns' first fetches are under way on AWS, for the budget job: one read of first.fifo's counts."""
+
+    def run_main(self, sqs, env: dict) -> tuple[int, str, str]:
+        import contextlib
+        import io
+        import types
+        from unittest import mock
+        boto3 = types.SimpleNamespace(client=lambda *a, **k: sqs)
+        config = types.SimpleNamespace(Config=lambda **k: None)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(sys.modules, {"boto3": boto3, "botocore": types.SimpleNamespace(config=config),
+                                           "botocore.config": config}), \
+                mock.patch.dict(d.os.environ, env, clear=True), \
+                mock.patch.object(sys, "argv", ["daily_aws.py", "first-open"]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = d.main()
+        return status, out.getvalue(), err.getvalue()
+
+    def test_waiting_running_and_not_yet_due_items_all_count(self):
+        sqs = Counts({"ApproximateNumberOfMessages": 2, "ApproximateNumberOfMessagesNotVisible": 3,
+                      "ApproximateNumberOfMessagesDelayed": 1})
+        self.assertEqual(d.first_open(sqs, "first"), 6)
+        self.assertEqual(len(sqs.asked), 1)
+        self.assertEqual(sqs.asked[0][0], "first")
+
+    def test_a_count_the_queue_leaves_out_is_none(self):
+        self.assertEqual(d.first_open(Counts({"ApproximateNumberOfMessagesNotVisible": 1}), "first"), 1)
+        self.assertEqual(d.first_open(Counts(), "first"), 0)
+
+    def test_one_read_however_many_towns(self):
+        # A thousand towns' first fetches under way are still one request.
+        sqs = Counts({"ApproximateNumberOfMessagesNotVisible": 1000})
+        self.assertEqual(d.first_open(sqs, "first"), 1000)
+        self.assertEqual(len(sqs.asked), 1)
+
+    def test_the_command_prints_the_count(self):
+        sqs = Counts({"ApproximateNumberOfMessages": 1, "ApproximateNumberOfMessagesNotVisible": 1})
+        self.assertEqual(self.run_main(sqs, {"FIRST_QUEUE_URL": "first"})[:2], (0, "2\n"))
+
+    def test_without_the_queue_none_are_under_way_and_nothing_is_asked(self):
+        sqs = Counts({"ApproximateNumberOfMessages": 5})
+        self.assertEqual(self.run_main(sqs, {})[:2], (0, "0\n"))
+        self.assertEqual(sqs.asked, [])
+
+    def test_a_queue_that_cant_be_read_prints_nothing_and_fails_by_its_code_alone(self):
+        status, out, err = self.run_main(Counts(error=Denied()), {"FIRST_QUEUE_URL": "first"})
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("::warning::", err)
+        self.assertIn("AccessDeniedException", err)
+        self.assertNotIn("111122223333", err)
+
+
 class TownLock(unittest.TestCase):
     """town-lock.sh's renewals, run in bash under the workers' shell options, with town_data's calls written down."""
 

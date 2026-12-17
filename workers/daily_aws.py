@@ -60,6 +60,11 @@ and the commands its workers use.
               name to its limit), held in the daily table until released or its lease runs out (LEASE_SECONDS,
               renewed by keep while the job that took it runs, AWS_BATCH_JOB_ID, and its process too). A vendor with no limit of its own
               is limited only by how many towns run at once: nothing is asked.
+    first-open (network.yml's budget job) Prints how many towns' first fetches are under way on AWS (first_open()):
+              each is one item on the first fetches' queue (FIRST_QUEUE_URL) until they end, so the budget job counts
+              them among the towns that share what's left of the month's summary budget. Read with one request,
+              however many towns. 0 without FIRST_QUEUE_URL; nothing printed, and exit 1, when the queue's counts
+              can't be read.
     busy      (a worker, after a daily item's run) `busy REPORT`: the steps of the run's update (the town's report)
               that found their vendor's turns all taken, put on the queue as the town's daily item for those steps
               alone, BUSY_WAIT later (defer()), so a step that waits behind other towns runs later that day rather
@@ -473,6 +478,18 @@ def queue_state(sqs, queue: str) -> None:
     if lost:
         print(f"::error::{lost} items are in the daily dead-letter queue: "
               f"each was received ten times without being finished.")
+
+
+def first_open(sqs, queue: str) -> int:
+    """How many towns' first fetches are under way on AWS: the items on the first fetches' queue, waiting, taken by a
+    job, or not yet due. A town's first fetches keep one item there from dispatch until they end: a run's worker sends
+    the next (again()) before it deletes its own (finish()), so a town may count twice for a moment, never less. The
+    queue's own counts, one request whatever the number of towns; approximate, as SQS gives them. Raises botocore's
+    errors."""
+    names = ["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible",
+             "ApproximateNumberOfMessagesDelayed"]
+    found = sqs.get_queue_attributes(QueueUrl=queue, AttributeNames=names)["Attributes"]
+    return sum(int(found.get(name) or 0) for name in names)
 
 
 def building(why: str) -> bool:
@@ -1178,6 +1195,7 @@ def main() -> int:
     f.add_argument("batch_file", type=Path, help="the town's data/summary-batch.json")
     r = sub.add_parser("requeue")
     r.add_argument("--commit", default="", help="main's commit, when it pins the image's engine and the item's doesn't")
+    sub.add_parser("first-open")
     s = sub.add_parser("split")
     s.add_argument("--root", type=Path, default=Path.cwd())
     a = sub.add_parser("again")
@@ -1215,6 +1233,15 @@ def main() -> int:
     from botocore.config import Config
     config = Config(retries={"mode": "adaptive", "max_attempts": 8})
     sqs = boto3.client("sqs", config=config)
+    if args.command == "first-open":
+        queue = os.environ.get("FIRST_QUEUE_URL", "")
+        try:
+            print(first_open(sqs, queue) if queue else 0)
+        except Exception as e:  # botocore's errors: its code alone, since the message can name the account
+            print(f"::warning::The first fetches' queue couldn't be read ({error_code(e)}): the towns whose first "
+                  f"fetches are under way on AWS aren't counted in this run's summary shares.", file=sys.stderr)
+            return 1
+        return 0
     if args.command == "dispatch":
         return dispatch(args, sqs, daily_table(), boto3.client("ecr", config=config))
     if args.command == "keep":
