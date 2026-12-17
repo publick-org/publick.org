@@ -52,11 +52,13 @@ not_older() {
 PREFIX=""
 first_decided=""
 later=""
+# Until the run starts, a give-up tells finish it wasn't run: a publish wanted of it is sent whatever its commit.
+not_run=--not-run
 give_up() {
   echo "$1" >&2
   if [ "${KIND:-}" = first ] && [ -z "$first_decided" ]; then aws_py ended "$1" --prefix "$PREFIX" || true; fi
   if [ "${KIND:-}" = collect ] && [ "${3:-}" = again ]; then aws_py requeue ${later:+--commit "$later"} || true; fi
-  aws_py finish || true
+  aws_py finish ${not_run:+"$not_run"} || true
   exit "${2:-1}"
 }
 
@@ -99,7 +101,7 @@ aws_py ran
 seen=$?
 set -e
 # (A first item's chain went on from that run: this isn't its end.)
-[ "$seen" = 4 ] && { first_decided=1; give_up "Already run; finished again with this handle." 0; }
+[ "$seen" = 4 ] && { first_decided=1; not_run=""; give_up "Already run; finished again with this handle." 0; }
 
 [ "$(git -C "$root" rev-parse HEAD)" = "$NETWORK_COMMIT" ] || give_up "The checkout isn't at $NETWORK_COMMIT."
 # Files people write once, at setup, stay in git (the engine's town_data.IN_GIT); the rest comes from the bucket.
@@ -123,6 +125,16 @@ if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ] || [ "${PUBLICK_IMAGE_FLAVOR:-
     ITEM=$moved exec bash "$root/workers/daily-town.sh"
   fi
   give_up "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown} (${PUBLICK_IMAGE_FLAVOR:-no flavor}); engine-version pins $pinned, daily. Not run." 1 again
+fi
+# The item's commit is the oldest it runs at: main's latest, if later and pinning the image's engine, is run instead,
+# as the same job, once (FLOORED). A push made while the item waited (whose send found the town still queued) is then
+# in what it builds; one made after this is sent again when the run ends (daily_aws.py finish).
+if [ -z "${FLOORED:-}" ] && git -C "$root" fetch -q --filter=tree:0 --depth=1 origin main &&
+  head=$(git -C "$root" rev-parse FETCH_HEAD) && [ "$head" != "$NETWORK_COMMIT" ] &&
+  [ "$(git -C "$root" show "$head:engine-version")" = "${PUBLICK_ENGINE_VERSION:-}" ] && not_older "$head" &&
+  floored=$(aws_py floor "$head") && git -C "$root" checkout -q "$head"; then
+  echo "Run at $head, main's latest, rather than $NETWORK_COMMIT." >&2
+  FLOORED=1 ITEM=$floored exec bash "$root/workers/daily-town.sh"
 fi
 
 export PUBLICK_TOWN_DIR="$root/towns/$FOLDER" PUBLICK_NETWORK_DIR="$root"
@@ -285,6 +297,7 @@ esac
 # In its own process group, in the background, so a signal reaches this script at once (bash runs a trap only
 # between commands) and reaches every step of the run: the run is stopped whole before what it finished is pushed,
 # so no step is still writing a file while it's uploaded.
+not_run=""
 setsid python -m pipeline.network run "${args[@]}" &
 run=$!
 stop_run() {

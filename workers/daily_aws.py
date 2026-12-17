@@ -13,7 +13,11 @@ and the commands its workers use.
               publishes), so one town's runs never overlap. The queue's feeder submits a Batch job for each. It
               doesn't wait for them: each town's run record, which
               its job pushes, is what the home job reads, then or at its next run. It says how many items wait, and
-              how many went to the dead-letter queue.
+              how many went to the dead-letter queue. A publish also writes its item as the town's wanted publish
+              (want()): on its daily group, and, for a town whose publish is still queued or running, on its publish
+              group, which is then marked again in case that run ended meanwhile. A run's worker sends the wanted
+              publish when it finishes, if it built an older commit (finish()), so a push that came while the town's
+              run was under way isn't lost.
     keep      (a worker) Keeps its item hidden while the run goes on, and renews its job's vendor turns, every 5 minutes
               (KEEP_EVERY), until stopped.
     hold      (a worker stopped by a signal) Hides its item for HOLD_SECONDS, so Batch's next attempt of the job,
@@ -21,7 +25,11 @@ and the commands its workers use.
     ran       (a worker, first) Exits 4 if the item has already been finished: a job given it again with a handle
               that had gone stale doesn't run the town a second time.
     finish    (a worker) Records the item done, deletes it, and takes away the town's queued mark: the run is over,
-              whatever its result.
+              whatever its result. Then sends the publish wanted of its group, if it ran at an older commit than
+              the publish's, or (a publish) `--not-run`, given up before its run (send_wanted()).
+    floor     (a worker, before its run) `floor COMMIT`: prints the item as it runs at COMMIT, main's latest, a later
+              commit than the item's that pins the image's engine. The item's commit is the oldest it runs at: a push
+              made while it waited is in what it builds.
     moved     (a worker whose image is a newer engine than its item's commit pins: engine-version moved while the
               item waited) `moved COMMIT`: prints the item as it runs at COMMIT, a later commit on main that pins
               the image's engine, for the worker to run in the same job. Exits 1, saying why, for an item moved once
@@ -60,7 +68,8 @@ and the commands its workers use.
 The item, a JSON object: kind (daily, collect, publish, first), town (its folder), commit (this repository's, on main, whose
 workers/ the job runs), run (the workflow run that sent it), and the run's options: fetch, deploy, sources, sample,
 force, batch (summaries sent as a batch), allowance_share and backlog_share (the budget job's), attempt and
-batch_id (a collect's); moved, set by a worker that runs it at a later commit than it was sent at; memory, the
+batch_id (a collect's); moved, set by a worker that runs it at a later commit than it was sent at; resent, the
+group whose worker sent a wanted publish (send_wanted()); memory, the
 MiB its town's config asks its jobs to have ([runs] memory), which a collect or a moved item keeps. A first item (a
 town's first fetches, add-town.yml) is a daily run whose pull may start from an empty store (the engine's town_data
 pull --first), on its own queue, whose jobs take a share of the daily runs' slots (the feeder's), with the job
@@ -95,12 +104,17 @@ import math
 import os
 import random
 import socket
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 SEND_AT_ONCE = 10
+# This repository's checkout, in a worker: the commit its item runs at.
+ROOT = Path(__file__).resolve().parent.parent
+# The kinds whose worker sends a wanted publish when it finishes (send_wanted()): every kind on the daily queue.
+WANTED_KINDS = ("daily", "first", "collect", "publish")
 # The image tag the daily jobs run.
 IMAGE_TAG = "current-daily"
 # How long dispatch waits for that image, asking again every IMAGE_EVERY seconds, before the towns wait for
@@ -284,13 +298,15 @@ def item_for(town: str, args, kind: str, memory: int | None = None) -> dict:
 
 
 def dedup(item: dict) -> str:
-    """The item's own id: its run, kind and town, for a collect its batch and attempt, and whether it was moved to
-    a later commit."""
+    """The item's own id: its run, kind and town, for a collect its batch and attempt, whether it was moved to a
+    later commit, and for a wanted publish, which group's worker sent it."""
     batch = hashlib.sha256(item["batch_id"].encode()).hexdigest()[:10] + "-" if item.get("batch_id") else ""
     moved_to = "m" if item.get("moved") else ""
     run = f"f{item['first_run']}" if item.get("first_run") else ""
     busy = f"b{item['busy_attempt']}" if item.get("busy_attempt") else ""
-    return f"{item['run']}-{item['kind']}-{batch}{item.get('attempt', 0)}{moved_to}{run}{busy}-{item['town']}"[:128]
+    resent = f"r{item['resent'][:1]}" if item.get("resent") else ""
+    return (f"{item['run']}-{item['kind']}-{batch}{item.get('attempt', 0)}{moved_to}{run}{busy}{resent}"
+            f"-{item['town']}")[:128]
 
 
 def send(sqs, queue: str, items: list[dict]) -> dict[str, str]:
@@ -343,6 +359,92 @@ def unmark(table, item: dict) -> None:
     except Exception as e:
         if not conditional_failed(e):
             raise
+
+
+def commit_time(root: Path, commit: str) -> int | None:
+    """When `commit` was made (its committer time), read from the checkout at `root`; None if it can't be. main's
+    commits are made in order, so the later of two is the newer (the checkouts are shallow: no ancestry)."""
+    try:
+        out = subprocess.run(["git", "-C", str(root), "show", "-s", "--format=%ct", commit], capture_output=True,
+                             text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    at = out.stdout.strip()
+    return int(at) if out.returncode == 0 and at.isdigit() else None
+
+
+def want(table, wanted: dict, of: str, at: int, now: float) -> None:
+    """`wanted`, a publish of its town at a commit made at `at`, written as the town's wanted publish for the group
+    `of` (daily or publish), unless one at a later commit is there already: the worker of that group's run sends it
+    when it finishes, if it ran at an older commit (send_wanted()). It lasts as long as a queued mark."""
+    try:
+        table.put_item(Item={"key": f"wanted:{wanted['town']}:{of}", "item": json.dumps(wanted, sort_keys=True),
+                             "at": int(at), "expires": int(now + QUEUED_HOURS * 3600 + 86400)},
+                       ConditionExpression="attribute_not_exists(#k) OR #a < :at",
+                       ExpressionAttributeNames={"#k": "key", "#a": "at"},
+                       ExpressionAttributeValues={":at": int(at)})
+    except Exception as e:
+        if not conditional_failed(e):
+            raise
+
+
+def send_wanted(sqs, table, current: dict, now: float, env=os.environ, root: Path = ROOT,
+                not_run: bool = False) -> str | None:
+    """Once `current` is over: the town's wanted publish for its group (want()), sent if it's at a later commit than
+    `current` ran at (a push made after this run had checked out its commit), or, for a publish given up before its
+    run (not_run: its lock held, its data not pulled), whatever its commit, BATCH_WAIT later: nothing was published.
+    A daily group's run sends it only if it ran and published (--deploy): dispatch sent the publish itself, and it's
+    wanted again only if this run may have published an older commit after it; one that didn't leaves the record
+    for the next that does. While the town's publish group is marked (a
+    publish queued or running, which takes main's latest, or a mark left over), it isn't sent, and the record stays
+    for that run, or the group's next, to read. Otherwise the record is taken away, unless a later one was written
+    meanwhile. What was done, or None if nothing was wanted.
+
+    A sent item has a run of its own (`<run>-r<group's initial>`, with no "~", which a first item's runs use), so a
+    redelivered item of the dispatch's run never takes its mark away (unmark()).
+
+    Rarely, a wanted publish waits: its send fails (the record stays), or a mark left over by a job that never
+    finished holds the publish group. It's sent by the group's next run or the town's next send, at the latest once
+    that mark runs out (QUEUED_HOURS); the town's daily runs publish main's latest meanwhile. And a daily run that
+    published an older commit while the publish it was wanted for was still finishing sends nothing (that publish's
+    mark is held, and it reads its own group's record): the town's next daily run publishes main's latest."""
+    of = group(current["kind"], current["town"]).rsplit(":", 1)[1]
+    key = f"wanted:{current['town']}:{of}"
+    record = table.get_item(Key={"key": key}, ConsistentRead=True).get("Item")
+    if not record:
+        return None
+    at, wanted = int(record.get("at", 0)), json.loads(record["item"])
+    ran = commit_time(root, current.get("commit", ""))
+    said = f"ran at {current.get('commit')}, no older than the wanted publish's commit"
+    if of != "publish" and (not_run or not current.get("deploy")):
+        # Not the run the record guards (a deploying daily run under way), which reads it when it finishes.
+        return f"{'given up' if not_run else 'ran'} at {current.get('commit')} without publishing"
+    if not_run or (wanted.get("commit") != current.get("commit") and (ran is None or ran < at)):
+        again_ = wanted | {"resent": of, "run": f"{wanted['run']}-r{of[:1]}"}
+        if not_run:
+            # What made this one give up (its lock held by another run, its data not pulled) may not be past yet.
+            again_["not_before"] = int(now + BATCH_WAIT)
+        if not mark_queued(table, again_, now):
+            return "not sent: the town's publish is marked queued or running"
+        if failed := send(sqs, env["DAILY_QUEUE_URL"], [again_]):
+            unmark(table, again_)
+            # The record stays, for the group's next run to send.
+            return f"the publish wanted at {wanted.get('commit')}: {failed[current['town']]}"
+        else:
+            said = f"the publish wanted at {wanted.get('commit')} sent again"
+    try:
+        table.delete_item(Key={"key": key}, ConditionExpression="#a = :at", ExpressionAttributeNames={"#a": "at"},
+                          ExpressionAttributeValues={":at": at})
+    except Exception as e:
+        if not conditional_failed(e):  # one written meanwhile, at a later commit: the group's next run reads it
+            raise
+    return said
+
+
+def floor(current: dict, commit: str) -> dict:
+    """The item as it runs at `commit`, main's latest, a later commit than the item's: its commit is the oldest it
+    runs at, so the collect, put-off steps or first fetch it sends next are at `commit` too."""
+    return {**current, "commit": commit}
 
 
 def image_ready(ecr, repository: str, engine: str) -> str | None:
@@ -405,6 +507,9 @@ def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
     kind = "first" if first else "daily" if args.fetch or not args.deploy else "publish"
     now = now or time.time()
     queue = env["FIRST_QUEUE_URL"] if first else env["DAILY_QUEUE_URL"]
+    # A publish is the town's wanted publish (want()), at this commit's time: a run of the town under way (its daily
+    # run, or an earlier publish still queued or running) that built an older commit sends it when it ends.
+    at = commit_time(args.root, args.commit) if kind == "publish" else None
     items, still, failed = [], [], {}
     # A chunk at a time, marked then sent, so a job stopped between the two leaves at most a chunk marked unsent.
     for i in range(0, len(towns), SEND_AT_ONCE):
@@ -412,7 +517,27 @@ def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
         for town in towns[i:i + SEND_AT_ONCE]:
             new = item_for(town, args, kind, memory_of(args.root, town))
             try:
-                (marked if mark_queued(table, new, now) else still).append(new)
+                if at is not None:
+                    try:  # for a daily run under way: the publish below goes out without it
+                        want(table, new, "daily", at, now)
+                    except Exception as e:  # botocore's errors
+                        print(f"::warning::{town}: its daily run's wanted publish couldn't be written "
+                              f"({error_code(e)}): a daily run under way may publish an older commit after this one")
+                if mark_queued(table, new, now):
+                    marked.append(new)
+                    continue
+                if kind == "publish" and at is None:
+                    # Nothing to compare a run's commit with: the push is failed, so the next one sends it again.
+                    failed[town] = "still queued or running, and this commit's time couldn't be read"
+                    continue
+                if kind == "publish":
+                    # Wanted of the run still queued or running, then marked again: if that run ended meanwhile,
+                    # it may have read no wanted publish, so this one is sent now.
+                    want(table, new, "publish", at, now)
+                    if mark_queued(table, new, now):
+                        marked.append(new)
+                        continue
+                still.append(new)
             except Exception as e:  # botocore's errors: this town waits for the next run
                 failed[town] = f"not marked queued: {error_code(e)}"
         not_sent = send(sqs, queue, marked)
@@ -429,6 +554,10 @@ def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
         # its data from empty), they'd wait for nothing. Sent again once that run is done.
         for i in still:
             failed[i["town"]] = "its first fetches weren't sent: a run of the town is still queued or running"
+    elif still and kind == "publish":
+        print(f"::notice::Still queued or running from an earlier run, so not sent again: each runs at main's latest "
+              f"commit when it starts, and sends this publish again when it ends if it started before this commit: "
+              f"{', '.join(i['town'] for i in still)}")
     elif still:
         print(f"::notice::Still queued or running from an earlier run, so not sent again: "
               f"{', '.join(i['town'] for i in still)}")
@@ -474,7 +603,7 @@ def done(table, current: dict) -> bool:
     return bool(table.get_item(Key={"key": done_key(current)}, ConsistentRead=True).get("Item"))
 
 
-def finish(sqs, table, current: dict, env=os.environ, now=None) -> None:
+def finish(sqs, table, current: dict, env=os.environ, now=None, root: Path = ROOT, not_run: bool = False) -> None:
     now = now or time.time()
     try:  # first, so that if the delete fails and the item comes back, its next job sees it's done
         table.put_item(Item={"key": done_key(current), "expires": int(now + DONE_DAYS * 86400)})
@@ -489,6 +618,14 @@ def finish(sqs, table, current: dict, env=os.environ, now=None) -> None:
             unmark(table, current)
         except Exception as e:  # the mark runs out by itself
             print(f"::warning::the town's queued mark couldn't be taken away ({type(e).__name__})")
+    if current["kind"] in WANTED_KINDS:
+        try:
+            said = send_wanted(sqs, table, current, now, env, root, not_run)
+        except Exception as e:  # botocore's errors: the record stays, for the group's next run
+            print(f"::warning::the town's wanted publish couldn't be read or sent ({type(e).__name__})")
+        else:
+            if said:
+                print(f"{current['town']}: wanted publish: {said}")
 
 
 def moved(table, current: dict, commit: str, now: float) -> tuple[dict | None, str]:
@@ -1024,14 +1161,19 @@ def main() -> int:
     d.add_argument("--first", default="", metavar="RUNS",
                    help=f"the towns' first fetches, at most RUNS runs, or {FIRST_BACKLOG}: as many as the town's "
                         f"backlog needs, at most {FIRST_MOST_RUNS} (one town: add-town.yml's)")
-    for name in ("keep", "hold", "ran", "finish"):
+    for name in ("keep", "hold", "ran"):
         sub.add_parser(name)
+    fi = sub.add_parser("finish")
+    fi.add_argument("--not-run", action="store_true",
+                    help="given up before its run (daily-town.sh): a wanted publish is sent whatever its commit")
     b = sub.add_parser("busy")
     b.add_argument("report", type=Path, help="the town's run report (pipeline.network run --reports)")
     b.add_argument("--summary-step", action="append", default=[],
                    help="a step a put-off item runs after the others (the engine's network.FOLLOW_ON_STEPS)")
     m = sub.add_parser("moved")
     m.add_argument("commit", help="a later commit on main that pins the image's engine")
+    fl = sub.add_parser("floor")
+    fl.add_argument("commit", help="main's latest commit, later than the item's, that pins the image's engine")
     f = sub.add_parser("follow")
     f.add_argument("batch_file", type=Path, help="the town's data/summary-batch.json")
     r = sub.add_parser("requeue")
@@ -1066,6 +1208,9 @@ def main() -> int:
     if args.command == "split":
         print(json.dumps(split(json.load(sys.stdin), args.root), separators=(",", ":")))
         return 0
+    if args.command == "floor":
+        print(json.dumps(floor(item(), args.commit), sort_keys=True))
+        return 0
     import boto3
     from botocore.config import Config
     config = Config(retries={"mode": "adaptive", "max_attempts": 8})
@@ -1092,7 +1237,7 @@ def main() -> int:
     elif args.command == "ran":
         return 4 if done(daily_table(), item()) else 0
     elif args.command == "finish":
-        finish(sqs, daily_table(), item())
+        finish(sqs, daily_table(), item(), not_run=args.not_run)
     elif args.command == "moved":
         new, why = moved(daily_table(), item(), args.commit, time.time())
         if not new:
