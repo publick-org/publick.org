@@ -20,12 +20,19 @@ publish failed) is tried again only until the launch is --hours old, then left t
 whose record can't be read isn't printed, with a warning; nor is any when the sitemap can't be read (the next check
 tries again).
 
+With --refresh-due it says instead whether the status page is due to be built again, from publick.org/home-check.json
+(build_home.py home_check()): "due" when the published homepage's build began while the daily runs' queue still held
+towns, whose jobs on AWS Batch write their run records after the Network run that sent them has ended, and its
+refresh_after has come. Nothing when it hasn't, or when the file can't be read (the next check tries again).
+
     PYTHONPATH=../publick-engine python scripts/home_behind.py [--hours 3]
+    PYTHONPATH=../publick-engine python scripts/home_behind.py --refresh-due
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 import tempfile
@@ -44,6 +51,7 @@ except ImportError:  # An engine from before the launch gate: build_home.py list
 
 ROOT = Path(__file__).resolve().parent.parent
 SITEMAP = "https://publick.org/sitemap.xml"
+HOME_CHECK = "https://publick.org/home-check.json"
 # A launch this recent, after the homepage's build, is rebuilt for; an older one is left to the daily runs. A few
 # checks' worth, so a homepage that isn't published is tried a few times, not every check of the day.
 HOURS = 3
@@ -81,8 +89,9 @@ def parse_time(value: object) -> datetime | None:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
-def fetch(url: str) -> str | None:
-    """The sitemap index's text, or None (with a warning) if it can't be had."""
+def fetch(url: str, left: str = "no town is checked for a launch this time") -> str | None:
+    """The sitemap index's text (or the home check's file's), or None (with a warning saying what's `left`) if it
+    can't be had."""
     for attempt in range(1, TRIES + 1):
         try:
             request = urllib.request.Request(url, headers={"User-Agent": "publick-home-check"})
@@ -90,7 +99,7 @@ def fetch(url: str) -> str | None:
                 return response.read().decode("utf-8")
         except OSError as e:
             if attempt == TRIES:
-                warn(f"{url} couldn't be read ({e}): no town is checked for a launch this time.")
+                warn(f"{url} couldn't be read ({e}): {left}.")
                 return None
             time.sleep(5 * attempt)
     return None
@@ -169,12 +178,33 @@ def behind(root: Path, listed: set[str], built: datetime | None, hours: float, n
     return out
 
 
+def refresh_due(check: object, now: datetime) -> bool:
+    """Whether the home check's file (build_home.py home_check()) says the status page is due to be built again: its
+    build began while the daily runs' queue held towns, and its refresh_after has come."""
+    value = check.get("refresh_after") if isinstance(check, dict) else None
+    at = parse_time(value) if value else None
+    return at is not None and at <= now
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--sitemap", default=SITEMAP, help="the homepage's sitemap index (a URL)")
     parser.add_argument("--hours", type=float, default=HOURS, help="how recent a launch is rebuilt for")
+    parser.add_argument("--refresh-due", action="store_true",
+                        help='print "due" if the status page is due to be built again (home-check.json), and nothing else')
+    parser.add_argument("--home-check", default=HOME_CHECK, help="the home check's file (a URL)")
     args = parser.parse_args()
+    if args.refresh_due:
+        text = fetch(args.home_check, "the status page isn't built again this time")
+        try:
+            check = json.loads(text) if text is not None else None
+        except ValueError:
+            warn(f"{args.home_check} isn't JSON: the status page isn't built again this time.")
+            check = None
+        if refresh_due(check, datetime.now(timezone.utc)):
+            print("due")
+        return 0
     if launched is None:
         warn("This engine has no launch gate: every town is listed from its first build, so none is behind.")
         return 0
