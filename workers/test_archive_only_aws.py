@@ -352,6 +352,54 @@ class Again(unittest.TestCase):
             sent, sqs, _ = self.run_again(summary)
             self.assertEqual((sent, sqs.sent), (False, []), summary)
 
+    def test_a_listing_with_more_to_read_is_sent_to_wait_its_turn(self):
+        listing = {"more_now": False, "archived": 0, "errors": [], "listing_more": True}
+        sent, sqs, table = self.run_again(listing)
+        self.assertTrue(sent)
+        body = json.loads(sqs.sent[0][1]["MessageBody"])
+        self.assertEqual((body["attempt"], body["not_before"]), (1, int(NIGHT + 3600 + o.LISTING_WAIT)))
+        self.assertIn("queued:vt-5003175:archive-only", table.items)
+        # Even with a download's error: the listing goes on.
+        self.assertTrue(self.run_again(dict(listing, errors=["a download failed"]))[0])
+        # Backfilling too: fed at once.
+        sent, sqs, _ = self.run_again(dict(self.BACKFILLING, listing_more=True))
+        self.assertNotIn("not_before", json.loads(sqs.sent[0][1]["MessageBody"]))
+        # Not past its days, nor switched off.
+        self.assertFalse(self.run_again(listing, now=NIGHT + (o.AGAIN_DAYS + 1) * 86400)[0])
+        self.assertFalse(self.run_again(listing, b=bucket(on=False))[0])
+        # A listing with nothing more to read (a step that failed waits its week) isn't sent.
+        self.assertFalse(self.run_again(dict(listing, listing_more=False))[0])
+
+    def test_a_town_that_found_its_vendors_turn_taken_waits_longer_each_time(self):
+        wait = {"more_now": False, "archived": 0, "errors": [], "listing_turn_wait": True}
+        item = dict(ITEM, first_sent=int(NIGHT))
+        waits = []
+        for n in range(8):
+            sent, sqs, _ = self.run_again(wait, item=item)
+            self.assertTrue(sent)
+            item = json.loads(sqs.sent[0][1]["MessageBody"])
+            self.assertEqual(item["turn_waits"], n + 1)
+            waits.append(item["not_before"] - (NIGHT + 3600))
+        floors = [min(o.LISTING_WAIT * 2 ** n, o.TURN_WAIT_MAX) for n in range(8)]
+        for got, floor in zip(waits, floors):
+            self.assertTrue(floor - 1 <= got <= floor * 1.25, (got, floor))
+        self.assertEqual(floors[-1], o.TURN_WAIT_MAX)
+        # A run that got somewhere starts the count over: fed LISTING_WAIT later, its turn_waits gone.
+        sent, sqs, _ = self.run_again(dict(wait, listing_more=True), item=item)
+        body = json.loads(sqs.sent[0][1]["MessageBody"])
+        self.assertNotIn("turn_waits", body)
+        self.assertEqual(body["not_before"], int(NIGHT + 3600 + o.LISTING_WAIT))
+        # Backfilling: fed at once, the count gone too.
+        sent, sqs, _ = self.run_again(dict(self.BACKFILLING, listing_turn_wait=True), item=item)
+        body = json.loads(sqs.sent[0][1]["MessageBody"])
+        self.assertNotIn("not_before", body)
+        self.assertNotIn("turn_waits", body)
+        # A count that isn't one is taken as none.
+        sent, sqs, _ = self.run_again(wait, item=dict(item, turn_waits="9"))
+        self.assertEqual(json.loads(sqs.sent[0][1]["MessageBody"])["turn_waits"], 1)
+        # Not past its days.
+        self.assertFalse(self.run_again(wait, now=NIGHT + (o.AGAIN_DAYS + 1) * 86400)[0])
+
     def test_not_sent_once_switched_off_or_past_its_days(self):
         for b in (bucket(on=False), bucket(on=["ri"]), bucket(off={"5003175": "another town's documents"})):
             self.assertFalse(self.run_again(self.BACKFILLING, b=b)[0])
