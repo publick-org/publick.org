@@ -49,7 +49,7 @@ saved() {
 }
 # The item is over: deleted, with the town's queued mark, and the job ends with this status. After a whole run of an
 # archive-only town (again set), its next item is sent once this one is done, where it's still backfilling
-# or its listing has more to read (archive_only_aws.py again).
+# or its listing has more to read or waits for a vendor's turn (archive_only_aws.py again).
 again=""
 give_up() {
   echo "$1" >&2
