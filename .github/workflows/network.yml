@@ -750,13 +750,17 @@ jobs:
   # engine's docs/storage.md, Cost records). Only a run that fetches makes summaries. A job of its own, so the budget's
   # and the private store's secrets are in no other job's outputs: GitHub drops an output that contains a
   # secret's value. For the same reason the shares go out with their digits as letters (0-9 as a-j), since a
-  # short number such as the budget could be part of a share's digits.
+  # short number such as the budget could be part of a share's digits. The towns whose first fetches are under way
+  # on AWS are counted too: their GitHub runs ended once each town was queued, but each spends what's left of the
+  # share its dispatch was given, run after run, until it ends.
   budget:
     needs: plan
     if: needs.plan.outputs.fetch == 'true' && (needs.plan.outputs.towns == 'true' || needs.plan.outputs.aws != '[]')
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # The daily queue's role (below), to count the first fetches under way on AWS.
+      id-token: write
     outputs:
       allowance_share: ${{ steps.budget.outputs.allowance_share }}
       backlog_share: ${{ steps.budget.outputs.backlog_share }}
@@ -774,6 +778,7 @@ jobs:
             /defaults/
             /towns/*/config/
             /towns/*/data/summary-costs.json
+            /workers/daily_aws.py
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -787,11 +792,53 @@ jobs:
         with:
           requirements: requirements-keys.txt
 
+      # The towns whose first fetches are under way on AWS: one item each on the first fetches' queue until they end,
+      # read from the queue's counts in one request, however many towns (workers/daily_aws.py first-open). From main
+      # only, as the aws job: the daily queue's role is main's. The private store's keys below are given to its
+      # client directly, so these credentials don't reach it.
+      - name: Whether the first fetches' queue is set
+        id: first-queue
+        env:
+          ROLE: ${{ secrets.DAILY_ROLE }}
+          QUEUE: ${{ secrets.FIRST_QUEUE_URL }}
+        run: echo "set=$([ -n "$ROLE" ] && [ -n "$QUEUE" ] && [ "$GITHUB_REF" = refs/heads/main ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Daily queue credentials
+        id: first-credentials
+        if: ${{ steps.first-queue.outputs.set == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.DAILY_ROLE }}
+          role-session-name: daily-budget-${{ github.run_id }}
+          aws-region: ${{ secrets.RECORDINGS_REGION }}
+          mask-aws-account-id: true
+
+      - name: First fetches under way on AWS
+        id: first-open
+        if: ${{ steps.first-queue.outputs.set == 'true' }}
+        env:
+          FIRST_QUEUE_URL: ${{ secrets.FIRST_QUEUE_URL }}
+          CREDENTIALS: ${{ steps.first-credentials.outcome }}
+        run: |
+          open=""
+          if [ "$CREDENTIALS" = success ]; then
+            open=$(python workers/daily_aws.py first-open) || open=""
+          fi
+          if ! [[ "$open" =~ ^[0-9]+$ ]]; then
+            echo "::warning::The first fetches under way on AWS couldn't be counted: each town's summary share in this run leaves them out."
+            open=0
+          fi
+          echo "First fetches under way on AWS: $open"
+          echo "open=$open" >> "$GITHUB_OUTPUT"
+
       - id: budget
         env:
           MATRIX: ${{ needs.plan.outputs.matrix }}
           AWS: ${{ needs.plan.outputs.aws }}
           FIRST_FETCHING: ${{ needs.plan.outputs.first_fetching }}
+          FIRST_OPEN: ${{ steps.first-open.outputs.open }}
           # A manual run's catch-up for older documents (a new town's first months), as a percent of the month's
           # budget, never above its share of what's left of the month.
           CATCH_UP: ${{ github.event_name == 'workflow_dispatch' && !inputs.daily && inputs.catch_up || '' }}
@@ -808,8 +855,11 @@ jobs:
             printf 'allowance_share=a\nbacklog_share=a\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # With the towns of other runs' first fetches, which summarize from what's left at the same time.
-          towns=$(( $(jq '[.include[].towns | split(" ")[]] | length' <<< "$MATRIX") + $(jq 'length' <<< "${AWS:-[]}") + ${FIRST_FETCHING:-0} ))
+          # With the towns of other runs' first fetches, which summarize from what's left at the same time: those
+          # whose GitHub run is still running or waiting (the plan's), and those under way on AWS (above). The count
+          # on AWS has no names, so a town there may be counted twice (its GitHub run not yet over, or due today and
+          # in the plan's list too): that makes each share smaller, never larger.
+          towns=$(( $(jq '[.include[].towns | split(" ")[]] | length' <<< "$MATRIX") + $(jq 'length' <<< "${AWS:-[]}") + ${FIRST_FETCHING:-0} + ${FIRST_OPEN:-0} ))
           # The shares on stdout; the budget's use, as a fraction, on stderr, for this log.
           budget=$(python -m pipeline.network budget --towns-in-run "$towns")
           allowance=$(jq -r .allowance_share <<< "$budget")
