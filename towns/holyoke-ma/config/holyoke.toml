@@ -222,19 +222,6 @@ exclude_pattern = 'Executive Session|Closed to the Public|Walkthrough|Retreat|Si
 [storage]
 prefix = "holyoke-ma"
 
-# The town's data folder is kept in the town data bucket alone, not in git: each run pulls it
-# from the bucket and saves it there (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
-# Its README.md and static/ files stay in git.
-[town_data]
-mode = "store"
-
-# Its recordings found and transcribed, and its daily runs, by workers on AWS
-# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
-[runs]
-recordings = "aws"
-daily = "aws"
-archive = "aws"
-
 # Its meetings' agendas and minutes kept in the document archive, from the
 # network's `since` on (defaults/network.toml).
 [document_archive]

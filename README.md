@@ -17,7 +17,7 @@ home/                         The publick.org homepage (index.html) and the page
 towns/<town>-<state>/         One folder per town, laid out as a town repository is:
   config/<town>.toml            everything town-specific, over the settings in defaults/
   data/                         collected data, with run.json (its last daily run), kept in the town
-                                data bucket rather than in git (the town's [town_data] mode = "store"):
+                                data bucket rather than in git ([town_data] mode = "store", from defaults/):
                                 only data/README.md and data/static/ are committed; each run pulls the
                                 rest and saves it back; a 311 town's requests and scorecard are kept in the
                                 documents bucket instead (below), and what its AI summaries cost
@@ -125,7 +125,7 @@ distribution of its own.
 - **On push to `main`:** rebuilds and publishes the towns the push touched: only
   what a town's build reads counts (`engine-version`, `defaults/`, the daily
   worker, and the town's folder less its `data/` and its config's `[runs]`
-  table; the engine's `python -m pipeline.network build-inputs`), and a
+  table, or `defaults/`' own `[runs]`; the engine's `python -m pipeline.network build-inputs`), and a
   workflow touches no town. Records that in their run
   records, and rebuilds the homepage and status page. Data isn't fetched.
 - **The engine, once a day, by itself** (`engine.yml`, 08:40 UTC): the
@@ -234,8 +234,10 @@ PYTHONPATH=../publick-engine PUBLICK_TOWN_DIR=towns/<town>-<state> python -m pip
 
 prints a town's config with the file each value came from. A change to
 anything under `defaults/` rebuilds every town, and one to a state's file that
-state's towns; a change to a town's config in its `[runs]` table alone
-rebuilds no town.
+state's towns; a change to a town's config, or to a file under `defaults/`, in
+its `[runs]` table alone rebuilds no town. Where every town runs and keeps its
+data (`[runs]`, `[town_data]`) is set once, in `defaults/network.toml`; a town's
+config sets `[runs]` only for its own exception, such as `memory`.
 
 The town's tax, budget, and school figures come from its state, through the
 engine's package for that state (the engine's docs/states.md): its

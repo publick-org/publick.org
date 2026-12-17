@@ -581,7 +581,7 @@ jobs:
                 | .name = $kept[0] + (if ($kept | length) > 1 then " +\(($kept | length) - 1)" else "" end))' <<< "$matrix")
             fi
           fi
-          # The towns whose own config says `[runs] daily = "aws"` (with their data in the town data bucket alone)
+          # The towns whose config (over the network's defaults/, workers/town_config.py) says `[runs] daily = "aws"` (with their data in the town data bucket alone)
           # aren't the towns job's: the aws job puts them on AWS Batch's daily queue (workers/daily_aws.py), or a
           # town's first fetches on the first fetches' queue. A pull request's run checks them here as every town.
           aws="[]"
@@ -1449,13 +1449,15 @@ jobs:
           ref: ${{ github.ref }}
           filter: blob:none
           sparse-checkout-cone-mode: false
-          # The towns' configs, for each town's [runs] memory (workers/daily_aws.py).
+          # The towns' configs and the network's defaults, for each town's [runs] memory (workers/daily_aws.py).
           sparse-checkout: |
             /engine-version
             /workers/
+            /defaults/
             /towns/*/config/
 
-      # The engine's setup action and its boto3 lock, at the engine's version, for the queue's keys.
+      # The engine's setup action and its boto3 lock, at the engine's version, for the queue's keys; and its
+      # pipeline/config.py, which reads each town's config (workers/town_config.py).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -1466,6 +1468,7 @@ jobs:
           sparse-checkout: |
             /.github/actions/setup/
             /requirements-keys.txt
+            /pipeline/
 
       - uses: ./.publick-engine/.github/actions/setup
         with:

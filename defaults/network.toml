@@ -45,6 +45,23 @@ region = "us-east-2"
 bucket = "publick-documents"
 public_url = "https://files.publick.org"
 
+# Where every town's data is kept and its runs are done, for every town in the
+# network (a town's own config sets [runs] or [town_data] only where it differs,
+# and its jobs' memory, [runs] memory, is its own). Each town's data/ is kept in
+# the town data bucket alone (the engine's pipeline/town_data.py), and its runs
+# are done by workers on AWS Batch: its daily runs (workers/daily-town.sh), its
+# recordings (workers/recordings-town.sh) and its document archive
+# (workers/archive-town.sh). A town takes recordings only if its config has
+# [recordings], and archive only if it has [document_archive]: no other town is
+# given a run of either.
+[town_data]
+mode = "store"
+
+[runs]
+daily = "aws"
+recordings = "aws"
+archive = "aws"
+
 # The document archive (the engine's pipeline/document_archive.py, run by
 # .github/workflows/archive.yml): for a town whose config has a
 # [document_archive] table, the agendas and minutes of its meetings from

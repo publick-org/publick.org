@@ -184,8 +184,9 @@ class DataReadmes(unittest.TestCase):
         self.assertIn(f"::error::{TOWN}: its README couldn't be checked", out)
 
     def test_town_in_git(self):
-        text = self.config_file.read_text()
-        self.config_file.write_text(re.sub(r'(?m)^mode = "store"$', 'mode = "git"', text))
+        # The town's own [town_data] wins over the network's defaults/ (and replaces one of its own, where it has it).
+        text = re.sub(r'(?m)^\[town_data\]\nmode = "store"\n', "", self.config_file.read_text())
+        self.config_file.write_text(text + '\n[town_data]\nmode = "git"\n')
         data = self.root / "towns" / TOWN / "data"
         for name in ("meetings/meetings.json", "run.json", "labor/unemployment.json"):
             (data / name).parent.mkdir(parents=True, exist_ok=True)

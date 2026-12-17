@@ -39,6 +39,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import daily_aws  # noqa: E402
+import town_config  # noqa: E402
 
 KIND = "archive"
 # The vendors given a limit that the archive reads all the same where it runs outside the gate (archive.yml's matrix,
@@ -55,23 +56,19 @@ QUEUED_HOURS = 7 * 24
 
 
 def where(root: Path, town: str) -> str:
-    """"aws" if the town's own config sends its archive to AWS and it can run there; else "github", with a warning when
-    it says "aws" and can't, or says something else."""
-    import tomllib
-    for path in sorted((root / "towns" / town / "config").glob("*.toml")):
-        config = tomllib.loads(path.read_text())
-        runs = config.get("runs") or {}
-        on = runs.get(KIND, "github") if isinstance(runs, dict) else None
-        if on not in ("github", "aws"):
-            print(f'::warning::{town}: [runs] archive is "github" or "aws", not {on!r}; archived on GitHub.',
-                  file=sys.stderr)
-            return "github"
-        if on == "aws" and (config.get("town_data") or {}).get("mode") != "store":
-            print(f'::warning::{town}: [runs] archive = "aws" needs [town_data] mode = "store"; archived on GitHub.',
-                  file=sys.stderr)
-            return "github"
-        return on
-    return "github"
+    """"aws" if the town's config, merged over the network's defaults (town_config.py), sends its archive to AWS and it
+    can run there; else "github", with a warning when it says "aws" and can't, says something else, or can't be
+    read."""
+    try:
+        config = town_config.config_of(root, town)
+    except (SystemExit, OSError, ValueError) as e:
+        print(f"::warning::{town}: its config can't be read ({e}); archived on GitHub.", file=sys.stderr)
+        return "github"
+    on, why = town_config.runs_on(config, KIND)
+    if why:
+        print(f"::warning::{town}: {why}; archived on GitHub.", file=sys.stderr)
+        return "github"
+    return on
 
 
 def split(root: Path, towns: list[str]) -> dict[str, list[str]]:

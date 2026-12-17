@@ -1,5 +1,6 @@
 # The tests of workers/ (python -m unittest discover -s workers): the AWS workers' own logic, with stand-ins for the
-# AWS services, on a pull request or a push to main that changes workers/. They need nothing but Python. The document
+# AWS services, on a pull request or a push to main that changes workers/. They need nothing but Python, and the
+# engine's pipeline/config.py (standard library alone), which reads the towns' configs. The document
 # archive run's report (.github/scripts/archive-report.py) checks itself here too: archive.yml runs it only nightly,
 # and the self-test needs nothing but Python either. And scripts/test_build_home.py, which reads the towns' configs with
 # the engine at engine-version, as build_home.py does in network.yml, scripts/test_home_behind.py, network.yml's
@@ -67,7 +68,7 @@ jobs:
       - id: engine
         run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
 
-      # The engine's pipeline/, for scripts/test_build_home.py, and its setup action.
+      # The engine's pipeline/, for workers/town_config.py and scripts/test_build_home.py, and its setup action.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -83,7 +84,10 @@ jobs:
         with:
           requirements: ""
 
+      # The engine's pipeline/config.py, which workers/town_config.py reads towns' configs with.
       - run: python -m unittest discover -s workers -v
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.publick-engine
 
       - name: Archive report self-test
         run: python .github/scripts/archive-report.py --self-test

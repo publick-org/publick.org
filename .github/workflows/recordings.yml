@@ -31,7 +31,7 @@
 # workflow has no GitHub schedule: GitHub started its scheduled runs hours
 # late, each a full run.
 #
-# A town whose own config says `[runs] recordings = "aws"` isn't run here: the
+# A town whose config (over defaults/) says `[runs] recordings = "aws"` isn't run here: the
 # aws job submits a job for it to the recordings queue on AWS Batch, where a
 # worker runs workers/recordings-town.sh in the engine's image, as the town's
 # recordings writer of its data in the town data bucket (the town must keep it
@@ -98,17 +98,36 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             towns/*/config/
+            /defaults/
+            /workers/
             /engine-version
+
+      - id: engine_ref
+        run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
+
+      # The engine's pipeline/config.py, at engine-version: each town's config merged over the network's defaults
+      # (workers/town_config.py), with Python's standard library alone.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ steps.engine_ref.outputs.ref }}
+          path: .publick-engine
+          sparse-checkout: pipeline
 
       - id: towns
         env:
           ASKED: ${{ inputs.towns }}
           AGAIN: ${{ inputs.again }}
           REDO: ${{ inputs.redo }}
+          PYTHONPATH: ${{ github.workspace }}/.publick-engine
         run: |
           python3 - <<'EOF'
-          import glob, json, os, re, tomllib
+          import glob, json, os, re, sys
           from datetime import datetime, timezone
+          from pathlib import Path
+          sys.path.insert(0, "workers")
+          import town_config
           asked = {t.strip() for t in os.environ.get("ASKED", "").split(",") if t.strip()}
           # Recordings sent back by a person: their towns are run, beside any towns asked for.
           sent_back = [r.strip() for name in ("AGAIN", "REDO") for r in os.environ.get(name, "").split(",") if r.strip()]
@@ -118,17 +137,16 @@ jobs:
           asked |= {r.split(":")[0] for r in sent_back}
           platforms, on_aws, wrong = {}, set(), []
           for path in glob.glob("towns/*/config/*.toml"):
-              config = tomllib.load(open(path, "rb"))
               town = path.split("/")[1]
-              # Run on AWS Batch, by the aws job below, as the town's own config says.
-              runs = config.get("runs") or {}
-              where = runs.get("recordings", "github") if isinstance(runs, dict) else runs
-              if not isinstance(runs, dict):
-                  wrong.append(f'{town}: runs is a table, [runs] with recordings = "github" or "aws", not {runs!r}')
-              elif where not in ("github", "aws"):
-                  wrong.append(f'{town}: [runs] recordings is "github" or "aws", not {where!r}')
-              elif where == "aws" and (config.get("town_data") or {}).get("mode") != "store":
-                  wrong.append(f'{town}: [runs] recordings = "aws" needs [town_data] mode = "store"')
+              # Run on AWS Batch, by the aws job below, as the town's config, merged over the network's defaults, says.
+              try:
+                  config = town_config.config_of(Path("."), town)
+              except (SystemExit, OSError, ValueError) as e:
+                  wrong.append(f"{town}: its config can't be read: {e}")
+                  continue
+              where, why = town_config.runs_on(config, "recordings")
+              if why:
+                  wrong.append(f"{town}: {why}")
               settings = config.get("recordings")
               # A town whose config is wrong isn't run anywhere; the config job fails the run for it.
               if settings and not (wrong and wrong[-1].startswith(f"{town}:")):
