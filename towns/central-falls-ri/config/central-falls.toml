@@ -204,7 +204,9 @@ page_url = "https://opengov.sos.ri.gov/OpenMeetingsPublic/OpenMeetingDashboard?s
 source_name = "Rhode Island Open Meetings portal"
 since = "2026-01-01"
 # Every public body whose name begins so, read three feeds a day however many
-# there are; meetings of bodies not listed below are left out.
+# there are. A body not listed below is left out, and named in the network's
+# report of meetings missing documents; [opengov_meetings.ignore] maps one
+# left out on purpose to why.
 prefix = "Central Falls"
 
 [opengov_meetings.bodies]
@@ -212,8 +214,7 @@ prefix = "Central Falls"
 "Central Falls Board of Canvassers" = "Board of Canvassers"
 "Central Falls Combined Planning and Zoning Board" = "Combined Planning and Zoning Board"
 "Central Falls Personnel Board" = "Personnel Board"
-# The portal writes this board's name with two spaces.
-"Central Falls Purchasing  Board" = "Purchasing Board"
+"Central Falls Purchasing Board" = "Purchasing Board"
 "Central Falls School Board" = "School Board"
 "Central Falls School District- Board of Trustees" = "School District Board of Trustees"
 "Central Falls School District- School Building Committee" = "School Building Committee"
