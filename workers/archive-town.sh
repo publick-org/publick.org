@@ -118,19 +118,21 @@ git -C "$root" fetch -q --filter=tree:0 --depth=1 origin main || { echo "main co
 head=$(git -C "$root" rev-parse FETCH_HEAD)
 if [ -z "$ARCHIVE_ONLY" ]; then
 set +e
+# Read as the image's engine reads it (on its PYTHONPATH): the town's config merged over main's defaults/.
 python3 - "$root" "$FOLDER" "$head" <<'PY'
-import subprocess, sys, tomllib
+import subprocess, sys
+from pathlib import Path
 root, folder, head = sys.argv[1:]
-def git(*args):
-    done = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True)
-    if done.returncode:
-        print(f"git {args[0]} failed: {done.stderr.strip()}", file=sys.stderr)
-        sys.exit(3)
-    return done.stdout
-names = sorted(n for n in git("ls-tree", "--name-only", f"{head}:towns/{folder}/config/").split() if n.endswith(".toml"))
-config = tomllib.loads(git("show", f"{head}:towns/{folder}/config/{names[0]}")) if names else {}
-runs = config.get("runs") or {}
-if not (isinstance(runs, dict) and runs.get("archive") == "aws" and (config.get("town_data") or {}).get("mode") == "store"):
+sys.path.insert(0, f"{root}/workers")
+import town_config
+try:
+    config = town_config.config_at(Path(root), head, folder)
+except subprocess.CalledProcessError as e:
+    print(f"git {e.cmd[3]} failed: {(e.stderr or '').strip()}", file=sys.stderr)
+    sys.exit(3)
+except FileNotFoundError:
+    config = {}
+if town_config.runs_on(config, "archive")[0] != "aws":
     sys.exit(f"{folder}: main's config doesn't set [runs] archive = \"aws\" with [town_data] mode = \"store\".")
 PY
 set_now=$?

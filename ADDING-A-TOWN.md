@@ -193,13 +193,20 @@ shows no ward map; a town with neither (Bangor) has no 311 section yet.
       `defaults/states/<st>.toml` (README, "Adding a town"), picked by
       `[town] state_abbr`. Leave it out, or set the town's own value where
       it differs.
-- [ ] **Where it runs**: `[runs] daily = "aws"` and `recordings = "aws"`,
-      with `[town_data] mode = "store"`, runs the town on AWS Batch with its
-      data in the town data bucket alone (workers/daily-town.sh,
-      workers/recordings-town.sh). Set from the start, its data is never in
-      git: its pull request's run builds it from an empty folder, with a
-      warning that the bucket has none of its data, and its first fetches
-      (step 7) start its data in the bucket.
+- [ ] **Where it runs**: nothing to type. `defaults/network.toml` sets
+      `[town_data] mode = "store"` and `[runs] daily`, `recordings` and
+      `archive = "aws"` for every town, so the town runs on AWS Batch from
+      the start, with its data in the town data bucket alone: its daily runs
+      (workers/daily-town.sh), its recordings once it has `[recordings]`
+      (workers/recordings-town.sh), and its document archive once it has
+      `[document_archive]` (workers/archive-town.sh): add that table, empty,
+      as every town has it, for the network's `since`. Its data is never in git: its
+      pull request's run builds it from an empty folder, with a warning that
+      the bucket has none of its data, and its first fetches (step 7) start
+      its data in the bucket. Set `[runs]` in the town's config only for an
+      exception: `memory`, for a town whose jobs need more (Worcester's), or
+      a runner of `"github"`. `PUBLICK_TOWN_DIR=towns/<town>-<state> python
+      -m pipeline.config show` prints what the town takes.
 - [ ] **Colors** (`[site.colors]`): the most-used colors in the city
       website's stylesheet; each must reach 4.5:1 on white.
 - [ ] **City calendar** (`[meetings.civicplus]`, for a CivicPlus city): the

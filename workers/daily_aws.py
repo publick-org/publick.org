@@ -110,6 +110,9 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parent))
+import town_config  # noqa: E402
+
 SEND_AT_ONCE = 10
 # This repository's checkout, in a worker: the commit its item runs at.
 ROOT = Path(__file__).resolve().parent.parent
@@ -178,47 +181,38 @@ ALERTS_WHY = 200
 
 
 def on_aws(root: Path, town: str) -> bool:
-    """Whether the town's own config sends its daily runs to AWS; a warning when it says so but can't."""
-    import tomllib
-    for path in sorted((root / "towns" / town / "config").glob("*.toml")):
-        config = tomllib.loads(path.read_text())
-        runs = config.get("runs") or {}
-        where = runs.get("daily", "github") if isinstance(runs, dict) else None
-        if where not in ("github", "aws"):
-            print(f'::warning::{town}: [runs] daily is "github" or "aws", not {where!r}; run on GitHub.',
-                  file=sys.stderr)
-            return False
-        if where != "aws":
-            return False
-        if (config.get("town_data") or {}).get("mode") != "store":
-            why = 'needs [town_data] mode = "store"'
-        else:
-            return True
-        print(f'::warning::{town}: [runs] daily = "aws" {why}; run on GitHub.', file=sys.stderr)
+    """Whether the town's config, merged over the network's defaults (town_config.py), sends its daily runs to AWS; a
+    warning when it says so but can't, or can't be read."""
+    try:
+        config = town_config.config_of(root, town)
+    except (SystemExit, OSError, ValueError) as e:
+        print(f"::warning::{town}: its config can't be read ({e}); run on GitHub.", file=sys.stderr)
         return False
-    return False
+    on, why = town_config.runs_on(config, "daily")
+    if why:
+        print(f"::warning::{town}: {why}; run on GitHub.", file=sys.stderr)
+        return False
+    return on == "aws"
 
 
 def memory_of(root: Path, town: str) -> int | None:
-    """The MiB of memory the town's own config asks its jobs on AWS to have ([runs] memory), in place of the job
-    definition's; None for the job definition's, with a warning when it says something that isn't a whole number of
-    MiB of at least MIN_MEMORY. The daily queue's feeder gives no more than it allows (publick-internal's
-    infra/production/daily.tf)."""
-    import tomllib
-    paths = sorted((root / "towns" / town / "config").glob("*.toml"))
-    if not paths:
-        print(f"::warning::{town}: no config under {root / 'towns' / town / 'config'}, so its jobs get the job "
-              f"definition's memory.", file=sys.stderr)
-    for path in paths:
-        runs = tomllib.loads(path.read_text()).get("runs") or {}
-        memory = runs.get("memory") if isinstance(runs, dict) else None
-        if memory is None:
-            return None
-        if type(memory) is int and memory >= MIN_MEMORY:
-            return memory
-        print(f"::warning::{town}: [runs] memory is a whole number of MiB, at least {MIN_MEMORY}, not {memory!r}; "
-              f"its jobs get the job definition's.", file=sys.stderr)
+    """The MiB of memory the town's config asks its jobs on AWS to have ([runs] memory, the town's own: no layer sets
+    it), in place of the job definition's; None for the job definition's, with a warning when it says something that
+    isn't a whole number of MiB of at least MIN_MEMORY, or its config can't be read. The daily queue's feeder gives no
+    more than it allows (publick-internal's infra/production/daily.tf)."""
+    try:
+        runs = town_config.config_of(root, town).get("runs") or {}
+    except (SystemExit, OSError, ValueError) as e:
+        print(f"::warning::{town}: its config can't be read ({e}), so its jobs get the job definition's memory.",
+              file=sys.stderr)
         return None
+    memory = runs.get("memory") if isinstance(runs, dict) else None
+    if memory is None:
+        return None
+    if type(memory) is int and memory >= MIN_MEMORY:
+        return memory
+    print(f"::warning::{town}: [runs] memory is a whole number of MiB, at least {MIN_MEMORY}, not {memory!r}; "
+          f"its jobs get the job definition's.", file=sys.stderr)
     return None
 
 

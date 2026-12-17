@@ -304,20 +304,6 @@ exclude_pattern = 'Schedule'
 [storage]
 prefix = "brockton-ma"
 
-# The town's data folder is kept in the town data bucket alone, not in git:
-# each run pulls it from the bucket and saves it there (the engine's
-# pipeline/town_data.py; .github/scripts/town-data.sh). Its README.md and
-# static/ files stay in git.
-[town_data]
-mode = "store"
-
-# Its recordings found and transcribed, and its daily runs, by workers on AWS
-# Batch (workers/recordings-town.sh, workers/daily-town.sh), not by GitHub jobs.
-[runs]
-recordings = "aws"
-daily = "aws"
-archive = "aws"
-
 # The weekly digest by email (the engine's pipeline/digest.py): the signup on /digest/, and an
 # issue each Sunday once the town has meetings to report. Having the table turns it on, with the
 # network's settings (defaults/network.toml).

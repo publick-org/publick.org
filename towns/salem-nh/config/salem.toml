@@ -145,18 +145,6 @@ since = "2026-01-01"
 [storage]
 prefix = "salem-nh"
 
-# The town's data folder is kept in the town data bucket alone, not in git: each run pulls it
-# from the bucket and saves it there (the engine's pipeline/town_data.py; .github/scripts/town-data.sh).
-# Its README.md and static/ files stay in git.
-[town_data]
-mode = "store"
-
-# Its daily runs, by workers on AWS Batch (workers/daily-town.sh), not by
-# GitHub jobs. No recordings run: see the note after [summaries] below.
-[runs]
-daily = "aws"
-archive = "aws"
-
 # Its meetings' agendas and minutes kept in the document archive, from the
 # network's `since` on (defaults/network.toml).
 [document_archive]

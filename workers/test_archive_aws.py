@@ -74,7 +74,8 @@ class Where(unittest.TestCase):
         self.assertEqual(found["aws"], ["on-aws-ma"])
         self.assertEqual(sorted(found["github"] + found["aws"]), sorted(names))
         self.assertIn('not-store-ma: [runs] archive = "aws" needs [town_data] mode = "store"', err.getvalue())
-        self.assertIn("wrong-ma: [runs] archive is", err.getvalue())
+        # Refused by the engine's config check, or by town_config.runs_on with an engine that doesn't check it.
+        self.assertRegex(err.getvalue(), r"wrong-ma: .*\[runs\] archive (is|should be)")
 
 
 class Skip(unittest.TestCase):

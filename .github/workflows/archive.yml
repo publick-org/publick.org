@@ -28,7 +28,7 @@
 # starts hours late (one has started 15 hours late) doesn't archive again in
 # the daytime, beside the daily runs. A run started by hand doesn't count.
 #
-# A town whose own config says `[runs] archive = "aws"` (and keeps its data in
+# A town whose config (over defaults/) says `[runs] archive = "aws"` (and keeps its data in
 # the town data bucket alone) isn't archived here: the aws job puts it on the
 # archive queue on AWS Batch (workers/archive_aws.py dispatch), whose feeder
 # runs workers/archive-town.sh for it after the daily runs, one job a town at a
@@ -98,8 +98,22 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             towns/*/config/
+            /defaults/
             /engine-version
             /workers/
+
+      - id: engine_ref
+        run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
+
+      # The engine's pipeline/config.py, at engine-version: each town's config merged over the network's defaults
+      # (workers/town_config.py, which archive_aws.py's split reads), with Python's standard library alone.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ steps.engine_ref.outputs.ref }}
+          path: .publick-engine
+          sparse-checkout: pipeline
 
       # A night's run that never ran: the archive group keeps one run waiting, so a run queued behind a long one is
       # cancelled when a third arrives. Warned of here, from the runs since yesterday (a run cancelled by hand among
@@ -153,6 +167,7 @@ jobs:
           SKIP: ${{ steps.started.outputs.skip }}
           ASKED: ${{ inputs.towns }}
           HOURS: ${{ inputs.hours || '2' }}
+          PYTHONPATH: ${{ github.workspace }}/.publick-engine
         run: |
           python3 - <<'EOF'
           import glob, json, math, os, sys, time, tomllib

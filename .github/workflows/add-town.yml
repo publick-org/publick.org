@@ -210,13 +210,16 @@ jobs:
         with:
           persist-credentials: false
           filter: blob:none
-          sparse-checkout: engine-version
+          sparse-checkout: |
+            engine-version
+            workers
 
       - name: The engine every town runs
         id: engine
         run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
 
-      # Its pipeline/waiting.py, which reads the readers' status files with Python's standard library alone.
+      # Its pipeline/waiting.py, which reads the readers' status files, and pipeline/config.py, which reads the town's
+      # config (workers/town_config.py), with Python's standard library alone.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -225,8 +228,9 @@ jobs:
           path: .publick-engine
           sparse-checkout: pipeline
 
-      # Whether the town runs on AWS: its config on main says `[runs] daily = "aws"` and `[town_data] mode = "store"`
-      # (as workers/daily_aws.py split reads it), and its prefix in the town data bucket ([storage] prefix).
+      # Whether the town runs on AWS: its config on main, merged over main's defaults/ (workers/town_config.py), says
+      # `[runs] daily = "aws"` and `[town_data] mode = "store"` (as workers/daily_aws.py split reads it), and its prefix
+      # in the town data bucket ([storage] prefix).
       - name: Where the town runs
         id: where
         env:
@@ -240,12 +244,16 @@ jobs:
             echo "::error::towns/$folder needs one config on main (towns/$folder/config/*.toml): merge its pull request first."
             exit 1
           fi
-          git show "origin/main:$configs" > "$RUNNER_TEMP/config.toml"
-          python3 - "$RUNNER_TEMP/config.toml" >> "$GITHUB_OUTPUT" <<'PY'
-          import sys, tomllib
-          config = tomllib.load(open(sys.argv[1], "rb"))
-          runs = config.get("runs") or {}
-          aws = isinstance(runs, dict) and runs.get("daily") == "aws" and (config.get("town_data") or {}).get("mode") == "store"
+          python3 - "$folder" >> "$GITHUB_OUTPUT" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "workers")
+          import town_config
+          config = town_config.config_at(Path("."), "origin/main", sys.argv[1])
+          on, why = town_config.runs_on(config, "daily")
+          if why:
+              print(f"::warning::{sys.argv[1]}: {why}; it isn't run on AWS.", file=sys.stderr)
+          aws = on == "aws"
           prefix = ((config.get("storage") or {}).get("prefix") or "").strip("/")
           if aws and not prefix:
               sys.exit("::error::The town is set to run on AWS, but its config has no [storage] prefix: its data in the bucket can't be found.")
@@ -510,10 +518,27 @@ jobs:
         with:
           persist-credentials: false
           filter: blob:none
-          sparse-checkout: engine-version
+          sparse-checkout: |
+            engine-version
+            workers
 
-      # Whether the town runs on AWS: its config on main says `[runs] daily = "aws"` and `[town_data] mode = "store"`
-      # (as workers/daily_aws.py split reads it), and its prefix in the town data bucket ([storage] prefix).
+      - name: The engine every town runs
+        id: engine
+        run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
+
+      # Its pipeline/config.py, which reads the town's config (workers/town_config.py) with Python's standard library
+      # alone.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: publick-org/publick-engine
+          ref: ${{ steps.engine.outputs.ref }}
+          path: .publick-engine
+          sparse-checkout: pipeline
+
+      # Whether the town runs on AWS: its config on main, merged over main's defaults/ (workers/town_config.py), says
+      # `[runs] daily = "aws"` and `[town_data] mode = "store"` (as workers/daily_aws.py split reads it), and its prefix
+      # in the town data bucket ([storage] prefix).
       - name: Where the town runs
         id: where
         env:
@@ -527,12 +552,16 @@ jobs:
             echo "::error::towns/$folder needs one config on main (towns/$folder/config/*.toml): merge its pull request first."
             exit 1
           fi
-          git show "origin/main:$configs" > "$RUNNER_TEMP/config.toml"
-          python3 - "$RUNNER_TEMP/config.toml" >> "$GITHUB_OUTPUT" <<'PY'
-          import sys, tomllib
-          config = tomllib.load(open(sys.argv[1], "rb"))
-          runs = config.get("runs") or {}
-          aws = isinstance(runs, dict) and runs.get("daily") == "aws" and (config.get("town_data") or {}).get("mode") == "store"
+          python3 - "$folder" >> "$GITHUB_OUTPUT" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "workers")
+          import town_config
+          config = town_config.config_at(Path("."), "origin/main", sys.argv[1])
+          on, why = town_config.runs_on(config, "daily")
+          if why:
+              print(f"::warning::{sys.argv[1]}: {why}; it isn't run on AWS.", file=sys.stderr)
+          aws = on == "aws"
           prefix = ((config.get("storage") or {}).get("prefix") or "").strip("/")
           if aws and not prefix:
               sys.exit("::error::The town is set to run on AWS, but its config has no [storage] prefix: its data in the bucket can't be found.")
