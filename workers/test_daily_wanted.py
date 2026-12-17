@@ -168,28 +168,74 @@ class Dispatch(Times):
         self.assertEqual((status, sqs.sent), (0, []))
         self.assertFalse([k for k in table.items if k.startswith("wanted:")])
 
-    def test_a_wanted_publish_that_cant_be_written_fails_the_town(self):
+    def refusing(self, table, key):
         class Throttled(Exception):
             response = {"Error": {"Code": "ProvisionedThroughputExceededException"}}
-        table = Table()
-        mark(table, item())
         put = table.put_item
 
         def refused(Item, **k):
-            if Item["key"] == f"wanted:{TOWN}:publish":
+            if Item["key"] == key:
                 raise Throttled()
             put(Item, **k)
         table.put_item = refused
+
+    def test_a_still_queued_town_whose_wanted_publish_cant_be_written_fails(self):
+        # Its only way to the town: the push is failed, so the next one sends it again.
+        table = Table()
+        mark(table, item())
+        self.refusing(table, f"wanted:{TOWN}:publish")
         status, sqs = self.dispatch(table)
         self.assertEqual((status, sqs.sent), (1, []))
 
+    def test_a_daily_run_s_wanted_publish_that_cant_be_written_only_warns(self):
+        # Insurance for a daily run under way: the publish goes out as it did without it.
+        table = Table()
+        self.refusing(table, f"wanted:{TOWN}:daily")
+        status, sqs = self.dispatch(table)
+        self.assertEqual((status, [b["commit"] for b in sqs.bodies()]), (0, ["new"]))
+        self.assertEqual(table.items[f"queued:{TOWN}:publish"]["run"], "R-1")
+
 
 class Finish(Times):
-    def finish(self, table, current, sqs=None):
+    def finish(self, table, current, sqs=None, not_run=False):
         sqs = sqs or Sqs()
         with mock.patch.dict(os.environ, ENV):
-            d.finish(sqs, table, current, env=ENV, now=2000.0)
+            d.finish(sqs, table, current, env=ENV, now=2000.0, not_run=not_run)
         return sqs
+
+    def test_a_publish_floored_to_the_wanted_commit_then_given_up_sends_it(self):
+        # Its lock held or its data not pulled: nothing was published at that commit.
+        table = Table()
+        mark(table, item())
+        self.want(table, "publish")
+        floored = d.floor(item(), "new")
+        sqs = self.finish(table, floored, not_run=True)
+        self.assertEqual([(b["commit"], b["run"]) for b in sqs.bodies()], [("new", "R-1-rp")])
+        self.assertNotIn(f"wanted:{TOWN}:publish", table.items)
+        # Without --not-run, a run at the wanted commit sends nothing, as before.
+        table = Table()
+        mark(table, item())
+        self.want(table, "publish")
+        self.assertEqual(self.finish(table, floored).sent, [])
+
+    def test_a_daily_run_given_up_sends_nothing(self):
+        # It published nothing, so nothing older lands after the publish dispatch sent.
+        table = Table()
+        mark(table, item("daily"))
+        self.want(table, "daily")
+        self.assertEqual(self.finish(table, item("daily"), not_run=True).sent, [])
+        self.assertNotIn(f"wanted:{TOWN}:daily", table.items)
+
+    def test_a_redelivered_item_of_the_dispatch_s_run_leaves_the_resent_one_s_mark(self):
+        table = Table()
+        mark(table, item())
+        self.want(table, "publish")
+        self.finish(table, item())
+        self.assertEqual(table.items[f"queued:{TOWN}:publish"]["run"], "R-1-rp")
+        # The dispatch's own item of run R-1, finished again: the resent item's mark stays.
+        d.unmark(table, item(commit="new", run="R-1"))
+        self.assertEqual(table.items[f"queued:{TOWN}:publish"]["run"], "R-1-rp")
+        self.assertNotIn("~", "R-1-rp")
 
     def want(self, table, of, commit="new", run="R-1"):
         d.want(table, item(commit=commit, run=run), of, TIMES[commit], 1000.0)
@@ -200,9 +246,9 @@ class Finish(Times):
         self.want(table, "publish")
         sqs = self.finish(table, item())
         [sent] = sqs.bodies()
-        self.assertEqual((sent["commit"], sent["run"], sent["resent"]), ("new", "R-1", "publish"))
+        self.assertEqual((sent["commit"], sent["run"], sent["resent"]), ("new", "R-1-rp", "publish"))
         self.assertEqual(sqs.sent[0][1]["MessageGroupId"], f"{TOWN}:publish")
-        self.assertEqual(table.items[f"queued:{TOWN}:publish"]["run"], "R-1")
+        self.assertEqual(table.items[f"queued:{TOWN}:publish"]["run"], "R-1-rp")
         self.assertNotIn(f"wanted:{TOWN}:publish", table.items)
 
     def test_a_run_at_the_wanted_commit_or_later_sends_nothing(self):

@@ -52,11 +52,13 @@ not_older() {
 PREFIX=""
 first_decided=""
 later=""
+# Until the run starts, a give-up tells finish it wasn't run: a publish wanted of it is sent whatever its commit.
+not_run=--not-run
 give_up() {
   echo "$1" >&2
   if [ "${KIND:-}" = first ] && [ -z "$first_decided" ]; then aws_py ended "$1" --prefix "$PREFIX" || true; fi
   if [ "${KIND:-}" = collect ] && [ "${3:-}" = again ]; then aws_py requeue ${later:+--commit "$later"} || true; fi
-  aws_py finish || true
+  aws_py finish ${not_run:+"$not_run"} || true
   exit "${2:-1}"
 }
 
@@ -99,7 +101,7 @@ aws_py ran
 seen=$?
 set -e
 # (A first item's chain went on from that run: this isn't its end.)
-[ "$seen" = 4 ] && { first_decided=1; give_up "Already run; finished again with this handle." 0; }
+[ "$seen" = 4 ] && { first_decided=1; not_run=""; give_up "Already run; finished again with this handle." 0; }
 
 [ "$(git -C "$root" rev-parse HEAD)" = "$NETWORK_COMMIT" ] || give_up "The checkout isn't at $NETWORK_COMMIT."
 # Files people write once, at setup, stay in git (the engine's town_data.IN_GIT); the rest comes from the bucket.
@@ -290,6 +292,7 @@ esac
 # In its own process group, in the background, so a signal reaches this script at once (bash runs a trap only
 # between commands) and reaches every step of the run: the run is stopped whole before what it finished is pushed,
 # so no step is still writing a file while it's uploaded.
+not_run=""
 setsid python -m pipeline.network run "${args[@]}" &
 run=$!
 stop_run() {
