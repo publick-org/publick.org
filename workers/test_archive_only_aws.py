@@ -605,6 +605,21 @@ class Watch(unittest.TestCase):
         self.assertEqual(self.sqs.sent, [])
         self.assertNotIn("archive-config/vt/watch.json", self.b.client.objects)
 
+    def test_a_state_switched_off_lists_none_of_its_towns(self):
+        self.watch()
+        self.assertEqual(len(json.loads(self.docs.client.objects["archive-only/vt/listed.json"])["towns"]), 1)
+        self.sqs.sent.clear()
+        self.b.client.objects["switches.json"] = json.dumps({"archive_only": ["ri"]}).encode()
+        self.assertEqual(self.watch(now=NIGHT + 3600 + o.WATCH_EVERY), 0)
+        self.assertEqual(self.sqs.sent, [])
+        listed = json.loads(self.docs.client.objects["archive-only/vt/listed.json"])
+        self.assertEqual((listed["state"], listed["towns"]), ("vt", []))
+        self.assertEqual(self.kept()["listed"], {})
+        # Switched on again: its towns are read and listed again.
+        self.b.client.objects["switches.json"] = json.dumps({"archive_only": True}).encode()
+        self.watch(now=NIGHT + 3600 + o.WATCH_STALE)
+        self.assertEqual(len(json.loads(self.docs.client.objects["archive-only/vt/listed.json"])["towns"]), 1)
+
     def test_a_town_with_its_own_item_queued_isnt_sent(self):
         self.caught_up(BARRE)
         self.table.items[f"queued:vt-{BARRE}:archive-only"] = {"run": "77", "until": int(NIGHT + 7200)}
@@ -621,6 +636,8 @@ class Watch(unittest.TestCase):
         self.b.client.objects["switches.json"] = json.dumps({"archive_only": True, "off": {BARRE: "x"}}).encode()
         self.watch(run=portal([BARRE])[0])
         self.assertEqual([b["town"] for _, b, _ in self.bodies()], ["vt-watch"])
+        # Nor listed, though its archive holds documents.
+        self.assertEqual(json.loads(self.docs.client.objects["archive-only/vt/listed.json"])["towns"], [])
 
     def test_a_failed_send_keeps_the_last_snapshot_and_the_chain_goes_on(self):
         self.caught_up(BARRE)

@@ -29,11 +29,12 @@ their items sent after each state's coverage job, and each item's run made ready
               of kind archive-fresh with relist_now, on the archive-fresh queue (yielding to the daily runs only, so
               it runs ahead of the backfill), marked queued in the town's archive-fresh group; then
               archive-only/<st>/listed.json is written in the documents bucket (the towns whose archive holds a
-              document, for the meetings MCP server); then the next item. watch.json names the next item's run (none
+              document, less those switched off or no longer in the state's list, for the meetings MCP server);
+              then the next item. watch.json names the next item's run (none
               when an item was queued already): an item that isn't it, nor sent by the run watch.json names (its
               after: that run couldn't write watch.json), does nothing (a job's retry after its run went through, a
-              second chain), unless no watch has run for WATCH_STALE, when it takes the chain over. A state with no portal still has its
-              chain, for listed.json; one switched off ends it.
+              second chain), unless no watch has run for WATCH_STALE, when it takes the chain over. A state with
+              no portal still has its chain, for listed.json; one switched off ends it, its listed.json emptied.
     prepare   (workers/archive-town.sh, for such an item) The run's folder under OUT: towns/<slug>/config/<slug>.toml,
               its config; towns/<slug>/data/meetings/meetings.json, an empty store; entry.json, the town's entry, its
               sources switched off since it was sent added to its off; and verify.json, its last check, where it has
@@ -558,10 +559,14 @@ def _holds(docs: Bucket, state: str, geoid: str) -> bool:
         isinstance(s, dict) and type(s.get("total")) is int and s["total"] > 0 for s in sources.values())
 
 
-def write_listed(docs: Bucket, public_url: str, state: str, towns: list[dict], before: dict) -> dict:
-    """archive-only/<st>/listed.json, the state's towns whose archive holds a document, written where it changed;
-    the towns listed ({geoid: slug}). A town listed before isn't read again (an archive is never emptied): only the
-    others' holdings are read, HOLDINGS_READERS at once."""
+def write_listed(docs: Bucket, public_url: str, state: str, towns: list[dict], before: dict | None,
+                 always=False) -> dict:
+    """archive-only/<st>/listed.json, the state's towns whose archive holds a document, written where it changed (or
+    always); the towns listed ({geoid: slug}). Only the towns given (the state's list, less those switched off): one
+    dropped from the list or switched off is dropped here too, since the meetings MCP server reads only this file. A
+    town listed before isn't read again (an archive is never emptied): only the others' holdings are read,
+    HOLDINGS_READERS at once."""
+    always = always or not isinstance(before, dict)
     before = before if isinstance(before, dict) else {}
     held = {t["geoid"] for t in towns if t["geoid"] in before}
     unread = [t["geoid"] for t in towns if t["geoid"] not in held]
@@ -569,7 +574,7 @@ def write_listed(docs: Bucket, public_url: str, state: str, towns: list[dict], b
         with concurrent.futures.ThreadPoolExecutor(HOLDINGS_READERS) as pool:
             held |= {g for g, holds in zip(unread, pool.map(lambda g: _holds(docs, state, g), unread)) if holds}
     listed = {t["geoid"]: t["slug"] for t in towns if t["geoid"] in held and SLUG.fullmatch(str(t.get("slug")))}
-    if listed != before:
+    if always or listed != before:
         base = public_url.rstrip("/")
         body = {"format": LISTED_FORMAT, "version": 1, "state": state,
                 "towns": [{"slug": slug, "archive": f"{base}/{ARCHIVE_ONLY_PREFIX}/{state}/{geoid}/archive/"}
@@ -587,6 +592,14 @@ def watch(item: dict, bucket: Bucket, docs: Bucket, public_url: str, sqs, table,
     found = switches(bucket)
     if not switched_on(found, state):
         print(f"{state}: archive-only towns switched off: the watch ends (dispatch starts it again).")
+        try:  # none listed, so the MCP server lists none of the state's towns
+            write_listed(docs, public_url, state, [], None)
+            kept = _watch_kept(bucket, state)
+            if kept:
+                bucket.put(f"{CONFIGS}/{state}/{WATCH}", json.dumps(dict(kept, listed={}), sort_keys=True).encode())
+        except Exception as e:  # botocore's errors
+            print(f"{state}: {LISTED} couldn't be emptied ({type(e).__name__}).", file=sys.stderr)
+            return 1
         return 0
     kept = _watch_kept(bucket, state)
     if (kept.get("next") not in (None, item["run"], item.get("after"))
@@ -635,7 +648,8 @@ def watch(item: dict, bucket: Bucket, docs: Bucket, public_url: str, sqs, table,
                     snapshot = answer.get("snapshot")
                 status = 1 if failed else 0
             try:
-                listed = write_listed(docs, public_url, state, towns, kept.get("listed"))
+                listed = write_listed(docs, public_url, state, [t for t in towns if t["geoid"] not in off],
+                                      kept.get("listed"))
                 log["listed"] = len(listed)
             except Exception as e:  # botocore's errors: written by the next watch
                 print(f"{state}: {LISTED} couldn't be written ({type(e).__name__}).", file=sys.stderr)
