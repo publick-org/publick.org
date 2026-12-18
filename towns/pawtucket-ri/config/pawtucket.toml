@@ -128,8 +128,14 @@ archive_name = "city's ClerkBase archive"
 prefix = "pawtucket-ri"
 
 # Its meetings' agendas and minutes kept in the document archive, from the
-# network's `since` on (defaults/network.toml).
+# network's `since` on (defaults/network.toml). With `decisions_since`, the
+# decisions in the archive's minutes from that date on are read by the
+# summaries' model, from what's left of each run's budget, and written to
+# meetings/data/archive-decisions.csv for the meeting search tools, which
+# label them as from the archive; no page shows them
+# (pipeline/archive_decisions.py).
 [document_archive]
+decisions_since = "2025-01-01"
 
 # Plain-English agenda text and previews, and decisions from minutes, written
 # by a language model and labeled as AI-generated on the site. Only meetings
