@@ -287,7 +287,20 @@ def first_most(value) -> tuple[int, bool] | None:
     return None
 
 
-def item_for(town: str, args, kind: str, memory: int | None = None) -> dict:
+def canaries_of(root: Path) -> set[str]:
+    """The network's canaries, the towns an engine release publishes first (the engine's pipeline/network.py
+    canaries(): the fewest towns that between them have every town's features), for item_for to mark: the queue's
+    consumer may run a marked item differently. An empty set, with a warning, if they can't be found: then no item is
+    marked, and every item runs as an unmarked one."""
+    try:
+        from pipeline.network import canaries
+        return set(canaries(root))
+    except (Exception, SystemExit) as e:  # an engine without canaries(), or a config it can't read
+        print(f"::warning::The canaries couldn't be found ({e}); no item is marked as one.", file=sys.stderr)
+        return set()
+
+
+def item_for(town: str, args, kind: str, memory: int | None = None, canary: bool = False) -> dict:
     full = set((args.full_towns or "").split())
     first, runs = {}, 1
     if kind == "first":
@@ -300,7 +313,7 @@ def item_for(town: str, args, kind: str, memory: int | None = None) -> dict:
     shares = {k: share_of(getattr(args, k) or "", runs) for k in ("allowance_share", "backlog_share")}
     if first:
         first |= {f"first_{k}_left": share_less(getattr(args, k) or "", v) for k, v in shares.items()}
-    return ({"memory": memory} if memory else {}) | first | {
+    return ({"memory": memory} if memory else {}) | ({"canary": True} if canary else {}) | first | {
         "kind": kind, "town": town, "commit": args.commit, "run": args.run,
         "fetch": args.fetch, "deploy": args.deploy, "sources": args.sources or "",
         "sample": args.sample or bool(full and town not in full), "force": args.force, "batch": args.batch,
@@ -621,11 +634,13 @@ def dispatch(args, sqs, table, ecr, env=os.environ, now=None) -> int:
     # run, or an earlier publish still queued or running) that built an older commit sends it when it ends.
     at = commit_time(args.root, args.commit) if kind == "publish" else None
     items, still, failed = [], [], {}
+    # A publish collects nothing, so only the runs' items are marked; their collects carry the mark (follow()).
+    canary = canaries_of(args.root) if kind != "publish" else set()
     # A chunk at a time, marked then sent, so a job stopped between the two leaves at most a chunk marked unsent.
     for i in range(0, len(towns), SEND_AT_ONCE):
         marked = []
         for town in towns[i:i + SEND_AT_ONCE]:
-            new = item_for(town, args, kind, memory_of(args.root, town))
+            new = item_for(town, args, kind, memory_of(args.root, town), town in canary)
             try:
                 if at is not None:
                     try:  # for a daily run under way: the publish below goes out without it

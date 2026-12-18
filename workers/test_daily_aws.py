@@ -1,10 +1,12 @@
 """daily_aws.py's town first fetches, with stand-ins for SQS, DynamoDB, S3 and SNS: python -m unittest discover -s workers"""
 
 import argparse
+import io
 import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -324,6 +326,42 @@ class FirstFetchesTest(unittest.TestCase):
         url, entry = self.sqs.sent.pop()
         self.assertEqual((url, entry["MessageGroupId"]), ("daily", "bangor-me:daily"))
         self.assertFalse([k for k in json.loads(entry["MessageBody"]) if k.startswith("first_")])
+
+    def test_dispatch_marks_a_canary_s_item_and_its_collect_keeps_the_mark(self):
+        # The network's only town is its canary (the engine's canaries()).
+        item = self.first_item()
+        self.assertIs(item["canary"], True)
+        d.follow(self.sqs, item, "batch-1", 0, env=ENV)
+        self.assertIs(json.loads(self.sqs.sent.pop()[1]["MessageBody"])["canary"], True)
+
+    def test_dispatch_marks_only_the_canaries(self):
+        self.patches["canaries_of"] = d.canaries_of
+        d.canaries_of = lambda root: {"other-me"}
+        self.assertNotIn("canary", self.first_item())
+
+    def test_without_the_canaries_no_item_is_marked(self):
+        self.patches["canaries_of"] = d.canaries_of
+        import pipeline.network as network
+        real = network.canaries
+
+        def broken(root):
+            raise SystemExit("no config")
+        network.canaries = broken
+        try:
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                self.assertNotIn("canary", self.first_item())
+            self.assertIn("::warning::", err.getvalue())
+        finally:
+            network.canaries = real
+
+    def test_a_publish_dispatch_marks_none(self):
+        self.patches["canaries_of"] = d.canaries_of
+        d.canaries_of = lambda root: self.fail("a publish needs no canaries")
+        self.assertEqual(d.dispatch(dispatch_args(root=self.root, fetch=False, first=""), self.sqs, self.table,
+                                    None, env=ENV, now=1000), 0)
+        self.assertTrue(self.sqs.sent)
+        for _, entry in self.sqs.sent:
+            self.assertNotIn("canary", json.loads(entry["MessageBody"]))
 
 
 class Answer:
