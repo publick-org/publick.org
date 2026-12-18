@@ -14,6 +14,9 @@
 # checked as the site checks them, beside the summaries this repository
 # published, with no answers written down by hand: the fact check grades both.
 #
+# Left empty, a set takes its model, effort and prices from defaults/network.toml
+# (PUBLICK_NETWORK_DEFAULTS), as the daily runs do.
+#
 # Any set can be run with another model ("model", with "input_price" and
 # "output_price" for a model the engine has no list prices for) and effort
 # ("effort"; the batch set takes "efforts" instead); the translations set also
@@ -91,6 +94,15 @@ jobs:
           ref: ${{ inputs.engine_ref }}
           persist-credentials: false
 
+      # The network's defaults ([summaries]: model, effort, prices), so the sets run as the daily runs do.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: .network
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /defaults/network.toml
+
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -112,6 +124,8 @@ jobs:
           REVIEW_MODEL: ${{ inputs.review_model }}
           # The report and evaluation.json leave out what the run cost (an engine from before this shows it).
           PUBLICK_HIDE_COSTS: "1"
+          # An engine from before this ignores it.
+          PUBLICK_NETWORK_DEFAULTS: .network/defaults/network.toml
         # The report goes to the run's summary whether or not the run passes.
         run: |
           status=0
