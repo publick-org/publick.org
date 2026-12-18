@@ -246,9 +246,10 @@ def split(matrix: dict, root: Path) -> dict:
 
 def group(kind: str, town: str) -> str:
     """The item's message group and queued mark: its town's and its writer's. A publish has its own, and so does an
-    archive item (workers/archive_aws.py) and an archive-only town's (workers/archive_only_aws.py), each on its own
+    archive item (workers/archive_aws.py) and an archive-only town's (workers/archive_only_aws.py: archive-only, and
+    archive-fresh for its runs sent by its state's watch and the watch's own items), each on its own
     queue, as the feeder groups them; every other kind is the daily writer's."""
-    return f"{town}:{kind if kind in ('publish', 'archive', 'archive-only') else 'daily'}"
+    return f"{town}:{kind if kind in ('publish', 'archive', 'archive-only', 'archive-fresh') else 'daily'}"
 
 
 def prefix_of(root: Path, town: str) -> str:
@@ -485,7 +486,7 @@ def image_ready(ecr, repository: str, engine: str) -> str | None:
 # The queues whose dead-letter queues the daily dispatch's report lists: the variable naming each, and what it's
 # called.
 REPORTED_QUEUES = (("DAILY_QUEUE_URL", "daily"), ("FIRST_QUEUE_URL", "first fetches"), ("ARCHIVE_QUEUE_URL", "archive"),
-                   ("ARCHIVE_ONLY_QUEUE_URL", "archive-only"))
+                   ("ARCHIVE_ONLY_QUEUE_URL", "archive-only"), ("ARCHIVE_FRESH_QUEUE_URL", "archive-fresh"))
 # A dead-letter queue's items are listed by town, at most DEAD_LISTED of them; each read is hidden for DEAD_PEEK
 # seconds, then made visible again at once (dead_items()).
 DEAD_LISTED = 100

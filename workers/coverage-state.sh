@@ -12,14 +12,15 @@
 #
 # Once the state's night is merged, its towns with no site of their own are sent to the archive-only queue
 # (workers/archive_only_aws.py dispatch, from the archive-towns/<st>.json the job wrote), where the job definition
-# gives ARCHIVE_ONLY_QUEUE_URL; the dispatch itself sends nothing while switches.json doesn't switch them on. A send
+# gives ARCHIVE_ONLY_QUEUE_URL, and the state's portal watch started where it gives ARCHIVE_FRESH_QUEUE_URL and none
+# is running; the dispatch itself sends nothing while switches.json doesn't switch them on. A send
 # that fails fails the job, after the night's merge is saved. They're sent when this job runs (coverage.yml), also
 # when the state's search files failed to build after the merge (the coverage job's exit 3), which then fails the
 # job once they're sent.
 #
 # Given by the job: ITEM ({"commit", "state"}), COVERAGE_BUCKET and DOCUMENTS_BUCKET (the job definition's), and the
 # job's role; for the archive-only towns' sends, ARCHIVE_ONLY_QUEUE_URL, DAILY_TABLE, ENGINE_IMAGE_REPOSITORY and
-# AWS_BATCH_JOB_ID.
+# AWS_BATCH_JOB_ID, and ARCHIVE_FRESH_QUEUE_URL where it's given.
 set -euo pipefail
 
 : "${ITEM:?}" "${COVERAGE_BUCKET:?}" "${DOCUMENTS_BUCKET:?}"

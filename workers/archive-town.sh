@@ -27,7 +27,12 @@
 # folder is made from the coverage bucket (archive_only_aws.py prepare: its config, an empty meetings store, its entry
 # in its state's list and its last check), with no town data pulled, and its run checks its sources' first documents
 # (pipeline.document_archive --archive-only), the check saved back once the run is over (archive_only_aws.py finish).
-# A town no longer on its state's list, or that has no config, isn't run; its item is over.
+# A town no longer on its state's list, or that has no config, isn't run; its item is over. Such a town's item of kind
+# archive-fresh (sent by its state's watch, with relist_now) runs the same way, reading its listing again at once
+# (document_archive --relist-now). A state's watch item (archive-fresh, "watch": true, no geoid) runs no archive: the
+# watch (archive_only_aws.py watch), at main's commit where that pins the same engine, and run even where the image
+# isn't the engine its commit pins (it reads the engine's portal watch only, and an engine without one is a state with
+# no portal), so its chain of items goes on; then its item is over.
 #
 # Given by the job: ITEM (workers/archive_aws.py, or workers/archive_only_aws.py), RECEIPT_HANDLE and QUEUE_URL (the
 # feeder's), AWS_BATCH_JOB_ID, TOWN_DATA_BUCKET, TOWN_DATA_REGION, DAILY_TABLE, HOURS (the run's own deadline from the
@@ -83,11 +88,14 @@ if ! fields=$(python3 - <<'PY'
 import json, os, re, shlex
 item = json.loads(os.environ["ITEM"])
 town, kind, commit = item.get("town", ""), item.get("kind", ""), item.get("commit", "")
-archive_only = kind == "archive-only"
-if (not re.fullmatch(r"[a-z0-9-]+", town) or kind not in ("archive", "archive-only")
-        or archive_only != ("geoid" in item) or not re.fullmatch(r"[0-9a-f]{40}", commit)):
+archive_only = kind in ("archive-only", "archive-fresh")
+watch = item.get("watch") is True
+if (not re.fullmatch(r"[a-z0-9-]+", town) or kind not in ("archive", "archive-only", "archive-fresh")
+        or (watch and kind != "archive-fresh") or (archive_only and not watch) != ("geoid" in item)
+        or not re.fullmatch(r"[0-9a-f]{40}", commit)):
     raise SystemExit(f"Not an item this script runs: {item!r}")
 print(f"FOLDER={shlex.quote(town)}\nNETWORK_COMMIT={shlex.quote(commit)}\nARCHIVE_ONLY={'yes' if archive_only else ''}")
+print(f"WATCH={'yes' if watch else ''}\nRELIST_NOW={'yes' if item.get('relist_now') is True else ''}")
 PY
 ); then
   give_up "The item can't be read."
@@ -159,7 +167,10 @@ if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ]; then
     echo "The image is engine $PUBLICK_ENGINE_VERSION; $NETWORK_COMMIT pins $pinned. Run at $head, main's, which pins the image's." >&2
     ARCHIVE_ONLY_MOVED=yes ITEM=$moved exec bash "$root/workers/archive-town.sh"
   fi
-  give_up "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown}; engine-version pins $pinned. Not run; the town's next item runs it."
+  if [ -z "$WATCH" ]; then
+    give_up "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown}; engine-version pins $pinned. Not run; the town's next item runs it."
+  fi
+  echo "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown}; engine-version pins $pinned. The watch runs all the same." >&2
 fi
 # A town with no site of its own has no folder its commit must match, and its items send themselves again for days
 # (archive_only_aws.py again): it runs at main's commit wherever that pins the same engine, so a change to the workers
@@ -172,6 +183,21 @@ if [ -n "$ARCHIVE_ONLY" ] && [ -z "${ARCHIVE_ONLY_MOVED:-}" ] && [ "$head" != "$
   git -C "$root" checkout -q "$head" || { echo "main's commit $head couldn't be checked out." >&2; exit 1; }
   echo "$NETWORK_COMMIT isn't main's; run at $head, main's, which pins the same engine ($pinned)." >&2
   ARCHIVE_ONLY_MOVED=yes ITEM=$moved exec bash "$root/workers/archive-town.sh"
+fi
+
+if [ -n "$WATCH" ]; then
+  [ -n "${COVERAGE_BUCKET:-}" ] || give_up "$FOLDER: no COVERAGE_BUCKET for a state's watch."
+  work=$(mktemp -d)
+  set +e
+  # In the background, waited for, so a signal reaches the trap while it reads the state's portal; the trap stops it
+  # before the item is held, so it doesn't go on beside the item's next attempt.
+  python3 "$root/workers/archive_only_aws.py" watch --out "$work" --root "$root" &
+  watcher=$!
+  trap 'echo "Stopped before the run." >&2; kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null; hold; exit 143' TERM
+  wait "$watcher"
+  watched=$?
+  set -e
+  give_up "$FOLDER: watch over." "$watched"
 fi
 
 archive_args=()
@@ -196,8 +222,14 @@ if [ -n "$ARCHIVE_ONLY" ]; then
   archive_args=(--archive-only "$work/entry.json" --verify "$work/verify.json" --municipalities
     "$root"/states/*/municipalities.csv)
   # The run's summary, for when the town's next run is due (archive_only_aws.py finish), where the engine writes one.
-  if (cd /engine && python -m pipeline.document_archive --help) | grep -q -- --summary; then
+  # And for an item that asks (a fresh item from its state's watch, or a caught-up town's), its listing read again at
+  # once, where the engine can.
+  usage=$(cd /engine && python -m pipeline.document_archive --help)
+  if grep -q -- --summary <<<"$usage"; then
     archive_args+=(--summary "$work/summary.json")
+  fi
+  if [ -n "$RELIST_NOW" ] && grep -q -- --relist-now <<<"$usage"; then
+    archive_args+=(--relist-now)
   fi
 else
   export PUBLICK_TOWN_DIR="$root/towns/$FOLDER" PUBLICK_NETWORK_DIR="$root"
