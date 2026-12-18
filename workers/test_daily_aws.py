@@ -450,9 +450,9 @@ class VendorLimits(unittest.TestCase):
         for vendor, limit in d.limits().items():
             self.assertRegex(vendor, r"^[a-z0-9.]+(-[a-z0-9.]+)*$")
             self.assertTrue(isinstance(limit, int) and limit >= 1, vendor)
-        # The Open Meetings portal's reader's own vendor name (its Reader), three towns at a time: each reader waits 5
-        # seconds between requests, so the portal is asked at most about once every 1.7 seconds.
-        self.assertEqual(d.limits().get("opengov"), 3)
+        # The Open Meetings portal's reader's own vendor name (its Reader), four towns at a time: each reader waits 5
+        # seconds between requests, so the portal is asked at most about once every 1.25 seconds.
+        self.assertEqual(d.limits().get("opengov"), 4)
 
 
 class VendorTable:
