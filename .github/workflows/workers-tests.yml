@@ -4,7 +4,7 @@
 # archive run's report (.github/scripts/archive-report.py) checks itself here too: archive.yml runs it only nightly,
 # and the self-test needs nothing but Python either. And scripts/test_build_home.py, which reads the towns' configs with
 # the engine at engine-version, as build_home.py does in network.yml, scripts/test_home_behind.py, network.yml's
-# home check's, and scripts/test_network_paths.py, that network.yml's paths are the engine's build inputs
+# home check's, scripts/test_data_format_readers.py, that no script reads a town's versioned data file itself, and scripts/test_network_paths.py, that network.yml's paths are the engine's build inputs
 # (scripts/test_data_readmes.py has its own workflow, data-readme.yml, with the engine's requirements).
 name: Workers tests
 
@@ -18,6 +18,9 @@ on:
       - scripts/home_behind.py
       - scripts/test_home_behind.py
       - scripts/test_run_failed.py
+      - scripts/test_data_format_readers.py
+      - scripts/held_back.py
+      - scripts/build_status.py
       - .github/scripts/run-failed.sh
       - scripts/test_network_paths.py
       # Whose schedule and home check scripts/test_home_behind.py checks, and whose paths
@@ -40,6 +43,9 @@ on:
       - scripts/home_behind.py
       - scripts/test_home_behind.py
       - scripts/test_run_failed.py
+      - scripts/test_data_format_readers.py
+      - scripts/held_back.py
+      - scripts/build_status.py
       - .github/scripts/run-failed.sh
       - scripts/test_network_paths.py
       # Whose schedule and home check scripts/test_home_behind.py checks, and whose paths
@@ -92,6 +98,6 @@ jobs:
       - name: Archive report self-test
         run: python .github/scripts/archive-report.py --self-test
 
-      - run: python -m unittest scripts/test_build_home.py scripts/test_home_behind.py scripts/test_run_failed.py scripts/test_network_paths.py -v
+      - run: python -m unittest scripts/test_build_home.py scripts/test_home_behind.py scripts/test_run_failed.py scripts/test_network_paths.py scripts/test_data_format_readers.py -v
         env:
           PYTHONPATH: ${{ github.workspace }}/.publick-engine

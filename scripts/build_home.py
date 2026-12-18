@@ -92,8 +92,8 @@ try:
     from pipeline.network import run_record
 except ImportError:  # An engine from before run_record(): its run.json alone, which it rewrote on a publish.
     def run_record(root: Path, name: str) -> dict:
-        path = root / "towns" / name / "data" / "run.json"
-        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        from pipeline import data_format
+        return data_format.load("run", root / "towns" / name / "data" / "run.json", {})
 try:
     # Whether a town's site has been put up (the engine's launch gate), and the towns whose record the town data bucket
     # couldn't give.

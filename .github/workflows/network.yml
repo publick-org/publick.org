@@ -873,7 +873,7 @@ jobs:
           allowance=$(jq -r .allowance_share <<< "$budget")
           backlog=$(jq -r .backlog_share <<< "$budget")
           if [ -n "$CATCH_UP" ]; then
-            backlog=$(python -c 'import sys; print(round(min(float(sys.argv[1]) / 100, float(sys.argv[2])), 10))' "$CATCH_UP" "$allowance")
+            backlog=$(python -c 'import sys; print(f"{min(float(sys.argv[1]) / 100, float(sys.argv[2])):.10f}")' "$CATCH_UP" "$allowance")
             echo "Catch-up: older documents may use up to $CATCH_UP% of the month's budget in this run, within the town's share"
           fi
           {
