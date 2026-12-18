@@ -80,8 +80,8 @@ distribution of its own.
   Lambda, from EventBridge Scheduler, which logs each start to
   `/aws/lambda/scheduler`. A town whose config says `[runs] daily = "aws"`
   (each town's does) is sent to a queue and run by a job on AWS Batch
-  (`workers/daily_aws.py`, `workers/daily-town.sh`); the rest run in this
-  workflow's own jobs, below. There is no GitHub schedule: GitHub starts scheduled
+  (`workers/daily_aws.py`, `workers/daily-town.sh`); a town whose
+  config doesn't say aws fails the run's plan, naming it, and nothing runs it on a GitHub runner. There is no GitHub schedule: GitHub starts scheduled
   runs late or not at all. Each start takes the towns that are due (their last full fetch,
   daily or by hand, finished more than `DUE_HOURS`, 12, ago; a run that fetches
   only meetings doesn't count), oldest first; a start with nothing
@@ -89,10 +89,10 @@ distribution of its own.
   - The statewide job fetches the sources a state's towns share, once for all
     of them, into `states/`: Massachusetts's DLS reports, only when a report
     isn't saved or is over a week old.
-  - Each town then fetches its own new data, is built and checked, published
-    if the checks pass, and its data committed as soon as it's done. Towns run
-    in batches of four per job (more, past `MAX_JOBS`, 100 jobs), up to ten jobs at a time, the slow ones spread
-    over the jobs by how long each took last time. Daily runs, runs by hand
+  - Each town's job on AWS Batch then fetches its own new data, builds and checks
+    it, publishes it if the checks pass, and pushes its data to the town data
+    bucket. Each town is an item on the queue, so a run isn't limited by
+    GitHub's 256-job matrix. Daily runs, runs by hand
     that fetch, and pushes to `main` give the accessibility checks a sample of
     each town's pages (every hand-written page, and the first and largest of
     each kind of record page); pull requests and rebuilds by hand without
@@ -146,7 +146,7 @@ distribution of its own.
   stay where they are, and the failed workflow opens an issue (label
   `run failed`). For an urgent fix, release the engine now (its **Actions →
   Release → Run workflow**) and run **Actions → Engine**.
-- **On a pull request:** builds and checks the towns it touches. Nothing is published.
+- **On a pull request:** builds and checks the towns it touches, one job each on a GitHub runner (or several towns a job past 256). Nothing is published.
 - **The weekly digest**, each Sunday at 7 AM in the town's time, from the
   issue each town's Saturday run builds (its Sunday run, if Saturday's
   didn't publish): the digest's sender, the engine's

@@ -3,7 +3,8 @@ and the commands its workers use.
 
     split     (network.yml's plan) Reads the plan's matrix on stdin and writes {"matrix": the matrix less the towns
               set to `[runs] daily = "aws"`, "aws": those towns}. A town set to "aws" that can't run there stays in the
-              matrix, with a warning: its data isn't kept in the bucket alone ([town_data] mode = "store").
+              matrix, with a warning: its data isn't kept in the bucket alone ([town_data] mode = "store"). The plan
+              then fails for the towns left in the matrix; nothing runs them on GitHub.
     dispatch  (network.yml's aws job) Checks that the image repository's `current-daily` image is the engine
               engine-version pins, asking again for up to IMAGE_WAIT seconds while it isn't (the image workflow,
               started by the same push, is still building it): if it still isn't, nothing is sent, and the towns
@@ -145,7 +146,7 @@ HOLD_SECONDS = 3 * 3600
 # How long a finished item's record is kept: longer than the queue keeps an item (4 days).
 DONE_DAYS = 5
 # A summaries batch is asked for again this long after it was sent; the last try waits for it, or gives it up, as
-# the towns job's last collect does.
+# the last collect does.
 BATCH_WAIT = 1800
 COLLECT_ATTEMPTS = 8
 # A collect sent again after it was given up before its run (requeue()) is due BATCH_WAIT later and at random within
@@ -201,11 +202,11 @@ def on_aws(root: Path, town: str) -> bool:
     try:
         config = town_config.config_of(root, town)
     except (SystemExit, OSError, ValueError) as e:
-        print(f"::warning::{town}: its config can't be read ({e}); run on GitHub.", file=sys.stderr)
+        print(f"::warning::{town}: its config can't be read ({e}); it isn't run.", file=sys.stderr)
         return False
     on, why = town_config.runs_on(config, "daily")
     if why:
-        print(f"::warning::{town}: {why}; run on GitHub.", file=sys.stderr)
+        print(f"::warning::{town}: {why}; it isn't run.", file=sys.stderr)
         return False
     return on == "aws"
 

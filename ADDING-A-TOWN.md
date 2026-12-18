@@ -204,8 +204,9 @@ shows no ward map; a town with neither (Bangor) has no 311 section yet.
       pull request's run builds it from an empty folder, with a warning that
       the bucket has none of its data, and its first fetches (step 7) start
       its data in the bucket. Set `[runs]` in the town's config only for an
-      exception: `memory`, for a town whose jobs need more (Worcester's), or
-      a runner of `"github"`. `PUBLICK_TOWN_DIR=towns/<town>-<state> python
+      exception: `memory`, for a town whose jobs need more (Worcester's). A
+      town's daily run is on AWS alone: a `daily` that isn't `"aws"` fails the
+      Network run's plan, naming the town. `PUBLICK_TOWN_DIR=towns/<town>-<state> python
       -m pipeline.config show` prints what the town takes.
 - [ ] **Colors** (`[site.colors]`): the most-used colors in the city
       website's stylesheet; each must reach 4.5:1 on white.

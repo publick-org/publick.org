@@ -12,7 +12,8 @@
 #              does no harm (a start with nothing due does nothing), and the
 #              next run makes up a missed one; a start hours late would move
 #              the towns' fetch, which is why GitHub's schedule isn't used.
-#              Fetches, builds, checks, publishes, commits data.
+#              Every town's run is a queue item on AWS Batch (the aws job); none runs on a GitHub runner. A
+#              town not set to `[runs] daily = "aws"` fails the plan, naming it.
 #              The browser (accessibility) checks run on a sample of each
 #              town's pages: every hand-written page, and the first and largest
 #              of each kind of record page (the engine's site_checks/pages.py).
@@ -88,14 +89,10 @@
 # the town's summaries step makes dollars again with the same secrets. The cost
 # records are never in git, and no step prints an amount: the run logs are public.
 #
-# Scheduled runs put four towns in a job, so Python and the browser are
-# installed once for all four, with the slow towns spread over the jobs by how
-# long each took last time (the engine's plan). Each town's data is committed
-# as soon as it's done, so a job that dies (its runner lost, as on 2026-10-07)
-# loses only the town it was on. Other runs are small, so each town gets its own
-# job and they run side by side, up to MAX_JOBS jobs: past that, a job takes
-# more towns (a pull request or push that touches every town, once there are
-# more towns than that). Within a job, the browser checks use every core.
+# Every run but a pull request's puts its towns on AWS Batch's queues (the aws job, workers/daily_aws.py): the
+# towns' fetches, builds, checks, publishes and data commits are done by the workers, so a run's size isn't limited
+# by GitHub's 256-job matrix or its runners. A pull request's run checks each changed town in a job of its own (the
+# towns job), up to that matrix limit, and publishes nothing.
 name: Network
 # A new town's first fetches are named for it, so a daily run can find them and leave the town to them.
 # The home check is named too, so the runs that wait for a daily or manual run don't wait for one.
@@ -199,12 +196,6 @@ permissions:
   contents: read
 
 env:
-  # Towns per job on a scheduled run. Each job installs Python and the browser for the checks once, then runs
-  # its towns in turn. Other runs have one town per job.
-  BATCH_SIZE: 4
-  # The most jobs one run's matrix has: GitHub refuses a matrix of more than 256. A run with more towns than
-  # this many jobs at their batch size puts more towns in each job instead.
-  MAX_JOBS: "100"
   # A daily run takes the towns whose last full fetch finished more than this many hours ago. More than the
   # scheduler's morning starts span (09:05 to 14:05 UTC) and a run, so no town is taken twice in a morning; few
   # enough that a town fetched the evening before, up to 02:05 UTC, is due again by the last start.
@@ -469,7 +460,6 @@ jobs:
                 case "$(python -m pipeline.network plan --help 2>/dev/null)" in
                   *--unread*) args+=(--unread "$RUNNER_TEMP/unread.txt") ;;
                 esac
-                batch="$BATCH_SIZE"
                 fetch=true
                 sample=true
               else
@@ -558,9 +548,10 @@ jobs:
           esac
           matrix=$(python -m pipeline.network plan "${args[@]}" --batch-size "$batch")
           # A pull request's jobs stay one town each up to GitHub's limit on a matrix: each is named for its
-          # town, which is how engine.yml tells which towns failed an engine's checks and holds them back.
-          most="$MAX_JOBS"; [ "$EVENT" = pull_request ] && most=256
-          if [ "$(jq '.include | length' <<< "$matrix")" -gt "$most" ]; then
+          # town, which is how engine.yml tells which towns failed an engine's checks and holds them back. Every
+          # other run's towns go to AWS below, which has no such limit.
+          most=256
+          if [ "$EVENT" = pull_request ] && [ "$(jq '.include | length' <<< "$matrix")" -gt "$most" ]; then
             count=$(jq '[.include[].towns | split(" ")[]] | length' <<< "$matrix")
             batch=$(( (count + most - 1) / most ))
             echo "$count towns: $batch a job, to stay within $most jobs"
@@ -581,13 +572,19 @@ jobs:
                 | .name = $kept[0] + (if ($kept | length) > 1 then " +\(($kept | length) - 1)" else "" end))' <<< "$matrix")
             fi
           fi
-          # The towns whose config (over the network's defaults/, workers/town_config.py) says `[runs] daily = "aws"` (with their data in the town data bucket alone)
-          # aren't the towns job's: the aws job puts them on AWS Batch's daily queue (workers/daily_aws.py), or a
-          # town's first fetches on the first fetches' queue. A pull request's run checks them here as every town.
+          # Every town's daily run is on AWS: the aws job puts the towns on AWS Batch's daily queue
+          # (workers/daily_aws.py), or a town's first fetches on the first fetches' queue. The towns job is a pull
+          # request's check alone, which checks the changed towns here as every town. A town whose config (over the
+          # network's defaults/, workers/town_config.py) doesn't say `[runs] daily = "aws"`, with its data in the town
+          # data bucket alone, isn't run on a GitHub runner instead: the step after this one fails the plan, naming
+          # it, and the other towns go on to AWS.
           aws="[]"
+          split=$(python3 workers/daily_aws.py split <<< "$matrix")
+          jq -r '.matrix.include[].towns | split(" ")[]' <<< "$split" > "$RUNNER_TEMP/not-aws.txt"
+          # A pull request's towns are all checked on GitHub, as they are; a town that isn't on AWS fails the plan
+          # on the pull request, before it merges and fails every later run.
           if [ "$EVENT" != pull_request ]; then
-            split=$(python3 workers/daily_aws.py split <<< "$matrix")
-            matrix=$(jq -c .matrix <<< "$split")
+            matrix='{"include":[]}'
             aws=$(jq -c .aws <<< "$split")
             [ "$aws" = "[]" ] || echo "On AWS: $(jq -r 'join(", ")' <<< "$aws")"
           fi
@@ -634,6 +631,17 @@ jobs:
               echo "first_fetching=$(jq 'length' <<< "$first")"
             fi
           } >> "$GITHUB_OUTPUT"
+
+      # A town not set to run on AWS isn't run on GitHub instead: the plan fails here, loudly, and on a scheduled or
+      # dispatched run the towns that are set go on to the aws job, and budget and states, all the same (they run
+      # when the plan fails).
+      - name: Fail for towns not set to run on AWS
+        if: ${{ always() }}
+        run: |
+          if [ -s "$RUNNER_TEMP/not-aws.txt" ]; then
+            echo "::error::Not set to run on AWS ([runs] daily = \"aws\", with [town_data] mode = \"store\", in the town's config or the network's defaults): $(paste -sd, "$RUNNER_TEMP/not-aws.txt" | sed 's/,/, /g'). A town's daily run is on AWS alone, so these towns were not run."
+            exit 1
+          fi
 
   # Each changed town's colors against every background its pages draw them on, at 4.5:1 for text and 3:1 for
   # borders and bars (the engine's pipeline/contrast.py and site/color-pairs.toml): a pull request that gives a
@@ -755,7 +763,7 @@ jobs:
   # share its dispatch was given, run after run, until it ends.
   budget:
     needs: plan
-    if: needs.plan.outputs.fetch == 'true' && (needs.plan.outputs.towns == 'true' || needs.plan.outputs.aws != '[]')
+    if: ${{ !cancelled() && needs.plan.outputs.fetch == 'true' && (needs.plan.outputs.towns == 'true' || needs.plan.outputs.aws != '[]') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -880,7 +888,7 @@ jobs:
   # run with what was saved.
   states:
     needs: plan
-    if: (needs.plan.outputs.towns == 'true' || needs.plan.outputs.aws != '[]') && needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request'
+    if: ${{ !cancelled() && (needs.plan.outputs.towns == 'true' || needs.plan.outputs.aws != '[]') && needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -965,17 +973,18 @@ jobs:
           COMMIT_ATTEMPTS: 10
         run: .publick-engine/.github/scripts/commit-data.sh "Update statewide sources" states
 
+  # A pull request's check of the towns it changes: each town's pages built and checked, with nothing fetched or
+  # published. Every town's daily run, fetch and publish is on AWS (the aws job below), not on a GitHub runner, and
+  # this job is skipped for every other run (the plan fails for a town not set to AWS).
   towns:
-    needs: [plan, states, budget]
-    # The towns run whether the statewide step or the budget ran, was skipped (a pull request, a rebuild), or
-    # failed; without the budget's shares, a fetching run's towns summarize nothing.
-    if: ${{ !cancelled() && needs.plan.outputs.towns == 'true' }}
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.towns == 'true' && github.event_name == 'pull_request' }}
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     permissions:
-      contents: write
-      # The town data bucket's short-lived credentials (below).
+      contents: read
+      # The town data bucket's read role (below).
       id-token: write
     strategy:
       fail-fast: false
@@ -983,18 +992,14 @@ jobs:
       max-parallel: 10
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      # Only this batch's towns are checked out, so a job's checkout stays small however many towns there are.
-      # Outside a pull request, the branch as it is when the job starts, not when the run was queued: a run
-      # that waited behind another starts from that run's data rather than replaying over it. The token is
-      # saved in git's config only where the commit steps push with it, not on a pull request's run.
+      # Only this job's town is checked out, so a job's checkout stays small however many towns there are.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: ${{ github.event_name != 'pull_request' }}
-          ref: ${{ github.event_name != 'pull_request' && github.ref || '' }}
+          persist-credentials: false
           filter: blob:none
           sparse-checkout: .github
 
-      # This batch's towns, the settings they share (defaults/), and the statewide sources their steps read (states/).
+      # This job's town, the settings towns share (defaults/), and the statewide sources their steps read (states/).
       - env:
           TOWNS: ${{ matrix.towns }}
         run: |
@@ -1013,49 +1018,20 @@ jobs:
           requirements: requirements.txt requirements-dev.txt
           browser: true
           # A fork's pull request runs its own code in this job, so its run neither reads nor writes pip's cache.
-          cache: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          cache: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
 
-      # The towns whose config keeps their data in the town data bucket ([town_data] mode = "both", beside git's
-      # copy, or "store", the bucket alone) sync it there (.github/scripts/town-data.sh): a fetching run as the
-      # daily writer, a run that publishes without fetching (a push, a rebuild) as the publish writer, which saves
-      # only its record of the publish (data/published.json; the engine's pipeline/town_data.py), and any other run
-      # (a pull request's) reads the "store" towns' data and saves nothing, with the read role. The job's
-      # credentials, from GitHub's OIDC for the bucket's role, last as long as a job may run. Without the role's
-      # secret (TOWN_DATA_ROLE for a run that saves, TOWN_DATA_READ_ROLE for one that doesn't), none: a "both" town
-      # runs from git's copy, and a "store" town isn't run (on a pull request with no role, Dependabot's or a fork's,
-      # with a warning; otherwise as an error).
+      # The town data bucket's read role: a town kept there alone ([town_data] mode = "store") has its data pulled
+      # (.github/scripts/town-data.sh), to build it; nothing is saved. Without TOWN_DATA_READ_ROLE (Dependabot's pull
+      # request, a fork's), or when its credentials can't be had, such a town is skipped, with a warning.
       - name: Whether the town data bucket is set
         id: town-data
         env:
-          WRITES: ${{ (needs.plan.outputs.fetch == 'true' || needs.plan.outputs.deploy == 'true') && github.event_name != 'pull_request' }}
-          WRITE_ROLE: ${{ secrets.TOWN_DATA_ROLE }}
-          READ_ROLE: ${{ secrets.TOWN_DATA_READ_ROLE }}
-        run: |
-          if [ "$WRITES" = true ]; then role=$WRITE_ROLE; else role=$READ_ROLE; fi
-          {
-            echo "writes=$WRITES"
-            echo "set=$([ -n "$role" ] && echo true || echo false)"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Town data credentials
-        id: town-data-write
-        if: ${{ steps.town-data.outputs.set == 'true' && steps.town-data.outputs.writes == 'true' }}
-        continue-on-error: true
-        timeout-minutes: 5
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
-        with:
-          role-to-assume: ${{ secrets.TOWN_DATA_ROLE }}
-          role-session-name: town-data-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
-          aws-region: ${{ secrets.TOWN_DATA_REGION }}
-          role-duration-seconds: 21600
-          mask-aws-account-id: true
-          # Given to the sync alone, not to the towns' other steps.
-          output-credentials: true
-          output-env-credentials: false
+          ROLE: ${{ secrets.TOWN_DATA_READ_ROLE }}
+        run: echo "set=$([ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Town data read credentials
         id: town-data-read
-        if: ${{ steps.town-data.outputs.set == 'true' && steps.town-data.outputs.writes != 'true' }}
+        if: ${{ steps.town-data.outputs.set == 'true' }}
         continue-on-error: true
         timeout-minutes: 5
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -1064,349 +1040,45 @@ jobs:
           role-session-name: town-data-read-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
           aws-region: ${{ secrets.TOWN_DATA_REGION }}
           mask-aws-account-id: true
+          # Given to the sync alone, not to the towns' other steps.
           output-credentials: true
           output-env-credentials: false
 
       - name: Keep the town data credentials for the sync
-        if: ${{ steps.town-data-write.outcome == 'success' || steps.town-data-read.outcome == 'success' }}
+        if: ${{ steps.town-data-read.outcome == 'success' }}
         env:
-          TOWN_DATA_KEY: ${{ steps.town-data-write.outputs.aws-access-key-id || steps.town-data-read.outputs.aws-access-key-id }}
-          TOWN_DATA_SECRET: ${{ steps.town-data-write.outputs.aws-secret-access-key || steps.town-data-read.outputs.aws-secret-access-key }}
-          TOWN_DATA_TOKEN: ${{ steps.town-data-write.outputs.aws-session-token || steps.town-data-read.outputs.aws-session-token }}
+          TOWN_DATA_KEY: ${{ steps.town-data-read.outputs.aws-access-key-id }}
+          TOWN_DATA_SECRET: ${{ steps.town-data-read.outputs.aws-secret-access-key }}
+          TOWN_DATA_TOKEN: ${{ steps.town-data-read.outputs.aws-session-token }}
           TOWN_DATA_BUCKET: ${{ secrets.TOWN_DATA_BUCKET }}
           TOWN_DATA_REGION: ${{ secrets.TOWN_DATA_REGION }}
         run: .github/scripts/town-data.sh keep
 
-      # The second sites bucket (Amazon S3), which the engine publishes each town's site to after the first and
-      # prunes the town's site in (pipeline/network.py mirror_steps), with these credentials alone: the sites write
-      # role's, through GitHub's OIDC, for as long as the job may run. Only on a run that publishes, outside a pull
-      # request, with SITES_MIRROR_ROLE set. Without them, or when they can't be had, each town publishes to the
-      # first bucket alone. A failure there is a warning, never a failed town.
-      - name: Whether the second sites bucket is set
-        id: sites-mirror-set
-        env:
-          # The role trusts main's runs alone.
-          PUBLISHES: ${{ needs.plan.outputs.deploy == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-          ROLE: ${{ secrets.SITES_MIRROR_ROLE }}
-          BUCKET: ${{ secrets.SITES_MIRROR_BUCKET }}
-        run: echo "set=$([ "$PUBLISHES" = true ] && [ -n "$ROLE" ] && [ -n "$BUCKET" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-
-      - name: Second sites bucket credentials
-        id: sites-mirror
-        if: ${{ steps.sites-mirror-set.outputs.set == 'true' }}
-        continue-on-error: true
-        timeout-minutes: 5
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
-        with:
-          role-to-assume: ${{ secrets.SITES_MIRROR_ROLE }}
-          role-session-name: sites-write-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
-          aws-region: ${{ secrets.SITES_MIRROR_REGION }}
-          role-duration-seconds: 21600
-          mask-aws-account-id: true
-          # Given to the second bucket's steps alone (the engine keeps SITES_MIRROR_* from the rest).
-          output-credentials: true
-          output-env-credentials: false
-
-      # The documents bucket (defaults/network.toml [storage]) on Amazon S3, through GitHub's OIDC with no stored keys:
-      # the role trusts main's runs alone, and its credentials go to the step below as the engine's STORAGE_* keys
-      # (pipeline/documents.py), not to the job's other steps. Without DOCUMENTS_ROLE, or on a pull request, the
-      # step has none, and nothing can be saved to the bucket.
-      - name: Whether the documents bucket has a role
-        id: documents-set
-        env:
-          WRITES: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-          ROLE: ${{ secrets.DOCUMENTS_ROLE }}
-        run: echo "set=$([ "$WRITES" = true ] && [ -n "$ROLE" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-
-      - name: Documents bucket credentials
-        id: documents
-        if: ${{ steps.documents-set.outputs.set == 'true' }}
-        continue-on-error: true
-        timeout-minutes: 5
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
-        with:
-          role-to-assume: ${{ secrets.DOCUMENTS_ROLE }}
-          role-session-name: documents-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
-          aws-region: us-east-2
-          role-duration-seconds: 21600
-          mask-aws-account-id: true
-          output-credentials: true
-          output-env-credentials: false
-
-      # A fetching run on main without them saves no new document (a later run fetches it again) and fails its
-      # 311 towns: said once here, rather than only in each town's errors.
-      - name: Say when the documents bucket has no credentials
-        if: ${{ steps.documents-set.outputs.set == 'true' && steps.documents.outcome != 'success' && needs.plan.outputs.fetch == 'true' }}
-        run: |
-          echo "::error::No credentials for the documents bucket (DOCUMENTS_ROLE): new documents and 311 files aren't saved in this job."
-
-      # One town at a time, each one's data committed when it's done (on a fetching run outside a pull request).
-      - name: Update, build, check, and publish
+      # One town at a time. A town that fails doesn't stop the next; the step fails at the end if one did.
+      - name: Build and check
         env:
           TOWNS: ${{ matrix.towns }}
-          COMMIT: ${{ needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request' }}
-          COMMIT_ATTEMPTS: 10
-          FETCH: ${{ needs.plan.outputs.fetch == 'true' && '--fetch' || '' }}
-          DEPLOY: ${{ needs.plan.outputs.deploy == 'true' && '--deploy' || '' }}
-          SAMPLE: ${{ needs.plan.outputs.sample == 'true' && '--sample-checks' || '' }}
           # On an engine update's pull request, the towns checked on every page; the rest are sampled.
           FULL_TOWNS: ${{ needs.plan.outputs.full_towns }}
-          # Only when some data is left out, so a run fetching everything works with any engine.
-          SOURCES: ${{ needs.plan.outputs.fetch == 'true' && needs.plan.outputs.sources != 'all' && format('--sources {0}', needs.plan.outputs.sources) || '' }}
-          # A run by hand asked to check every figure source now (Run workflow, force).
-          FORCE: ${{ needs.plan.outputs.fetch == 'true' && github.event_name == 'workflow_dispatch' && inputs.force && '--force' || '' }}
-          # No keys on a pull request's run: it doesn't fetch or publish, and its build and checks use none.
-          ANTHROPIC_API_KEY: ${{ github.event_name != 'pull_request' && secrets.ANTHROPIC_API_KEY || '' }}
-          # Empty unless the run fetches; then the town summarizes within these, new documents first: each a
-          # fraction of the month's budget, its digits as letters (the budget job), made dollars by the summaries
-          # step with the budget's secrets. Without the budget job's, none ("a", 0).
-          ALLOWANCE_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.allowance_share || 'a') || '' }}
-          BACKLOG_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.backlog_share || 'a') || '' }}
-          SUMMARY_BUDGET: ${{ github.event_name != 'pull_request' && secrets.SUMMARY_BUDGET || '' }}
-          SUMMARY_BUDGET_MONTH: ${{ github.event_name != 'pull_request' && secrets.SUMMARY_BUDGET_MONTH || '' }}
-          # The private store, where each town's costs are kept (the engine gives these, and the budget's, to the
-          # summaries step alone).
-          PRIVATE_ENDPOINT: ${{ github.event_name != 'pull_request' && secrets.PRIVATE_ENDPOINT || '' }}
-          PRIVATE_BUCKET: ${{ github.event_name != 'pull_request' && secrets.PRIVATE_BUCKET || '' }}
-          PRIVATE_ACCESS_KEY_ID: ${{ github.event_name != 'pull_request' && secrets.PRIVATE_ACCESS_KEY_ID || '' }}
-          PRIVATE_SECRET_ACCESS_KEY: ${{ github.event_name != 'pull_request' && secrets.PRIVATE_SECRET_ACCESS_KEY || '' }}
-          # A fetching run sends each town's summaries as one batch, at half the price; the loop below
-          # collects them once the job's towns are done (the engine's pipeline/summarize.py).
-          PUBLICK_SUMMARY_BATCH: ${{ needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request' && '1' || '' }}
-          BLS_API_KEY: ${{ github.event_name != 'pull_request' && secrets.BLS_API_KEY || '' }}
-          # On a fetching run, every HTTP request the towns' steps make, a line each: host, path without the
-          # query, status or error (the engine's pipeline/request_log.py). Kept as the job's requests artifact.
-          PUBLICK_REQUEST_LOG: ${{ needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request' && format('{0}/requests/requests.jsonl', runner.temp) || '' }}
-          STORAGE_ACCESS_KEY_ID: ${{ steps.documents.outputs.aws-access-key-id }}
-          STORAGE_SECRET_ACCESS_KEY: ${{ steps.documents.outputs.aws-secret-access-key }}
-          STORAGE_SESSION_TOKEN: ${{ steps.documents.outputs.aws-session-token }}
-          SITES_ENDPOINT: ${{ github.event_name != 'pull_request' && secrets.SITES_ENDPOINT || '' }}
-          SITES_BUCKET: ${{ github.event_name != 'pull_request' && secrets.SITES_BUCKET || '' }}
-          SITES_ACCESS_KEY_ID: ${{ github.event_name != 'pull_request' && secrets.SITES_ACCESS_KEY_ID || '' }}
-          SITES_SECRET_ACCESS_KEY: ${{ github.event_name != 'pull_request' && secrets.SITES_SECRET_ACCESS_KEY || '' }}
-          # The second sites bucket's, each town's own files there (SITES_MIRROR_BLOBS=site): empty unless its
-          # credentials were had above.
-          SITES_MIRROR_BUCKET: ${{ steps.sites-mirror.outcome == 'success' && secrets.SITES_MIRROR_BUCKET || '' }}
-          SITES_MIRROR_REGION: ${{ steps.sites-mirror.outcome == 'success' && secrets.SITES_MIRROR_REGION || '' }}
-          SITES_MIRROR_ACCESS_KEY_ID: ${{ steps.sites-mirror.outputs.aws-access-key-id }}
-          SITES_MIRROR_SECRET_ACCESS_KEY: ${{ steps.sites-mirror.outputs.aws-secret-access-key }}
-          SITES_MIRROR_SESSION_TOKEN: ${{ steps.sites-mirror.outputs.aws-session-token }}
-          SITES_MIRROR_BLOBS: site
           TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
-          # The job's timeout and a quarter hour: a lock outlasts any run that could hold it.
-          TOWN_DATA_HOURS: "5.25"
-          TOWN_DATA_COMPARE: reports/town-data
           # A pull request's run with no role to ask for (Dependabot's, a fork's) skips the "store" towns.
-          TOWN_DATA_NO_ROLE: ${{ steps.town-data.outputs.set != 'true' && github.event_name == 'pull_request' }}
-        # $FETCH, $DEPLOY, $sample, $SOURCES and $force are unquoted on purpose: each is a flag (and its value) or nothing.
-        # A town that fails, or whose commit fails, doesn't stop the next; the step fails at the end if either did.
+          TOWN_DATA_NO_ROLE: ${{ steps.town-data.outputs.set != 'true' }}
         run: |
-          if [ -n "$PUBLICK_REQUEST_LOG" ]; then mkdir -p "$(dirname "$PUBLICK_REQUEST_LOG")"; fi
-          # An engine without the second bucket would pass its credentials to every step, and with no bucket they're
-          # of no use: none, then.
-          if [ -z "$SITES_MIRROR_BUCKET" ] || ! python -c 'from pipeline.network import mirror_steps' 2> /dev/null; then
-            if [ -n "$SITES_MIRROR_BUCKET" ]; then
-              echo "::notice::This engine doesn't publish to a second sites bucket; the towns publish to the first alone."
-            fi
-            unset SITES_MIRROR_BUCKET SITES_MIRROR_REGION SITES_MIRROR_ACCESS_KEY_ID SITES_MIRROR_SECRET_ACCESS_KEY \
-              SITES_MIRROR_SESSION_TOKEN SITES_MIRROR_BLOBS
-          fi
-          if [ -n "$ALLOWANCE_SHARE" ]; then
-            PUBLICK_SUMMARY_ALLOWANCE_SHARE=$(tr 'a-j' '0-9' <<< "$ALLOWANCE_SHARE")
-            PUBLICK_SUMMARY_BACKLOG_SHARE=$(tr 'a-j' '0-9' <<< "$BACKLOG_SHARE")
-            # An engine from before the shares reads these instead: none, so it summarizes nothing rather than
-            # summarize with no network limit. An engine with the shares uses the shares.
-            PUBLICK_SUMMARY_ALLOWANCE=0
-            PUBLICK_SUMMARY_BACKLOG_ALLOWANCE=0
-            export PUBLICK_SUMMARY_ALLOWANCE_SHARE PUBLICK_SUMMARY_BACKLOG_SHARE PUBLICK_SUMMARY_ALLOWANCE \
-              PUBLICK_SUMMARY_BACKLOG_ALLOWANCE
-          fi
           read -ra towns <<< "$TOWNS"
           status=0
-          # With an engine that can, after each town, the earlier towns' batches of summaries that have ended
-          # are collected and their towns published again, so none waits for the job's last town. Each collect
-          # is committed, even when it sent the town's next batch (the translations of the summaries it saved):
-          # its data is written either way, and left uncommitted it would stop the next town's commit, whose
-          # rebase needs a clean tree. A batch still running writes nothing, so there's nothing to commit.
-          ready=""
-          if [ -n "$PUBLICK_SUMMARY_BATCH" ] && python -m pipeline.network run --help | grep -q -- --ready; then
-            ready=1
-          fi
-          # Only with an engine that takes it.
-          force=""
-          if [ -n "$FORCE" ] && python -m pipeline.network run --help | grep -q -- --force; then
-            force=--force
-          fi
-          done_towns=()
           for town in "${towns[@]}"; do
-            sample=$SAMPLE
+            sample=""
             if [ -n "$FULL_TOWNS" ] && [[ " $FULL_TOWNS " != *" $town "* ]]; then sample=--sample-checks; fi
-            if [ "$COMMIT" = true ]; then
-              .github/scripts/town-data.sh start daily "$town"
-            elif [ -n "$DEPLOY" ]; then
-              .github/scripts/town-data.sh start publish "$town"
-            else
-              .github/scripts/town-data.sh read "$town"
-            fi
+            .github/scripts/town-data.sh read "$town"
             # A town kept in the bucket alone whose data couldn't be pulled isn't run (the script says why): an error,
             # unless the run has no role to read it with (skipped).
             if .github/scripts/town-data.sh blocked "$town"; then
               .github/scripts/town-data.sh skipped "$town" || status=1
               continue
             fi
-            python -m pipeline.network run --towns "$town" $FETCH $SOURCES $force $DEPLOY $sample --reports reports || status=1
-            if [ "$COMMIT" = true ]; then
-              if .publick-engine/.github/scripts/commit-data.sh "Update data for $town" "towns/$town/data"; then
-                .github/scripts/town-data.sh push daily "$town" || status=1
-              else
-                status=1
-              fi
-            fi
-            if [ -n "$ready" ]; then
-              for earlier in "${done_towns[@]}"; do
-                [ -f "towns/$earlier/data/summary-batch.json" ] || continue
-                python -m pipeline.network run --towns "$earlier" --collect --ready $DEPLOY --sample-checks || status=1
-                if [ "$COMMIT" = true ]; then
-                  if .publick-engine/.github/scripts/commit-data.sh "Add summaries for $earlier" "towns/$earlier/data"; then
-                    .github/scripts/town-data.sh push daily "$earlier" || status=1
-                  else
-                    status=1
-                  fi
-                fi
-              done
-            fi
-            done_towns+=("$town")
+            python -m pipeline.network run --towns "$town" $sample --reports reports || status=1
           done
-          # Then each town's batch of summaries not collected yet, in the same order, waited for: collected (or,
-          # past half an hour after it was sent, cancelled and the rest sent one at a time), the town is
-          # published again with them. Only with an engine that sends them.
-          if [ -n "$PUBLICK_SUMMARY_BATCH" ] && python -m pipeline.network run --help | grep -q -- --collect; then
-            for town in "${towns[@]}"; do
-              [ -f "towns/$town/data/summary-batch.json" ] || continue
-              if .github/scripts/town-data.sh blocked "$town"; then continue; fi
-              python -m pipeline.network run --towns "$town" --collect $DEPLOY --sample-checks || status=1
-              if [ "$COMMIT" = true ]; then
-                if .publick-engine/.github/scripts/commit-data.sh "Add summaries for $town" "towns/$town/data"; then
-                  .github/scripts/town-data.sh push daily "$town" || status=1
-                else
-                  status=1
-                fi
-              fi
-            done
-          fi
           exit "$status"
-
-      # Each published town with address alerts ([alerts] follow in its config) emails its readers what's new
-      # (the engine's worker/alerts.js): after the job's last publish of the town, as its summaries' batch can add
-      # agenda text and so new mentions. The Worker sends a town at most once a day; a send that fails is tried
-      # by the next publish, so it warns rather than fail the run. It answers with counts, never addresses.
-      - name: Send address alerts
-        if: ${{ !cancelled() && needs.plan.outputs.deploy == 'true' && github.event_name != 'pull_request' }}
-        env:
-          TOWNS: ${{ matrix.towns }}
-          ALERTS_HOOK_SECRET: ${{ secrets.ALERTS_HOOK_SECRET }}
-        run: |
-          read -ra towns <<< "$TOWNS"
-          hosts=()
-          for town in "${towns[@]}"; do
-            host=$(python - "$town" <<'PY'
-          import sys
-          from pathlib import Path
-          from pipeline import network
-          config = network.town_config(Path("."), sys.argv[1])
-          print(config["site"]["domain"] if config.get("alerts", {}).get("follow") else "")
-          PY
-            ) || continue
-            [ -n "$host" ] && hosts+=("$host")
-          done
-          [ "${#hosts[@]}" -gt 0 ] || exit 0
-          if [ -z "$ALERTS_HOOK_SECRET" ]; then
-            echo "::warning::ALERTS_HOOK_SECRET isn't set, so no address alerts were sent."
-            exit 0
-          fi
-          # The Worker keeps a site's manifest for a minute (the engine's worker/sites.js): wait it out, so the
-          # send reads the build just published.
-          sleep 65
-          for host in "${hosts[@]}"; do
-            if answer=$(curl -sS --max-time 120 -X POST -H "Authorization: Bearer $ALERTS_HOOK_SECRET" \
-                -w ' (HTTP %{http_code})' "https://$host/alerts/send"); then
-              echo "$host: $answer"
-              case "$answer" in *"(HTTP 200)") ;; *) echo "::warning::Address alerts for $host didn't all send: $answer" ;; esac
-            else
-              echo "::warning::Address alerts for $host couldn't be reached."
-            fi
-          done
-
-      # The data is kept even if a town's build or checks failed, as each town's own workflow did. Each town's
-      # was committed as it finished; this catches any that couldn't be, after the step above failed.
-      - name: Commit data
-        if: ${{ !cancelled() && needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request' }}
-        env:
-          TOWNS: ${{ matrix.towns }}
-          COMMIT_ATTEMPTS: 10
-          TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
-        run: |
-          read -ra towns <<< "$TOWNS"
-          paths=()
-          for town in "${towns[@]}"; do paths+=("towns/$town/data"); done
-          # And to the bucket, once committed, for the towns whose sync started; if the commit failed, the towns kept
-          # in the bucket alone all the same, as it's their only copy.
-          if .publick-engine/.github/scripts/commit-data.sh "Update data for $TOWNS" "${paths[@]}"; then
-            .github/scripts/town-data.sh push daily "${towns[@]}"
-          else
-            .github/scripts/town-data.sh push daily --store-only "${towns[@]}" || true
-            exit 1
-          fi
-
-      # A run that published without fetching (a push, a rebuild) updates only the run records (an engine from
-      # before published.json rewrote run.json; one since writes published.json beside it), so the status page
-      # and the daily alert know the sites are up.
-      - name: Commit run records
-        if: ${{ !cancelled() && needs.plan.outputs.fetch != 'true' && needs.plan.outputs.deploy == 'true' && github.event_name != 'pull_request' }}
-        env:
-          TOWNS: ${{ matrix.towns }}
-          COMMIT_ATTEMPTS: 10
-          TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
-        run: |
-          read -ra towns <<< "$TOWNS"
-          paths=()
-          for town in "${towns[@]}"; do
-            for f in run.json published.json; do
-              # Not a town kept in the bucket alone's: its folder is out of git (.github/scripts/town-data.sh).
-              [ -f "towns/$town/data/$f" ] && ! git check-ignore -q "towns/$town/data/$f" && paths+=("towns/$town/data/$f")
-            done
-          done
-          committed=true
-          if [ ${#paths[@]} -gt 0 ] && ! .publick-engine/.github/scripts/commit-data.sh "Record publishing $TOWNS" "${paths[@]}"; then
-            committed=false
-          fi
-          # And to the bucket, once committed, for the towns this run published (its report says so) whose sync
-          # started: a town it didn't publish has only the publish record its checkout had, which may be older than
-          # the bucket's (a push and a rebuild can run at once). If the commit failed, the towns kept in the bucket
-          # alone all the same, as it's their only copy.
-          published=()
-          for town in "${towns[@]}"; do
-            if [ "$(jq -r .deployed "reports/$town.json" 2>/dev/null)" = true ]; then published+=("$town"); fi
-          done
-          status=0
-          if [ ${#published[@]} -gt 0 ]; then
-            if [ "$committed" = true ]; then
-              .github/scripts/town-data.sh push publish "${published[@]}" || status=1
-            else
-              .github/scripts/town-data.sh push publish --store-only "${published[@]}" || status=1
-            fi
-          fi
-          [ "$committed" = true ] || exit 1
-          exit "$status"
-
-      # Each town's lock lets go of its town data, whatever happened above (one left runs out at its time).
-      - name: Let the town data locks go
-        if: ${{ always() && steps.town-data-write.outcome == 'success' }}
-        env:
-          TOWN_DATA_RUN: ${{ format('{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, strategy.job-index) }}
-        run: |
-          .github/scripts/town-data.sh stop daily
-          .github/scripts/town-data.sh stop publish
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -1416,18 +1088,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      # The request log (PUBLICK_REQUEST_LOG above), for looking at which sources answered what.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && needs.plan.outputs.fetch == 'true' && github.event_name != 'pull_request' }}
-        with:
-          name: requests-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/requests/
-          if-no-files-found: ignore
-          retention-days: 7
-
   # The towns set to `[runs] daily = "aws"`: an item a town on AWS Batch's daily queue, whose feeder submits a job
   # for each (workers/daily_aws.py dispatch). Each job runs
-  # workers/daily-town.sh at this job's commit, with the plan's options, as the towns job runs a town, and pushes the
+  # workers/daily-town.sh at this job's commit, with the plan's options, and pushes the
   # town's run record, which the home job reads: this run's, for a job done before it, else the next run's. It
   # doesn't wait for the jobs; a town still queued or running from an earlier run isn't sent again. A town's first
   # fetches (first_fetches) are one item on the first fetches' queue (FIRST_QUEUE_URL), whose worker sends the next
@@ -1844,7 +1507,7 @@ jobs:
           SITES_SECRET_ACCESS_KEY: ${{ secrets.SITES_SECRET_ACCESS_KEY }}
         run: python -m pipeline.deploy publish --domain publick.org --site _home
 
-      # The homepage in the second sites bucket too, as each town's site is (the towns job), and its builds there
+      # The homepage in the second sites bucket too, as each town's site is, and its builds there
       # pruned past 15, with the sites write role's credentials alone. Without SITES_MIRROR_ROLE, none; a failure
       # is a warning.
       - name: Whether the second sites bucket is set
@@ -1893,9 +1556,8 @@ jobs:
             exit 1
           fi
 
-  # One table of every town in the run. Fails only a run that doesn't fetch
-  # (a pull request, a push, a rebuild) when a town failed; a daily run's
-  # problems go to the issue the home job keeps.
+  # One table of every town a pull request checked, failing it when a town failed. The towns job runs for no other
+  # run, so a daily run's problems go to the issue the home job keeps.
   report:
     needs: [plan, towns]
     if: ${{ !cancelled() && needs.plan.outputs.towns == 'true' }}
