@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One town's daily run (or a collect of its summaries, or a publish), by a worker on AWS Batch rather than by
-# network.yml's towns job: for a town whose config says `[runs] daily = "aws"` and keeps its data in the town data
+# The daily run for a town whose config says `[runs] daily = "aws"` and keeps its data in the town data
 # bucket alone ([town_data] mode = "store"). network.yml's aws job puts an item a town on the daily queue
 # (workers/daily_aws.py dispatch); the queue's feeder submits a job for it, whose command checks out this repository
 # at the item's commit (refused unless it's on main), this folder only, and runs this script in the engine's daily
@@ -11,7 +11,7 @@
 # (the publish writer, for a publish): takes the town's lock, pulls its data, runs pipeline.network run as the towns
 # job runs it, with the item's options, pushes, and lets the lock go. A run whose summaries went out as a batch puts
 # a collect on the queue, due half an hour later, behind this item in the town's group; a collect not ready yet puts
-# the next, and the last waits for it or gives it up, as the towns job's last collect does.
+# the next, and the last waits for it or gives it up.
 #
 # The item is deleted (daily_aws.py finish) once the run is over, whatever its result, so a day's fetch and its
 # summaries never run twice: a source that failed is the next day's to try again, as on GitHub. So is a refusal (the
@@ -153,7 +153,7 @@ on = (config.get("runs") or {}).get("daily", "github")
 kept = town_data.mode(config)
 if on != "aws" or kept != "store":
     print(f"{DEFAULT_TOWN}: [runs] daily is {on!r} and [town_data] mode is {kept or 'git'!r}: set back since it was "
-          f"sent, so the towns job runs it. Not run here.")
+          f"sent, so it is not run here.")
     sys.exit(3)
 PY
 checked=$?
@@ -268,7 +268,7 @@ if [ "${#STEPS[@]}" != 0 ] && [ -f "$data/summary-batch.json" ]; then
   [ "${#STEPS[@]}" != 0 ] || give_up "$TOWN's put-off steps were summary steps alone, with a summaries batch waiting: nothing to run." 0
 fi
 
-# The run as the towns job gives it (network.yml), with the vendors' turns taken through the gate.
+# The run as network.yml gives it, with the vendors' turns taken through the gate.
 export PUBLICK_VENDOR_GATE="python3 $root/workers/daily_aws.py gate"
 if [ -n "$ALLOWANCE_SHARE" ]; then
   export PUBLICK_SUMMARY_ALLOWANCE_SHARE="$ALLOWANCE_SHARE" PUBLICK_SUMMARY_BACKLOG_SHARE="$BACKLOG_SHARE" \
@@ -292,7 +292,7 @@ case "$KIND" in
     [ -n "$SAMPLE" ] && args+=(--sample-checks)
     ;;
   collect)
-    # The last try waits for the batch, or gives it up, as the towns job's last collect does.
+    # The last try waits for the batch, or gives it up.
     args+=(--collect --sample-checks)
     [ "$ATTEMPT" -lt "$last_collect" ] && args+=(--ready)
     ;;
@@ -406,7 +406,7 @@ fi
 aws_py finish
 
 # A town with address alerts ([alerts] follow in its config) emails its readers what's new after its last publish
-# (the engine's worker/alerts.js, on AWS worker/edge/forms.mjs), as the towns job does: after a run that published
+# (the engine's worker/alerts.js, on AWS worker/edge/forms.mjs): after a run that published
 # and puts no collect behind it, since a collect's summaries can add agenda text and so new mentions. It comes after
 # the item is finished, so a job stopped here never runs the town's day again. The send takes a town at most once a
 # day and records each reader's email before it goes, so a send tried again (a retried job, a run moved to main's
