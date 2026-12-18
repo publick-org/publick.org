@@ -42,7 +42,7 @@ try:
     # A town's run record with the publish since, from its folder or, for a town kept in the town data bucket alone,
     # from the bucket (the engine, on PYTHONPATH in the network workflow).
     from pipeline.network import run_record
-except ImportError:  # Without the engine: every town's from its folder (with_published() below).
+except ImportError:  # An engine from before run_record(): every town's from its folder (with_published() below).
     run_record = None
 
 ROOT = Path(__file__).resolve().parent.parent

@@ -62,13 +62,8 @@ from urllib.parse import urlsplit
 from pipeline.config import read_config
 # The network's support link in the footer, as on the homepage's other pages (scripts/build_home.py).
 from build_home import support_url, with_support
-try:
-    # A town's run record with the publish since (published.json), from its folder or the town data bucket.
-    from pipeline.network import run_record
-except ImportError:  # An engine from before run_record(): its run.json alone, which it rewrote on a publish.
-    def run_record(root: Path, name: str) -> dict:
-        from pipeline import data_format
-        return data_format.load("run", root / "towns" / name / "data" / "run.json", {})
+# A town's run record with the publish since (published.json), from its folder or the town data bucket.
+from pipeline.network import run_record
 try:
     # Whether a town's site has been put up (the engine's launch gate), and the towns whose record the town data bucket
     # couldn't give.
