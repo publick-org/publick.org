@@ -34,15 +34,16 @@ their items sent after each state's coverage job, and each item's run made ready
               (summary.json: document_archive --summary), when it ran and whether it caught up (more_now false),
               kept with the town's config for dispatch.
     again     (workers/archive-town.sh, after a whole run, once its item is finished) A town still backfilling (the
-              run's summary: more to download now, some downloaded, no error) sent its next item at once, in place
-              of waiting for its state's next coverage job: the same item, its attempt counted, marked queued. One
-              whose listing got somewhere and has more to read on its next pass (listing_more: a step that read what
-              fits its turn) is sent too, to be fed LISTING_WAIT later (its not_before). One whose listing waited for
-              a vendor's turn and got none (listing_turn_wait) is sent to wait longer each time it gets none:
-              LISTING_WAIT doubled for each such run in a row (the item's turn_waits), at most TURN_WAIT_MAX, and up
-              to a quarter more at random, so towns that found the turn taken don't all come back together. Not
-              while its state or the town is switched off, nor after AGAIN_DAYS from its first send (its commit
-              must stay within the job command's fifteen days); its state's next coverage job sends it then.
+              run's summary: more to download now, some downloaded, no error) sent its next item at once, in place of
+              waiting for its state's next coverage job: the same item as it ran (at main's commit, where the run moved
+              to it: archive-town.sh), its attempt counted, marked queued. One whose listing got somewhere and has more
+              to read on its next pass (listing_more: a step that read what fits its turn) is sent too, to be fed
+              LISTING_WAIT later (its not_before). One whose listing waited for a vendor's turn and got none
+              (listing_turn_wait) is sent to wait longer each time it gets none: LISTING_WAIT doubled for each such run
+              in a row (the item's turn_waits), at most TURN_WAIT_MAX, and up to a quarter more at random, so towns that
+              found the turn taken don't all come back together. Not while its state or the town is switched off, nor
+              after AGAIN_DAYS from its first send (its commit, where its runs didn't move to main's, must stay within
+              the job command's fifteen days); its state's next coverage job sends it then.
 
 Run dispatch with credentials that may read the coverage bucket, send to the queue, write the daily table and
 describe the images; prepare and finish with the archive job's role.

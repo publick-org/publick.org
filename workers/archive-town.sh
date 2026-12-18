@@ -8,7 +8,8 @@
 #
 # The script checks out the town's config and the network's defaults at that commit; when the image isn't the engine
 # engine-version pins there (engine-version moved while the item waited), runs at main's commit instead if that pins
-# the image's engine, else gives the item up. It refuses a town not set as above, at the item's commit or at main's:
+# the image's engine, else gives the item up (a town with no site of its own runs at main's commit whenever that pins
+# the image's engine, below). It refuses a town not set as above, at the item's commit or at main's:
 # a town set back to "github" while its item waited is archived by archive.yml's matrix, and two runs at once would
 # each write the year's manifest. Then it pulls the town's data from the bucket with no lock, as archive.yml's jobs
 # read it (it writes none of it), and runs pipeline.document_archive with the vendor gate (PUBLICK_VENDOR_GATE, a
@@ -156,9 +157,21 @@ if [ "$pinned" != "${PUBLICK_ENGINE_VERSION:-}" ]; then
     moved=$(HEAD_COMMIT="$head" python3 -c 'import json, os; i = json.loads(os.environ["ITEM"]); i["commit"] = os.environ["HEAD_COMMIT"]; print(json.dumps(i, sort_keys=True))') &&
     git -C "$root" checkout -q "$head"; then
     echo "The image is engine $PUBLICK_ENGINE_VERSION; $NETWORK_COMMIT pins $pinned. Run at $head, main's, which pins the image's." >&2
-    ITEM=$moved exec bash "$root/workers/archive-town.sh"
+    ARCHIVE_ONLY_MOVED=yes ITEM=$moved exec bash "$root/workers/archive-town.sh"
   fi
   give_up "The image is engine ${PUBLICK_ENGINE_VERSION:-unknown}; engine-version pins $pinned. Not run; the town's next item runs it."
+fi
+# A town with no site of its own has no folder its commit must match, and its items send themselves again for days
+# (archive_only_aws.py again): it runs at main's commit wherever that pins the same engine, so a change to the workers
+# or the vendor limits reaches it the day it's merged, not when its state's next coverage job sends it. Its next item
+# carries main's commit. Once: a run that's moved (here or above) doesn't move again.
+if [ -n "$ARCHIVE_ONLY" ] && [ -z "${ARCHIVE_ONLY_MOVED:-}" ] && [ "$head" != "$NETWORK_COMMIT" ] &&
+  [ "$(git -C "$root" show "$head:engine-version" 2>/dev/null)" = "$pinned" ] &&
+  moved=$(HEAD_COMMIT="$head" python3 -c 'import json, os; i = json.loads(os.environ["ITEM"]); i["commit"] = os.environ["HEAD_COMMIT"]; print(json.dumps(i, sort_keys=True))'); then
+  # A checkout that fails partway can leave the tree part main's: the item is left, unfinished, for the queue.
+  git -C "$root" checkout -q "$head" || { echo "main's commit $head couldn't be checked out." >&2; exit 1; }
+  echo "$NETWORK_COMMIT isn't main's; run at $head, main's, which pins the same engine ($pinned)." >&2
+  ARCHIVE_ONLY_MOVED=yes ITEM=$moved exec bash "$root/workers/archive-town.sh"
 fi
 
 archive_args=()
