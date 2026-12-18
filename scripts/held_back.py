@@ -36,11 +36,13 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from pipeline import data_format
+
 try:
     # A town's run record with the publish since, from its folder or, for a town kept in the town data bucket alone,
     # from the bucket (the engine, on PYTHONPATH in the network workflow).
     from pipeline.network import run_record
-except ImportError:  # Without the engine: every town's from its folder (with_published() below).
+except ImportError:  # An engine from before run_record(): every town's from its folder (with_published() below).
     run_record = None
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -83,8 +85,8 @@ def publish(root: Path, town: str, since: datetime, engine: tuple[int, ...]) -> 
             return None
     else:
         try:
-            run = json.loads((data / "run.json").read_text())
-        except (OSError, ValueError):
+            run = data_format.load("run", data / "run.json", {})
+        except (OSError, ValueError, data_format.FormatError):
             return None
         run = with_published(run, data / "published.json")
     if not (isinstance(run, dict) and run.get("deployed") is True):

@@ -1071,7 +1071,10 @@ def record_send(path: Path, outcome: dict, at: str) -> dict:
     """Write a send's outcome in the town's run record (ALERTS_SEND), with when it was tried, the last send that
     didn't fail, and, for a failure, the first of the failures in a row: each kept from the record's last send (the
     engine keeps it in each run's record). Returns what was written."""
-    record = json.loads(path.read_text(encoding="utf-8"))
+    from pipeline import data_format  # the engine, on the path as for town_config
+    record = data_format.load("run", path)
+    if record is None:
+        raise FileNotFoundError(path)
     last = record.get(ALERTS_SEND) if isinstance(record.get(ALERTS_SEND), dict) else {}
     send = {"at": at, "result": outcome["result"], "why": str(outcome.get("why") or "")[:ALERTS_WHY]}
     if outcome["result"] == "failed":
@@ -1081,11 +1084,8 @@ def record_send(path: Path, outcome: dict, at: str) -> dict:
     else:
         send["last_ok_at"] = at
     record[ALERTS_SEND] = send
-    # The engine's own suffix for a file being written (pipeline/files.py TEMP_SUFFIX), which the town data's push
-    # never saves, should this stop before it's replaced.
-    temp = path.with_name(path.name + ".partial")
-    temp.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    temp.replace(path)
+    # Saved whole and atomically, in the engine's format (its temp file is one the town data's push never saves).
+    data_format.save("run", path, record)
     return send
 
 
@@ -1100,9 +1100,10 @@ def alerts(host: str, record: Path | None, env=os.environ, opener=None, at: str 
         print(f"::warning::Address alerts for {host} weren't sent: {outcome['why']}")
     if record is None:
         return 0
+    from pipeline import data_format
     try:
         record_send(record, outcome, at or datetime.now(timezone.utc).isoformat(timespec="seconds"))
-    except (OSError, ValueError, AttributeError) as e:
+    except (OSError, ValueError, AttributeError, data_format.FormatError) as e:
         print(f"::warning::{host}: the address alerts send couldn't be written in {record.name}: {e!r}")
         return 1
     return 0

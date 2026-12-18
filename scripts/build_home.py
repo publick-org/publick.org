@@ -87,13 +87,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 # Each town's config as the engine reads it, over the network's shared settings (defaults/network.toml,
 # defaults/states/<st>.toml): the engine is on PYTHONPATH, as for building a town.
 from pipeline.config import read_config
-try:
-    # A town's run record with the publish since (published.json), from its folder or the town data bucket.
-    from pipeline.network import run_record
-except ImportError:  # An engine from before run_record(): its run.json alone, which it rewrote on a publish.
-    def run_record(root: Path, name: str) -> dict:
-        path = root / "towns" / name / "data" / "run.json"
-        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+# A town's run record with the publish since (published.json), from its folder or the town data bucket.
+from pipeline.network import run_record
 try:
     # Whether a town's site has been put up (the engine's launch gate), and the towns whose record the town data bucket
     # couldn't give.
