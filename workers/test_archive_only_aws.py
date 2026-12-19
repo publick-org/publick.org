@@ -1,6 +1,8 @@
 """archive_only_aws.py, with stand-ins for S3, SQS, DynamoDB and ECR: python -m unittest discover -s workers"""
 
+import contextlib
 import fnmatch
+import io
 import json
 import subprocess
 import sys
@@ -150,7 +152,8 @@ class Dispatch(unittest.TestCase):
             self.assertEqual({u for u, _ in sqs.sent}, {"https://sqs/archive-only.fifo"}, kept)
             self.assertEqual({json.loads(e["MessageBody"])["kind"] for _, e in sqs.sent}, {"archive-only"})
 
-    def test_a_town_queued_as_the_other_kind_isnt_sent_until_that_item_has_run(self):
+    def test_a_portal_states_town_is_sent_while_its_archive_only_item_stands(self):
+        # That item finishes unrun once fed (moved()); the feeder runs one job of a town at a time.
         env = dict(ENV, ARCHIVE_PORTAL_QUEUE_URL="https://sqs/archive-portal.fifo")
         b = bucket()
         b.client.objects["archive-config/vt/watch.json"] = b'{"portal": true}'
@@ -158,17 +161,28 @@ class Dispatch(unittest.TestCase):
         table.items["queued:vt-5061225:archive-only"] = {"key": "queued:vt-5061225:archive-only",
                                                          "until": int(NIGHT + 3600), "run": "70"}
         _, sqs, _ = dispatch(b, table=table, env=env)
-        self.assertEqual([json.loads(e["MessageBody"])["town"] for _, e in sqs.sent], ["vt-5003175"])
-        # Its mark run out (the item gone): sent to the portal queue.
-        _, sqs, _ = dispatch(b, table=table, env=env, now=NIGHT + 2 * 3600)
-        self.assertEqual([json.loads(e["MessageBody"])["town"] for _, e in sqs.sent], ["vt-5061225"])
-        # The other way round: a state no longer read from its portal waits for its portal items.
+        self.assertEqual([json.loads(e["MessageBody"])["town"] for _, e in sqs.sent], ["vt-5061225", "vt-5003175"])
+        self.assertEqual({u for u, _ in sqs.sent}, {"https://sqs/archive-portal.fifo"})
+
+    def test_an_archive_only_town_isnt_sent_while_its_portal_item_stands(self):
+        # A state no longer read from its portal (or with no portal queue given) waits for its portal items.
+        b = bucket()
         b.client.objects["archive-config/vt/watch.json"] = b'{"portal": false}'
         table = Table()
         table.items["queued:vt-5003175:archive-portal"] = {"key": "queued:vt-5003175:archive-portal",
                                                            "until": int(NIGHT + 3600), "run": "70"}
-        _, sqs, _ = dispatch(b, table=table, env=env)
+        _, sqs, _ = dispatch(b, table=table)
         self.assertEqual([json.loads(e["MessageBody"])["town"] for _, e in sqs.sent], ["vt-5061225"])
+        # Its mark run out: sent.
+        _, sqs, _ = dispatch(b, table=table, now=NIGHT + 2 * 3600)
+        self.assertEqual([json.loads(e["MessageBody"])["town"] for _, e in sqs.sent], ["vt-5003175"])
+
+    def test_a_mark_that_cant_be_read_doesnt_hold_a_town_back(self):
+        class Denied(Table):
+            def get_item(self, Key, ConsistentRead=True):
+                raise RuntimeError("AccessDenied")
+        _, sqs, _ = dispatch(bucket(), table=Denied())
+        self.assertEqual(len(sqs.sent), 2)
 
     def test_a_list_of_another_state_or_format_is_refused(self):
         b = o.Bucket(S3({"switches.json": b'{"archive_only": true}',
@@ -365,6 +379,51 @@ class Runs(unittest.TestCase):
         second = o.config_code(root)
         (root / "pipeline" / "unrelated.py").write_text("y")
         self.assertEqual(o.config_code(root), second)
+
+
+class Moved(unittest.TestCase):
+    ENV = dict(ENV, ARCHIVE_PORTAL_QUEUE_URL="https://sqs/archive-portal.fifo")
+
+    def item(self, kind="archive-only"):
+        return o.item_for("vt", town("5003175", "barre-vt"), "c", "70", NIGHT, kind)
+
+    def portal_bucket(self, portal=True):
+        b = bucket()
+        b.client.objects["archive-config/vt/watch.json"] = json.dumps({"portal": portal}).encode()
+        return b
+
+    def marked(self, until=NIGHT + 3600):
+        table = Table()
+        table.items["queued:vt-5003175:archive-portal"] = {"key": "queued:vt-5003175:archive-portal",
+                                                           "until": int(until), "run": "71"}
+        return table
+
+    def test_an_archive_only_item_of_a_portal_town_whose_portal_item_stands_isnt_run(self):
+        self.assertTrue(o.moved(self.item(), self.portal_bucket(), self.marked(), self.ENV, NIGHT))
+
+    def test_run_otherwise(self):
+        cases = (
+            (self.item(), self.portal_bucket(), Table(), self.ENV),  # no portal item: it runs, again() moves it
+            (self.item(), self.portal_bucket(), self.marked(NIGHT - 1), self.ENV),  # its mark run out
+            (self.item(), self.portal_bucket(False), self.marked(), self.ENV),  # not a portal state
+            (self.item(), self.portal_bucket(), self.marked(), ENV),  # no portal queue given
+            (self.item("archive-portal"), self.portal_bucket(), self.marked(), self.ENV),  # the portal item itself
+        )
+        for item, b, table, env in cases:
+            self.assertFalse(o.moved(item, b, table, env, NIGHT))
+
+        class Denied(Table):
+            def get_item(self, Key, ConsistentRead=True):
+                raise RuntimeError("AccessDenied")
+        self.assertFalse(o.moved(self.item(), self.portal_bucket(), Denied(), self.ENV, NIGHT))
+
+    def test_an_unreadable_watch_is_read_as_no_portal_and_said(self):
+        b = bucket()
+        b.client.objects["archive-config/vt/watch.json"] = b"{not json"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(o.own_queue(b, "vt", self.ENV), ("https://sqs/archive-only.fifo", "archive-only"))
+        self.assertIn("isn't JSON", err.getvalue())
 
 
 class Again(unittest.TestCase):

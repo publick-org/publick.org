@@ -217,6 +217,9 @@ if [ -n "$ARCHIVE_ONLY" ]; then
   if [ "$ready" = 3 ] || [ "$ready" = 4 ]; then
     give_up "$FOLDER: not run (no config, or not on its state's list)." 0
   fi
+  if [ "$ready" = 5 ]; then
+    give_up "$FOLDER: not run (moved to the archive-portal queue, where its item is queued or running)." 0
+  fi
   [ "$ready" = 0 ] || give_up "$FOLDER: its run's folder couldn't be made."
   slug=$(sed -n 's/^SLUG=\([a-z0-9-]*\)$/\1/p' <<<"$prepared")
   [ -n "$slug" ] || give_up "$FOLDER: no slug for its run."

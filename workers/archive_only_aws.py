@@ -11,9 +11,10 @@ their items sent after each state's coverage job, and each item's run made ready
               town's entry in the list, so its job needn't read the state's whole list. A state whose watch reads its
               meetings portal (watch.json's portal) sends its towns' items to the archive-portal queue instead
               (ARCHIVE_PORTAL_QUEUE_URL), as kind archive-portal (own_queue()): its own cap, fed ahead of the
-              archive's and the other archive-only towns', so they never wait behind those. A town whose item of the
-              other kind is still queued or running isn't sent (a state whose portal is newly read moves its towns
-              as their items run: again). Sends nothing while
+              archive's and the other archive-only towns', so they never wait behind those. A portal state's town is
+              sent there at once, even while an archive-only item of it stands (that item finishes unrun once fed:
+              prepare); an archive-only town whose portal item is still queued or running isn't sent (again sends
+              its next item). Sends nothing while
               switches.json's archive_only doesn't switch the state on (switched_on()). Its items are fed at any
               hour: the feeder stops archive-only jobs when the daily runs need their slots. Not sent: a town whose
               config is kept as none (below) and still fresh; and a town whose last run caught up (its archive had
@@ -43,7 +44,8 @@ their items sent after each state's coverage job, and each item's run made ready
     prepare   (workers/archive-town.sh, for such an item) The run's folder under OUT: towns/<slug>/config/<slug>.toml,
               its config; towns/<slug>/data/meetings/meetings.json, an empty store; entry.json, the town's entry, its
               sources switched off since it was sent added to its off; and verify.json, its last check, where it has
-              one that's this town's, of the format the engine reads. Not run (exit 4) when switches.json no longer
+              one that's this town's, of the format the engine reads. Not run (exit 5) when it's an archive-only item
+              of a town whose portal item is queued or running (moved()). Not run (exit 4) when switches.json no longer
               turns its state's archive-only towns on, or switches the town off. A town that's had a site since it
               was sent runs once more as it was sent (under its own prefix), and isn't sent again by dispatch: the
               next list leaves it out (again may send it for a few days more while it's backfilling). The
@@ -306,15 +308,16 @@ def dispatch(state: str, commit: str, run: str, bucket: Bucket, sqs, table, ecr,
         return 0
     code = config_code(engine)
     queue, kind = own_queue(bucket, state, env)
-    other = PORTAL if kind == KIND else KIND
     items, resting, moving = [], {}, 0
     for town in listing(bucket, state):
         town = with_off(town, found)
         kept = _kept(bucket, state, town["geoid"])
         if why := rests(kept, town, code, now):
             resting[why] = resting.get(why, 0) + 1
-        elif _marked_quietly(table, other, f"{state}-{town['geoid']}", now):
-            # Its item of the other kind still queued or running: its run sends its next item here (again).
+        elif kind == KIND and _marked_quietly(table, PORTAL, f"{state}-{town['geoid']}", now):
+            # Its portal item still queued or running: its run sends its next item here (again). A portal state's
+            # town is sent while an archive-only item of it stands: that item finishes unrun once it's fed (moved()),
+            # and the feeder runs one job of a town at a time.
             moving += 1
         else:
             new = item_for(state, town, commit, run, now, kind)
@@ -367,6 +370,8 @@ def _watch_kept(bucket: Bucket, state: str) -> dict:
     try:
         kept = json.loads(bucket.get(f"{CONFIGS}/{state}/{WATCH}") or b"{}")
     except ValueError:
+        print(f"{state}: its {WATCH} isn't JSON: read as a state with no watch (its towns sent as {KIND}).",
+              file=sys.stderr)
         return {}
     return kept if isinstance(kept, dict) else {}
 
@@ -730,6 +735,15 @@ def _marked_quietly(table, kind: str, town: str, now: float) -> bool:
         return False
 
 
+def moved(item: dict, bucket: Bucket, table, env=os.environ, now=None) -> bool:
+    """Whether an archive-only item is of a town now sent to the archive-portal queue (own_queue()) whose portal item
+    is queued or running: that item does the town's work, so this one finishes unrun. Where the mark can't be read,
+    it runs (its again() doesn't send a second item while the portal item's mark stands)."""
+    if item.get("kind") != KIND or own_queue(bucket, item["state"], env)[1] != PORTAL:
+        return False
+    return _marked_quietly(table, PORTAL, item["town"], now or time.time())
+
+
 def send_next_watch(item: dict, nxt: dict, sqs, table, env, now: float) -> str:
     """The watch's next item, its queued mark handed over from this one's; what was done."""
     queue = env.get("ARCHIVE_FRESH_QUEUE_URL") or env.get("QUEUE_URL")
@@ -779,6 +793,10 @@ def main() -> int:
         return watch(item, bucket, docs, storage["public_url"], boto3.client("sqs", config=config),
                      daily_aws.daily_table(), args.engine, args.out)
     if args.command == "prepare":
+        if moved(item, bucket, daily_aws.daily_table()):
+            print(f"{item['town']}: its portal item is queued or running: this archive-only item isn't run.",
+                  file=sys.stderr)
+            return 5
         status, slug = prepare(item, bucket, args.root, args.out, args.engine)
         if slug:
             print(f"SLUG={slug}")
