@@ -129,6 +129,47 @@ class Dispatch(unittest.TestCase):
         status, again, _ = dispatch(bucket(), table=table)
         self.assertEqual(again.sent, [])
 
+    def test_a_portal_states_towns_go_to_the_portal_queue_as_their_own_kind(self):
+        env = dict(ENV, ARCHIVE_PORTAL_QUEUE_URL="https://sqs/archive-portal.fifo")
+        for kept in ({"portal": True}, {"snapshot": {"seen": 1}}):  # the second kept before watch.json said
+            b = bucket()
+            b.client.objects["archive-config/vt/watch.json"] = json.dumps(kept).encode()
+            status, sqs, table = dispatch(b, env=env)
+            self.assertEqual(status, 0)
+            self.assertEqual({u for u, _ in sqs.sent}, {"https://sqs/archive-portal.fifo"}, kept)
+            bodies = [json.loads(e["MessageBody"]) for _, e in sqs.sent]
+            self.assertEqual({b["kind"] for b in bodies}, {"archive-portal"})
+            self.assertEqual([e["MessageGroupId"] for _, e in sqs.sent],
+                             ["vt-5061225:archive-portal", "vt-5003175:archive-portal"])
+            self.assertIn("queued:vt-5061225:archive-portal", table.items)
+        # A state whose watch reads no portal, or with no portal queue given: the archive-only queue.
+        for kept, given in (({"portal": False, "snapshot": {"seen": 1}}, env), ({"portal": True}, ENV), ({}, env)):
+            b = bucket()
+            b.client.objects["archive-config/vt/watch.json"] = json.dumps(kept).encode()
+            _, sqs, _ = dispatch(b, env=given)
+            self.assertEqual({u for u, _ in sqs.sent}, {"https://sqs/archive-only.fifo"}, kept)
+            self.assertEqual({json.loads(e["MessageBody"])["kind"] for _, e in sqs.sent}, {"archive-only"})
+
+    def test_a_town_queued_as_the_other_kind_isnt_sent_until_that_item_has_run(self):
+        env = dict(ENV, ARCHIVE_PORTAL_QUEUE_URL="https://sqs/archive-portal.fifo")
+        b = bucket()
+        b.client.objects["archive-config/vt/watch.json"] = b'{"portal": true}'
+        table = Table()
+        table.items["queued:vt-5061225:archive-only"] = {"key": "queued:vt-5061225:archive-only",
+                                                         "until": int(NIGHT + 3600), "run": "70"}
+        _, sqs, _ = dispatch(b, table=table, env=env)
+        self.assertEqual([json.loads(e["MessageBody"])["town"] for _, e in sqs.sent], ["vt-5003175"])
+        # Its mark run out (the item gone): sent to the portal queue.
+        _, sqs, _ = dispatch(b, table=table, env=env, now=NIGHT + 2 * 3600)
+        self.assertEqual([json.loads(e["MessageBody"])["town"] for _, e in sqs.sent], ["vt-5061225"])
+        # The other way round: a state no longer read from its portal waits for its portal items.
+        b.client.objects["archive-config/vt/watch.json"] = b'{"portal": false}'
+        table = Table()
+        table.items["queued:vt-5003175:archive-portal"] = {"key": "queued:vt-5003175:archive-portal",
+                                                           "until": int(NIGHT + 3600), "run": "70"}
+        _, sqs, _ = dispatch(b, table=table, env=env)
+        self.assertEqual([json.loads(e["MessageBody"])["town"] for _, e in sqs.sent], ["vt-5061225"])
+
     def test_a_list_of_another_state_or_format_is_refused(self):
         b = o.Bucket(S3({"switches.json": b'{"archive_only": true}',
                          "archive-towns/vt.json": json.dumps({"format": "x", "version": 1, "state": "vt"}).encode()}),
@@ -354,6 +395,20 @@ class Again(unittest.TestCase):
         sent, again, _ = self.run_again(self.BACKFILLING, item=body)
         self.assertEqual(json.loads(again.sent[0][1]["MessageBody"])["attempt"], 2)
         self.assertNotEqual(again.sent[0][1]["MessageDeduplicationId"], entry["MessageDeduplicationId"])
+
+    def test_sent_as_the_kind_given_to_its_queue(self):
+        out = Path(tempfile.mkdtemp())
+        (out / "summary.json").write_text(json.dumps(self.BACKFILLING))
+        sqs, table = Sqs(), Table()
+        item = dict(ITEM, first_sent=int(NIGHT))
+        self.assertTrue(o.again(item, bucket(), out, sqs, table, "https://sqs/archive-portal.fifo",
+                                now=NIGHT + 3600, kind="archive-portal"))
+        [(url, entry)] = sqs.sent
+        body = json.loads(entry["MessageBody"])
+        self.assertEqual((url, body["kind"], entry["MessageGroupId"]),
+                         ("https://sqs/archive-portal.fifo", "archive-portal", "vt-5003175:archive-portal"))
+        self.assertIn("queued:vt-5003175:archive-portal", table.items)
+        self.assertEqual(o.item_of(entry["MessageBody"])["kind"], "archive-portal")
 
     def test_not_sent_when_its_run_left_nothing_to_go_on_with(self):
         for summary in (None, {"more_now": False, "archived": 40, "errors": []},
@@ -661,6 +716,21 @@ class Watch(unittest.TestCase):
         self.assertEqual(self.watch(item=dict(o.watch_item("vt", COMMIT, NIGHT), run=nxt), run=run,
                                     now=NIGHT + 4 * 3600), 1)
         self.assertEqual([b["town"] for _, b, _ in self.bodies()], ["vt-watch"])
+
+    def test_the_watch_keeps_whether_it_read_a_portal_and_a_town_queued_as_either_kind_waits(self):
+        self.caught_up(BARRE)
+        self.table.items["queued:vt-5003175:archive-portal"] = {"key": "queued:vt-5003175:archive-portal",
+                                                                "until": int(NIGHT + 7200), "run": "70"}
+        self.assertEqual(self.watch(run=portal([BARRE], snapshot={"seen": 1})[0]), 0)
+        self.assertEqual([b["town"] for _, b, _ in self.bodies()], ["vt-watch"])
+        self.assertIs(self.kept()["portal"], True)
+        self.assertTrue(o.is_portal(self.kept()))
+        # A watch that fails keeps what the last one found.
+        self.sqs.sent.clear()
+        run, _ = portal(code=1, stderr="Traceback")
+        self.watch(item=dict(o.watch_item("vt", COMMIT, NIGHT), run=self.kept()["next"]), run=run,
+                   now=NIGHT + 4 * 3600)
+        self.assertIs(self.kept()["portal"], True)
 
     def test_fresh_items_go_to_the_archive_only_queue_without_the_fresh_one(self):
         self.caught_up(BARRE)
