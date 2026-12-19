@@ -12,9 +12,29 @@ their items sent after each state's coverage job, and each item's run made ready
               switches.json's archive_only doesn't switch the state on (switched_on()). Its items are fed at any
               hour: the feeder stops archive-only jobs when the daily runs need their slots. Not sent: a town whose
               config is kept as none (below) and still fresh; and a town whose last run caught up (its archive had
-              nothing more to do then) less than RUN_EVERY_DAYS ago, spread by its geoid. A town's item still queued or
-              running isn't sent again; a site's town is never in the list (the coverage job leaves out a town with a
+              nothing more to do then) less than RUN_EVERY_HOURS ago, spread by its geoid, so one caught up the night
+              before is sent again tonight, its listing read again at once (relist_now: document_archive --relist-now).
+              A town's item still queued or running isn't sent again; a site's town is never in the list (the coverage job leaves out a town with a
               site, or that had one), and its item names its folder, never <st>-<geoid>, so no town is sent twice.
+              Where the archive-fresh queue is given (ARCHIVE_FRESH_QUEUE_URL), also starts the state's watch (below)
+              when none has run for WATCH_STALE and none is queued.
+    watch     (workers/archive-town.sh, for a watch item) A state's portal watched between its coverage jobs: an item
+              {"kind": "archive-fresh", "town": "<st>-watch", "state", "watch": true, "commit", "run"} on the
+              archive-fresh queue, which sends its own next item WATCH_EVERY later (its not_before), so each state has
+              one chain of them. Its run, holding the state's watch lease (vendor:watch-<st>, so two can't run at
+              once): the engine's pipeline.portal_watch, given the state's list and the snapshot the last run kept
+              (archive-config/<st>/watch.json), names the towns whose meetings on the state's portal changed since;
+              each of them that's caught up (its own items don't bring it) and has no archive-only item queued or
+              running (its mark) is sent a fresh item, an archive-only item
+              of kind archive-fresh with relist_now, on the archive-fresh queue (yielding to the daily runs only, so
+              it runs ahead of the backfill), marked queued in the town's archive-fresh group; then
+              archive-only/<st>/listed.json is written in the documents bucket (the towns whose archive holds a
+              document, less those switched off or no longer in the state's list, for the meetings MCP server);
+              then the next item. watch.json names the next item's run (none
+              when an item was queued already): an item that isn't it, nor sent by the run watch.json names (its
+              after: that run couldn't write watch.json), does nothing (a job's retry after its run went through, a
+              second chain), unless no watch has run for WATCH_STALE, when it takes the chain over. A state with
+              no portal still has its chain, for listed.json; one switched off ends it, its listed.json emptied.
     prepare   (workers/archive-town.sh, for such an item) The run's folder under OUT: towns/<slug>/config/<slug>.toml,
               its config; towns/<slug>/data/meetings/meetings.json, an empty store; entry.json, the town's entry, its
               sources switched off since it was sent added to its off; and verify.json, its last check, where it has
@@ -33,7 +53,8 @@ their items sent after each state's coverage job, and each item's run made ready
               verify/<st>/<geoid>.json, where it differs from the one kept; and, where the run wrote its summary
               (summary.json: document_archive --summary), when it ran and whether it caught up (more_now false),
               kept with the town's config for dispatch.
-    again     (workers/archive-town.sh, after a whole run, once its item is finished) A town still backfilling (the
+    again     (workers/archive-town.sh, after a whole run, once its item is finished; a fresh item's next is an
+              archive-only item, on ARCHIVE_ONLY_QUEUE_URL) A town still backfilling (the
               run's summary: more to download now, some downloaded, no error) sent its next item at once, in place of
               waiting for its state's next coverage job: the same item as it ran (at main's commit, where the run moved
               to it: archive-town.sh), its attempt counted, marked queued. One whose listing got somewhere and has more
@@ -52,6 +73,7 @@ describe the images; prepare and finish with the archive job's role.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -68,6 +90,8 @@ import archive_aws  # noqa: E402
 import daily_aws  # noqa: E402
 
 KIND = "archive-only"
+# A town's run sent by its state's watch (watch()), and the watch's own items: on the archive-fresh queue.
+FRESH = "archive-fresh"
 LIST, CONFIGS, VERIFY, SWITCHES = "archive-towns", "archive-config", "verify", "switches.json"
 # How long after its first send a town's item is sent again by its own run (again()): the archive job command takes
 # a commit of main's last fifteen days, an item may wait up to the queue's seven, and the commit its state's coverage
@@ -79,8 +103,17 @@ LISTING_WAIT = 20 * 60
 # The longest a town that keeps finding its vendor's turn taken waits before its next item is fed.
 TURN_WAIT_MAX = 6 * 3600
 CONFIG_DAYS, CONFIG_SPREAD_DAYS, NO_CONFIG_DAYS, CONFIG_SECONDS = 30, 7, 7, 900
-# A town whose last run caught up is sent again after this many days (and up to RUN_SPREAD_DAYS more, by its geoid).
-RUN_EVERY_DAYS, RUN_SPREAD_DAYS = 7, 3
+# A town whose last run caught up is sent again after this many hours (and up to RUN_SPREAD_HOURS more, by its geoid):
+# less than a day, so a town caught up last night is sent again by tonight's coverage job, whenever its run ran.
+RUN_EVERY_HOURS, RUN_SPREAD_HOURS = 18, 4
+# A state's watch: run every WATCH_EVERY; started again by dispatch, or taken over by any watch item, once none has run
+# for WATCH_STALE; its queued mark kept WATCH_MARK_HOURS (past its wait, so a chain behind the daily runs isn't doubled,
+# and short enough that a lost one is started again the next night); pipeline.portal_watch given WATCH_SECONDS.
+WATCH_EVERY, WATCH_STALE, WATCH_MARK_HOURS, WATCH_SECONDS = 3 * 3600, 4 * 3600, 6, 15 * 60
+WATCH, LISTED = "watch.json", "listed.json"
+LISTED_FORMAT, WATCH_FORMAT = "publick-archive-listed", "publick-portal-watch"
+# The documents bucket's archive-only towns (archive_only.prefix() in the engine), and holdings files read at once.
+ARCHIVE_ONLY_PREFIX, HOLDINGS_READERS = "archive-only", 16
 # The engine's files that write a town's config, with every pipeline module they import (config_code()): a kept config
 # stands while they're the same.
 CONFIG_CODE = ("pipeline/archive_only.py", "pipeline/new_town.py")
@@ -104,8 +137,8 @@ class Bucket:
         except self.client.exceptions.NoSuchKey:
             return None
 
-    def put(self, key: str, body: bytes) -> None:
-        self.client.put_object(Bucket=self.name, Key=key, Body=body, ContentType="application/json")
+    def put(self, key: str, body: bytes, **more) -> None:
+        self.client.put_object(Bucket=self.name, Key=key, Body=body, ContentType="application/json", **more)
 
 
 def switches(bucket: Bucket) -> dict:
@@ -135,9 +168,22 @@ def listing(bucket: Bucket, state: str) -> list[dict]:
     return sorted(towns, key=lambda t: (-int(t.get("population") or 0), t["geoid"]))
 
 
-def item_for(state: str, town: dict, commit: str, run: str, now: float) -> dict:
-    return {"kind": KIND, "town": f"{state}-{town['geoid']}", "commit": commit, "run": run, "state": state,
+def item_for(state: str, town: dict, commit: str, run: str, now: float, kind: str = KIND) -> dict:
+    return {"kind": kind, "town": f"{state}-{town['geoid']}", "commit": commit, "run": run, "state": state,
             "geoid": town["geoid"], "entry": town, "first_sent": int(now)}
+
+
+def watch_item(state: str, commit: str, now: float) -> dict:
+    return {"kind": FRESH, "town": f"{state}-watch", "state": state, "watch": True, "commit": commit,
+            "run": f"w{int(now)}"}
+
+
+def fresh_queue(env=os.environ) -> tuple[str | None, str]:
+    """The queue a fresh item goes to, and its kind: the archive-fresh queue, else the archive-only queue (each queue
+    takes only its own kind)."""
+    if env.get("ARCHIVE_FRESH_QUEUE_URL"):
+        return env["ARCHIVE_FRESH_QUEUE_URL"], FRESH
+    return env.get("ARCHIVE_ONLY_QUEUE_URL") or None, KIND
 
 
 def config_code(engine: Path) -> str:
@@ -177,6 +223,10 @@ def _age_days(stamp: str | None, now: float) -> float:
         return float("inf")
 
 
+def _stamp(now: float) -> str:
+    return datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds")
+
+
 def written_for(town: dict, engine: str) -> str:
     """What a kept config was written for: the town's website, sources and those switched off, and the engine."""
     basis = {"website": town.get("website"), "off": sorted(town.get("off") or []), "engine": engine,
@@ -206,7 +256,8 @@ def rests(kept: dict | None, town: dict, engine: str, now: float) -> str | None:
     if kept.get("no_config") and fresh(kept, town, engine, now):
         return "no config"
     if (kept.get("caught_up") and kept.get("for") == written_for(town, engine)
-            and _age_days(kept.get("ran_at"), now) < RUN_EVERY_DAYS + _spread(town.get("geoid"), RUN_SPREAD_DAYS)):
+            and _age_days(kept.get("ran_at"), now) * 24 < RUN_EVERY_HOURS + _spread(town.get("geoid"),
+                                                                                    RUN_SPREAD_HOURS)):
         return "caught up"
     return None
 
@@ -227,26 +278,41 @@ def dispatch(state: str, commit: str, run: str, bucket: Bucket, sqs, table, ecr,
         print(f"Archive-only towns aren't switched on in {state} (switches.json archive_only): nothing sent.")
         return 0
     code = config_code(engine)
-    towns, resting = [], {}
+    items, resting = [], {}
     for town in listing(bucket, state):
         town = with_off(town, found)
-        if why := rests(_kept(bucket, state, town["geoid"]), town, code, now):
+        kept = _kept(bucket, state, town["geoid"])
+        if why := rests(kept, town, code, now):
             resting[why] = resting.get(why, 0) + 1
         else:
-            towns.append(town)
-    if not towns:
-        print(json.dumps({"state": state, "sent": 0, "resting": resting}))
+            new = item_for(state, town, commit, run, now)
+            if kept and kept.get("caught_up"):
+                # Caught up: only its listing has anything new, and the run reads it again at once.
+                new["relist_now"] = True
+            items.append(new)
+    watched = seed_watch(state, commit, bucket, sqs, table, env, now)
+    if not items:
+        print(json.dumps({"state": state, "sent": 0, "resting": resting, "watch": watched}))
         return 0
     if why := daily_aws.image_waited(ecr, env["ENGINE_IMAGE_REPOSITORY"].split("/", 1)[-1], env["ENGINE_VERSION"]):
         print(f"Not sent: {why}. The state's next coverage job sends them.")
         return 1
-    queue, sent, still, failed = env["ARCHIVE_ONLY_QUEUE_URL"], 0, 0, 0
-    for i in range(0, len(towns), daily_aws.SEND_AT_ONCE):
+    sent, still, failed = send_marked(sqs, table, env["ARCHIVE_ONLY_QUEUE_URL"], items, now)
+    print(json.dumps({"state": state, "sent": sent, "still_queued": still, "failed": failed, "resting": resting,
+                      "watch": watched}))
+    return 1 if failed else 0
+
+
+def send_marked(sqs, table, queue: str, items: list[dict], now: float,
+                hours: float = archive_aws.QUEUED_HOURS) -> tuple[int, int, int]:
+    """Each item marked queued in its town's group and sent, unless its group's mark still stands (an item of it
+    queued or running); (sent, still queued, failed). One not sent is unmarked."""
+    sent, still, failed = 0, 0, 0
+    for i in range(0, len(items), daily_aws.SEND_AT_ONCE):
         marked = []
-        for town in towns[i:i + daily_aws.SEND_AT_ONCE]:
-            new = item_for(state, town, commit, run, now)
+        for new in items[i:i + daily_aws.SEND_AT_ONCE]:
             try:
-                if daily_aws.mark_queued(table, new, now, archive_aws.QUEUED_HOURS):
+                if daily_aws.mark_queued(table, new, now, hours):
                     marked.append(new)
                 else:
                     still += 1
@@ -261,8 +327,32 @@ def dispatch(state: str, commit: str, run: str, bucket: Bucket, sqs, table, ecr,
                     pass
         sent += len(marked) - len(not_sent)
         failed += len(not_sent)
-    print(json.dumps({"state": state, "sent": sent, "still_queued": still, "failed": failed, "resting": resting}))
-    return 1 if failed else 0
+    return sent, still, failed
+
+
+def _watch_kept(bucket: Bucket, state: str) -> dict:
+    try:
+        kept = json.loads(bucket.get(f"{CONFIGS}/{state}/{WATCH}") or b"{}")
+    except ValueError:
+        return {}
+    return kept if isinstance(kept, dict) else {}
+
+
+def seed_watch(state: str, commit: str, bucket: Bucket, sqs, table, env=os.environ, now=None) -> str:
+    """The state's watch started (its first item sent at once), where the archive-fresh queue is given and no watch has
+    run for WATCH_STALE; and none is queued (its mark: a chain held back behind the daily runs isn't doubled). What
+    was done, for the log."""
+    now = now or time.time()
+    if not env.get("ARCHIVE_FRESH_QUEUE_URL"):
+        return "no queue"
+    if _age_days(_watch_kept(bucket, state).get("ran_at"), now) * 86400 < WATCH_STALE:
+        return "running"
+    try:
+        sent, still, _ = send_marked(sqs, table, env["ARCHIVE_FRESH_QUEUE_URL"], [watch_item(state, commit, now)],
+                                     now, WATCH_MARK_HOURS)
+    except Exception as e:  # botocore's errors: the next coverage job starts it
+        return f"not started ({type(e).__name__})"
+    return "started" if sent else "queued" if still else "not started"
 
 
 def _last_check(body: bytes | None, state: str, geoid: str) -> bytes | None:
@@ -377,9 +467,10 @@ def again(item: dict, bucket: Bucket, out: Path, sqs, table, queue: str, now=Non
     turn_wait = summary.get("listing_turn_wait") is True
     if not (backfilling or listing or turn_wait):
         return False
-    new = dict(item, attempt=int(item.get("attempt") or 0) + 1)
-    new.pop("not_before", None)
-    new.pop("turn_waits", None)
+    # A fresh item's next is the town's own (an archive-only item, on its queue): its listing was read again.
+    new = dict(item, kind=KIND, attempt=int(item.get("attempt") or 0) + 1)
+    for key in ("not_before", "turn_waits", "relist_now"):
+        new.pop(key, None)
     if listing and not backfilling:
         new["not_before"] = int(now + LISTING_WAIT)
     elif not backfilling:
@@ -412,12 +503,199 @@ def _save_check(item: dict, bucket: Bucket, out: Path) -> bool:
 
 
 def item_of(text: str) -> dict:
+    """An archive-only town's item (of either kind), or a state's watch item (watch: true)."""
     item = json.loads(text)
-    if (item.get("kind") != KIND or not STATE.fullmatch(str(item.get("state")))
-            or not GEOID.fullmatch(str(item.get("geoid"))) or item.get("town") != f"{item['state']}-{item['geoid']}"
+    if item.get("kind") not in (KIND, FRESH) or not STATE.fullmatch(str(item.get("state"))):
+        raise ValueError(f"not an archive-only item: {item!r}")
+    if item.get("watch") is True:
+        if item["kind"] != FRESH or item.get("town") != f"{item['state']}-watch" or "geoid" in item:
+            raise ValueError(f"not a watch item: {item!r}")
+        return item
+    if ("watch" in item or not GEOID.fullmatch(str(item.get("geoid")))
+            or item.get("town") != f"{item['state']}-{item['geoid']}"
             or not isinstance(item.get("entry"), dict) or item["entry"].get("geoid") != item["geoid"]):
         raise ValueError(f"not an archive-only item: {item!r}")
     return item
+
+
+def portal_watch(state: str, towns: list[dict], snapshot, out: Path, engine: Path,
+                 run=subprocess.run) -> tuple[dict | None, str]:
+    """The engine's pipeline.portal_watch on the state's list and the last snapshot: its answer ({"portal",
+    "changed", "snapshot"}), or None and why not. An engine without it is a state with no portal."""
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "watch-towns.json").write_text(json.dumps({"format": "publick-archive-towns", "version": 1,
+                                                      "state": state, "towns": towns}))
+    (out / "watch-snapshot.json").unlink(missing_ok=True)
+    if snapshot is not None:
+        (out / "watch-snapshot.json").write_text(json.dumps(snapshot))
+    try:
+        done = run([sys.executable, "-m", "pipeline.portal_watch", state, "--towns", str(out / "watch-towns.json"),
+                    "--snapshot", str(out / "watch-snapshot.json"), "--out", str(out / "watch-out.json")],
+                   cwd=engine, capture_output=True, text=True, timeout=WATCH_SECONDS)
+    except subprocess.TimeoutExpired:
+        return None, f"not done within {WATCH_SECONDS} seconds"
+    if done.returncode != 0:
+        if "No module named pipeline.portal_watch" in (done.stderr or ""):
+            return {"portal": False, "changed": [], "snapshot": snapshot}, "this engine has no portal watch"
+        return None, (done.stderr or "").strip()[-500:] or f"exit {done.returncode}"
+    try:
+        found = json.loads((out / "watch-out.json").read_text())
+    except (OSError, ValueError):
+        return None, "no answer written"
+    if (not isinstance(found, dict) or found.get("format") != WATCH_FORMAT or found.get("version") != 1
+            or found.get("state") != state or not isinstance(found.get("changed"), list)):
+        return None, "not a version 1 answer for this state"
+    return found, ""
+
+
+def _holds(docs: Bucket, state: str, geoid: str) -> bool:
+    """Whether the town's archive holds a document (its holdings.json: a source's total of one or more)."""
+    try:
+        found = json.loads(docs.get(f"{ARCHIVE_ONLY_PREFIX}/{state}/{geoid}/archive/holdings.json") or b"{}")
+    except ValueError:
+        return False
+    sources = found.get("sources") if isinstance(found, dict) else None
+    return isinstance(sources, dict) and any(
+        isinstance(s, dict) and type(s.get("total")) is int and s["total"] > 0 for s in sources.values())
+
+
+def write_listed(docs: Bucket, public_url: str, state: str, towns: list[dict], before: dict | None,
+                 always=False) -> dict:
+    """archive-only/<st>/listed.json, the state's towns whose archive holds a document, written where it changed (or
+    always); the towns listed ({geoid: slug}). Only the towns given (the state's list, less those switched off): one
+    dropped from the list or switched off is dropped here too, since the meetings MCP server reads only this file. A
+    town listed before isn't read again (an archive is never emptied): only the others' holdings are read,
+    HOLDINGS_READERS at once."""
+    always = always or not isinstance(before, dict)
+    before = before if isinstance(before, dict) else {}
+    held = {t["geoid"] for t in towns if t["geoid"] in before}
+    unread = [t["geoid"] for t in towns if t["geoid"] not in held]
+    if unread:
+        with concurrent.futures.ThreadPoolExecutor(HOLDINGS_READERS) as pool:
+            held |= {g for g, holds in zip(unread, pool.map(lambda g: _holds(docs, state, g), unread)) if holds}
+    listed = {t["geoid"]: t["slug"] for t in towns if t["geoid"] in held and SLUG.fullmatch(str(t.get("slug")))}
+    if always or listed != before:
+        base = public_url.rstrip("/")
+        body = {"format": LISTED_FORMAT, "version": 1, "state": state,
+                "towns": [{"slug": slug, "archive": f"{base}/{ARCHIVE_ONLY_PREFIX}/{state}/{geoid}/archive/"}
+                          for geoid, slug in sorted(listed.items(), key=lambda gs: gs[1])]}
+        docs.put(f"{ARCHIVE_ONLY_PREFIX}/{state}/{LISTED}", json.dumps(body, indent=1).encode(),
+                 CacheControl="max-age=300")
+    return listed
+
+
+def watch(item: dict, bucket: Bucket, docs: Bucket, public_url: str, sqs, table, engine: Path, out: Path,
+          env=os.environ, now=None, run=subprocess.run, lease=daily_aws.acquire, unlease=daily_aws.release) -> int:
+    """A state's watch item's run (the module's docstring); its exit status."""
+    now = now or time.time()
+    state = item["state"]
+    found = switches(bucket)
+    if not switched_on(found, state):
+        print(f"{state}: archive-only towns switched off: the watch ends (dispatch starts it again).")
+        try:  # none listed, so the MCP server lists none of the state's towns
+            write_listed(docs, public_url, state, [], None)
+            kept = _watch_kept(bucket, state)
+            if kept:
+                bucket.put(f"{CONFIGS}/{state}/{WATCH}", json.dumps(dict(kept, listed={}), sort_keys=True).encode())
+        except Exception as e:  # botocore's errors
+            print(f"{state}: {LISTED} couldn't be emptied ({type(e).__name__}).", file=sys.stderr)
+            return 1
+        return 0
+    kept = _watch_kept(bucket, state)
+    if (kept.get("next") not in (None, item["run"], item.get("after"))
+            and _age_days(kept.get("ran_at"), now) * 86400 < WATCH_STALE):
+        print(f"{state}: not the watch's next item ({kept.get('next')}): nothing done.")
+        return 0
+    if not lease(table, f"watch-{state}", item["run"], 1, job="", wait=0):
+        print(f"{state}: another watch item is running: nothing done.")
+        return 0
+    status, log = 0, {"state": state}
+    try:
+        kept = _watch_kept(bucket, state)  # again, under the lease: a run that just ended may have written it
+        if (kept.get("next") not in (None, item["run"], item.get("after"))
+                and _age_days(kept.get("ran_at"), now) * 86400 < WATCH_STALE):
+            print(f"{state}: not the watch's next item ({kept.get('next')}): nothing done.")
+            return 0
+        try:
+            towns = [with_off(t, found) for t in listing(bucket, state)]
+            off = found.get("off") if isinstance(found.get("off"), dict) else {}
+            answer, why = portal_watch(state, towns, kept.get("snapshot"), out, engine, run)
+            snapshot = kept.get("snapshot")
+            if answer is None:
+                print(f"{state}: the portal watch failed: {why}", file=sys.stderr)
+                status = 1
+            else:
+                log.update(portal=answer.get("portal") is True, changed=len(answer["changed"]), why=why or None)
+                queue, kind = fresh_queue(env)
+                code, by_geoid, items, skipped = config_code(engine), {t["geoid"]: t for t in towns}, [], {}
+                for geoid in sorted({str(g) for g in answer["changed"]}):
+                    town = by_geoid.get(geoid)
+                    town_kept = _kept(bucket, state, geoid) if town and geoid not in off else None
+                    why_not = ("not listed" if not town else "off" if geoid in off
+                               else "not caught up" if not (town_kept and town_kept.get("caught_up"))
+                               else "no config" if rests(town_kept, town, code, now) == "no config"
+                               else "queued" if _marked(table, KIND, f"{state}-{geoid}", now) else None)
+                    if why_not:
+                        skipped[why_not] = skipped.get(why_not, 0) + 1
+                    else:
+                        items.append(dict(item_for(state, town, item["commit"], item["run"], now, kind),
+                                          relist_now=True))
+                sent, still, failed = (send_marked(sqs, table, queue, items, now) if items and queue
+                                       else (0, 0, len(items)))
+                log.update(sent=sent, still_queued=still, failed=failed, skipped=skipped)
+                # A send that failed keeps the last snapshot, so the next watch finds the change again.
+                if not failed:
+                    snapshot = answer.get("snapshot")
+                status = 1 if failed else 0
+            try:
+                listed = write_listed(docs, public_url, state, [t for t in towns if t["geoid"] not in off],
+                                      kept.get("listed"))
+                log["listed"] = len(listed)
+            except Exception as e:  # botocore's errors: written by the next watch
+                print(f"{state}: {LISTED} couldn't be written ({type(e).__name__}).", file=sys.stderr)
+                listed, status = kept.get("listed"), 1
+        except Exception as e:  # the list unreadable, botocore's errors: the chain goes on
+            print(f"{state}: the watch failed ({type(e).__name__}: {e}).", file=sys.stderr)
+            snapshot, listed, status = kept.get("snapshot"), kept.get("listed"), 1
+        nxt = dict(watch_item(state, item["commit"], now), not_before=int(now + WATCH_EVERY), after=item["run"])
+        if nxt["run"] == item["run"]:
+            nxt["run"] += "n"
+        log["next"] = send_next_watch(item, nxt, sqs, table, env, now)
+        try:  # the next item's run; none when it wasn't sent (one queued already, or none: dispatch starts it)
+            bucket.put(f"{CONFIGS}/{state}/{WATCH}", json.dumps(
+                {"ran_at": _stamp(now), "next": nxt["run"] if log["next"] == "sent" else None,
+                 "snapshot": snapshot, "listed": listed or {}}, sort_keys=True).encode())
+        except Exception as e:  # botocore's errors: the next item names this run (its after)
+            print(f"{state}: {WATCH} couldn't be written ({type(e).__name__}).", file=sys.stderr)
+            status = 1
+        status = status or log["next"] not in ("sent", "another queued")
+    finally:
+        try:
+            unlease(table, f"watch-{state}", item["run"])
+        except Exception:  # the lease runs out by itself
+            pass
+    print(json.dumps(log))
+    return int(status)
+
+
+def _marked(table, kind: str, town: str, now: float) -> bool:
+    """Whether the town's group of that kind is marked queued (an item queued or running)."""
+    found = table.get_item(Key={"key": f"queued:{daily_aws.group(kind, town)}"}, ConsistentRead=True).get("Item")
+    return bool(found) and int(found.get("until", 0)) >= now
+
+
+def send_next_watch(item: dict, nxt: dict, sqs, table, env, now: float) -> str:
+    """The watch's next item, its queued mark handed over from this one's; what was done."""
+    queue = env.get("ARCHIVE_FRESH_QUEUE_URL") or env.get("QUEUE_URL")
+    try:
+        daily_aws.unmark(table, item)
+    except Exception:  # botocore's errors: the mark runs out within WATCH_MARK_HOURS
+        pass
+    try:
+        sent, still, _ = send_marked(sqs, table, queue, [nxt], now, WATCH_MARK_HOURS)
+    except Exception as e:  # botocore's errors: dispatch starts it again
+        return f"not sent ({type(e).__name__})"
+    return "sent" if sent else "another queued" if still else "not sent"
 
 
 def main() -> int:
@@ -428,10 +706,10 @@ def main() -> int:
     d.add_argument("--commit", required=True)
     d.add_argument("--run", required=True)
     d.add_argument("--engine", type=Path, default=Path("/engine"))
-    for name in ("prepare", "finish", "again"):
+    for name in ("prepare", "finish", "again", "watch"):
         p = sub.add_parser(name)
         p.add_argument("--out", required=True, type=Path)
-        if name == "prepare":
+        if name in ("prepare", "watch"):
             p.add_argument("--root", required=True, type=Path, help="the network's repository")
             p.add_argument("--engine", type=Path, default=Path("/engine"))
     args = parser.parse_args()
@@ -446,14 +724,24 @@ def main() -> int:
         return dispatch(state, args.commit, args.run, bucket, boto3.client("sqs", config=config),
                         daily_aws.daily_table(), boto3.client("ecr", config=config), args.engine)
     item = item_of(os.environ["ITEM"])
+    if (args.command == "watch") != (item.get("watch") is True):
+        parser.error(f"{args.command} isn't for this item: {item['town']}")
+    if args.command == "watch":
+        import tomllib
+        storage = tomllib.loads((args.root / "defaults" / "network.toml").read_text())["storage"]
+        docs = Bucket(boto3.client("s3", region_name=storage["region"], config=config), storage["bucket"])
+        return watch(item, bucket, docs, storage["public_url"], boto3.client("sqs", config=config),
+                     daily_aws.daily_table(), args.engine, args.out)
     if args.command == "prepare":
         status, slug = prepare(item, bucket, args.root, args.out, args.engine)
         if slug:
             print(f"SLUG={slug}")
         return status
     if args.command == "again":
-        sent = again(item, bucket, args.out, boto3.client("sqs", config=config), daily_aws.daily_table(),
-                     os.environ["QUEUE_URL"])
+        # A fresh item's next is an archive-only item, on that queue; without it, its state's next coverage job's.
+        queue = os.environ["QUEUE_URL"] if item["kind"] == KIND else os.environ.get("ARCHIVE_ONLY_QUEUE_URL")
+        sent = queue is not None and again(item, bucket, args.out, boto3.client("sqs", config=config),
+                                           daily_aws.daily_table(), queue)
         print(f"{item['town']}: {'its next item sent' if sent else 'not sent again'}.")
         return 0
     finish(item, bucket, args.out)

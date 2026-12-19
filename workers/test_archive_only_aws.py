@@ -1,5 +1,6 @@
 """archive_only_aws.py, with stand-ins for S3, SQS, DynamoDB and ECR: python -m unittest discover -s workers"""
 
+import fnmatch
 import json
 import subprocess
 import sys
@@ -50,7 +51,7 @@ class S3:
         body = self.objects[Key]
         return {"Body": type("B", (), {"read": lambda self: body})()}
 
-    def put_object(self, Bucket, Key, Body, ContentType):
+    def put_object(self, Bucket, Key, Body, ContentType, **more):
         self.objects[Key] = Body
         self.puts.append(Key)
 
@@ -76,9 +77,9 @@ def bucket(on=True, towns=(town("5003175", "barre-vt", 8500), town("5061225", "r
                         "archive-towns/vt.json": listing(*towns)}), "coverage")
 
 
-def dispatch(b, sqs=None, table=None, now=NIGHT):
+def dispatch(b, sqs=None, table=None, now=NIGHT, env=ENV):
     sqs, table = sqs or Sqs(), table or Table()
-    status = o.dispatch("vt", COMMIT, "77", b, sqs, table, Ecr(), ENGINE, env=ENV, now=now)
+    status = o.dispatch("vt", COMMIT, "77", b, sqs, table, Ecr(), ENGINE, env=env, now=now)
     return status, sqs, table
 
 
@@ -240,8 +241,13 @@ class Prepare(unittest.TestCase):
 
     def test_only_an_archive_only_item_is_read(self):
         self.assertEqual(o.item_of(json.dumps(ITEM))["geoid"], "5003175")
+        self.assertEqual(o.item_of(json.dumps({**ITEM, "kind": "archive-fresh"}))["kind"], "archive-fresh")
+        self.assertTrue(o.item_of(json.dumps(o.watch_item("vt", COMMIT, NIGHT)))["watch"])
+        watch = o.watch_item("vt", COMMIT, NIGHT)
         for bad in ({**ITEM, "town": "barre-vt"}, {**ITEM, "geoid": "12"}, {**ITEM, "kind": "daily"},
-                    {**ITEM, "entry": town("5061225", "rutland-city-vt")}):
+                    {**ITEM, "entry": town("5061225", "rutland-city-vt")}, {**ITEM, "watch": False},
+                    {**watch, "kind": "archive-only"}, {**watch, "town": "vt-5003175"}, {**watch, "geoid": "5003175"},
+                    {**watch, "state": "VT"}):
             with self.assertRaises(ValueError):
                 o.item_of(json.dumps(bad))
 
@@ -257,15 +263,20 @@ class Runs(unittest.TestCase):
         o.finish(ITEM, b, out, now=NIGHT)
         kept = json.loads(b.client.objects["archive-config/vt/5003175.json"])
         self.assertTrue(kept["caught_up"] and kept["config"])
-        _, sqs, _ = dispatch(b, now=NIGHT + 86400)
+        _, sqs, _ = dispatch(b, now=NIGHT + 12 * 3600)
         self.assertEqual([json.loads(e["MessageBody"])["town"] for _, e in sqs.sent], ["vt-5061225"])
-        _, sqs, _ = dispatch(b, now=NIGHT + 11 * 86400)
-        self.assertEqual(len(sqs.sent), 2)
-        # A run with more to do is sent the next night.
+        # The next night it's sent, whenever its run ran, its listing read again at once.
+        _, sqs, _ = dispatch(b, now=NIGHT + 86400 - 2 * 3600)
+        bodies = {json.loads(e["MessageBody"])["town"]: json.loads(e["MessageBody"]) for _, e in sqs.sent}
+        self.assertEqual(set(bodies), {"vt-5003175", "vt-5061225"})
+        self.assertIs(bodies["vt-5003175"]["relist_now"], True)
+        self.assertNotIn("relist_now", bodies["vt-5061225"])
+        # A run with more to do is sent the next night, its listing read when it's due.
         (out / "summary.json").write_text(json.dumps({"more_now": True, "errors": []}))
         o.finish(ITEM, b, out, now=NIGHT)
-        _, sqs, _ = dispatch(b, now=NIGHT + 86400)
+        _, sqs, _ = dispatch(b, now=NIGHT + 12 * 3600)
         self.assertEqual(len(sqs.sent), 2)
+        self.assertFalse(any("relist_now" in json.loads(e["MessageBody"]) for _, e in sqs.sent))
         # A config written again keeps the town's last run.
         prepare(b, Path(tempfile.mkdtemp()), NIGHT + 86400, run, engine=engine_dir("v3"))
         self.assertIn("ran_at", json.loads(b.client.objects["archive-config/vt/5003175.json"]))
@@ -416,6 +427,248 @@ class Again(unittest.TestCase):
         sent, _, table = self.run_again(self.BACKFILLING, sqs=Sqs(fail={"vt-5003175"}))
         self.assertFalse(sent)
         self.assertNotIn("queued:vt-5003175:archive-only", table.items)
+
+    def test_a_fresh_items_next_is_the_towns_own_on_its_queue(self):
+        fresh = dict(ITEM, kind="archive-fresh", relist_now=True, first_sent=int(NIGHT), run="w100")
+        sent, sqs, table = self.run_again(self.BACKFILLING, item=fresh)
+        self.assertTrue(sent)
+        [(url, entry)] = sqs.sent
+        body = json.loads(entry["MessageBody"])
+        self.assertEqual((url, body["kind"], body["attempt"]), (self.URL, "archive-only", 1))
+        self.assertNotIn("relist_now", body)
+        self.assertEqual(entry["MessageGroupId"], "vt-5003175:archive-only")
+        self.assertIn("queued:vt-5003175:archive-only", table.items)
+
+
+FRESH_ENV = dict(ENV, ARCHIVE_FRESH_QUEUE_URL="https://sqs/archive-fresh.fifo")
+# The archive job's role's keys in the daily table (infra: archive.tf, DailyTable).
+ROLE_KEYS = ("done:*-archive-*", "queued:*:archive", "queued:*:archive-only", "queued:*:archive-fresh", "vendor:*")
+BARRE, RUTLAND = "5003175", "5061225"
+
+
+def holdings(total):
+    return json.dumps({"format": "publick-archive-holdings", "version": 1,
+                       "sources": {"town/agendas/x": {"total": total}}}).encode()
+
+
+def portal(changed=(), snapshot=None, code=0, stderr="", calls=None):
+    """A stand-in for the engine's pipeline.portal_watch: the towns it names, and the snapshot it writes."""
+    calls = [] if calls is None else calls
+
+    def fake(args, cwd=None, capture_output=None, text=None, timeout=None):
+        given = Path(args[args.index("--snapshot") + 1])
+        calls.append(json.loads(given.read_text()) if given.exists() else None)
+        if code == 0:
+            Path(args[args.index("--out") + 1]).write_text(json.dumps(
+                {"format": "publick-portal-watch", "version": 1, "state": args[3], "portal": True,
+                 "changed": list(changed), "snapshot": snapshot}))
+        return subprocess.CompletedProcess(args, code, "", stderr)
+    return fake, calls
+
+
+class Leases:
+    def __init__(self, taken=False):
+        self.taken, self.held = taken, []
+
+    def acquire(self, table, name, holder, limit, job=None, wait=None):
+        self.held.append(name)
+        return not self.taken
+
+    def release(self, table, name, holder):
+        self.held.remove(name)
+
+
+class Watch(unittest.TestCase):
+    def setUp(self):
+        self.b = bucket()
+        self.docs = o.Bucket(S3({f"archive-only/vt/{BARRE}/archive/holdings.json": holdings(3)}), "documents")
+        self.sqs, self.table, self.leases = Sqs(), Table(), Leases()
+
+    def caught_up(self, geoid=BARRE, caught_up=True):
+        self.b.client.objects[f"archive-config/vt/{geoid}.json"] = json.dumps(
+            {"config": "[town]\n", "at": "2026-12-14T01:00:00+00:00", "ran_at": "2026-12-14T01:00:00+00:00",
+             "caught_up": caught_up}).encode()
+
+    def watch(self, item=None, run=None, now=NIGHT + 3600, env=FRESH_ENV):
+        item = item or o.watch_item("vt", COMMIT, NIGHT)
+        run = run or portal()[0]
+        return o.watch(item, self.b, self.docs, "https://files.example/", self.sqs, self.table, ENGINE,
+                       Path(tempfile.mkdtemp()), env=env, now=now, run=run, lease=self.leases.acquire,
+                       unlease=self.leases.release)
+
+    def kept(self):
+        return json.loads(self.b.client.objects["archive-config/vt/watch.json"])
+
+    def bodies(self):
+        return [(url, json.loads(e["MessageBody"]), e) for url, e in self.sqs.sent]
+
+    def test_dispatch_starts_the_watch_once(self):
+        status, sqs, table = dispatch(self.b, env=FRESH_ENV)
+        [(url, watch, entry)] = [(u, json.loads(e["MessageBody"]), e) for u, e in sqs.sent
+                                 if "watch" in e["MessageBody"]]
+        self.assertEqual((url, watch["town"], watch["kind"], entry["MessageGroupId"]),
+                         ("https://sqs/archive-fresh.fifo", "vt-watch", "archive-fresh", "vt-watch:archive-fresh"))
+        self.assertNotIn("not_before", watch)
+        self.assertEqual(table.items["queued:vt-watch:archive-fresh"]["until"], int(NIGHT + o.WATCH_MARK_HOURS * 3600))
+        # Queued still: not started again.
+        _, again, _ = dispatch(self.b, table=table, env=FRESH_ENV)
+        self.assertFalse(any("watch" in e["MessageBody"] for _, e in again.sent))
+        # Running (it ran lately): not started again, its mark gone or not.
+        self.b.client.objects["archive-config/vt/watch.json"] = json.dumps(
+            {"ran_at": o._stamp(NIGHT + 86400 - 3600), "next": "w1"}).encode()
+        _, again, _ = dispatch(self.b, now=NIGHT + 86400, env=FRESH_ENV)
+        self.assertFalse(any("watch" in e["MessageBody"] for _, e in again.sent))
+        # Not run for WATCH_STALE, and no mark: started again.
+        _, again, _ = dispatch(self.b, now=NIGHT + 86400 + o.WATCH_STALE, env=FRESH_ENV)
+        self.assertTrue(any("watch" in e["MessageBody"] for _, e in again.sent))
+        # Not without the queue, nor switched off.
+        _, none, _ = dispatch(bucket())
+        self.assertFalse(any("watch" in e["MessageBody"] for _, e in none.sent))
+        _, none, _ = dispatch(bucket(on=False), env=FRESH_ENV)
+        self.assertEqual(none.sent, [])
+
+    def test_a_watch_sends_its_changed_caught_up_towns_lists_the_held_and_sends_its_next(self):
+        self.caught_up(BARRE)
+        self.caught_up(RUTLAND, caught_up=False)
+        item = o.watch_item("vt", COMMIT, NIGHT)
+        run, calls = portal([BARRE, RUTLAND, "5099999"], snapshot={"seen": 1})
+        self.assertEqual(self.watch(item, run), 0)
+        self.assertEqual(calls, [None])
+        sent = self.bodies()
+        fresh = [b for _, b, _ in sent if not b.get("watch")]
+        self.assertEqual([b["town"] for b in fresh], ["vt-5003175"])
+        self.assertEqual((fresh[0]["kind"], fresh[0]["relist_now"], fresh[0]["run"]), ("archive-fresh", True, item["run"]))
+        self.assertEqual(fresh[0]["entry"]["slug"], "barre-vt")
+        self.assertEqual(o.item_of(json.dumps(fresh[0]))["geoid"], BARRE)
+        [(url, nxt, entry)] = [s for s in sent if s[1].get("watch")]
+        self.assertEqual((url, nxt["not_before"]), ("https://sqs/archive-fresh.fifo", int(NIGHT + 3600 + o.WATCH_EVERY)))
+        self.assertNotEqual(entry["MessageDeduplicationId"], o.daily_aws.dedup(item))
+        self.assertEqual(self.table.items["queued:vt-watch:archive-fresh"]["run"], nxt["run"])
+        self.assertIn("queued:vt-5003175:archive-fresh", self.table.items)
+        kept = self.kept()
+        self.assertEqual((kept["next"], kept["snapshot"], kept["listed"]), (nxt["run"], {"seen": 1}, {BARRE: "barre-vt"}))
+        listed = json.loads(self.docs.client.objects["archive-only/vt/listed.json"])
+        self.assertEqual(listed, {"format": "publick-archive-listed", "version": 1, "state": "vt", "towns": [
+            {"slug": "barre-vt", "archive": f"https://files.example/archive-only/vt/{BARRE}/archive/"}]})
+        self.assertEqual(self.leases.held, [])
+        for key in self.table.items:
+            self.assertTrue(any(fnmatch.fnmatch(key, k) for k in ROLE_KEYS), key)
+        # The next item: given the snapshot kept; a town listed isn't read again, nor listed.json written unchanged.
+        self.sqs.sent.clear()
+        reads = []
+        get = self.docs.client.get_object
+        self.docs.client.get_object = lambda Bucket, Key: reads.append(Key) or get(Bucket=Bucket, Key=Key)
+        puts = len(self.docs.client.puts)
+        run, calls = portal([], snapshot={"seen": 2})
+        self.assertEqual(self.watch(nxt, run, now=NIGHT + 3600 + o.WATCH_EVERY), 0)
+        self.assertEqual(calls, [{"seen": 1}])
+        self.assertEqual(reads, [f"archive-only/vt/{RUTLAND}/archive/holdings.json"])
+        self.assertEqual(len(self.docs.client.puts), puts)
+        self.assertEqual(self.kept()["snapshot"], {"seen": 2})
+        # The item that ran before (a retry after its run went through) does nothing.
+        self.sqs.sent.clear()
+        self.assertEqual(self.watch(nxt, run, now=NIGHT + 3600 + o.WATCH_EVERY + 60), 0)
+        self.assertEqual(self.sqs.sent, [])
+
+    def test_a_second_chain_is_dropped_unless_the_watch_stopped(self):
+        self.watch()
+        self.sqs.sent.clear()
+        other = o.watch_item("vt", COMMIT, NIGHT + 600)
+        self.assertEqual(self.watch(other, now=NIGHT + 2 * 3600), 0)
+        self.assertEqual(self.sqs.sent, [])
+        # Once no watch has run for WATCH_STALE, any watch item takes the chain over; the chain's own next item,
+        # queued still (held back behind the daily runs), isn't doubled, and runs after it.
+        queued = self.kept()["next"]
+        self.assertEqual(self.watch(other, now=NIGHT + 3600 + o.WATCH_STALE), 0)
+        self.assertEqual(self.sqs.sent, [])
+        self.assertIsNone(self.kept()["next"])
+        late = dict(o.watch_item("vt", COMMIT, NIGHT), run=queued)
+        self.assertEqual(self.watch(late, now=NIGHT + 3600 + o.WATCH_STALE + 600), 0)
+        self.assertEqual(self.kept()["next"], self.bodies()[0][1]["run"])
+
+    def test_a_next_item_whose_run_couldnt_write_watch_json_still_runs(self):
+        self.watch()
+        [(_, nxt, _)] = self.bodies()
+        self.sqs.sent.clear()
+        self.b.client.objects["archive-config/vt/watch.json"] = json.dumps(
+            {"ran_at": o._stamp(NIGHT), "next": nxt["after"]}).encode()
+        self.assertEqual(self.watch(nxt, now=NIGHT + 3600 + o.WATCH_EVERY), 0)
+        self.assertEqual(len(self.sqs.sent), 1)
+
+    def test_a_watch_running_or_switched_off_does_nothing(self):
+        self.leases.taken = True
+        self.watch()
+        self.assertEqual(self.sqs.sent, [])
+        self.leases.taken = False
+        self.b = bucket(on=["ri"])
+        self.watch()
+        self.assertEqual(self.sqs.sent, [])
+        self.assertNotIn("archive-config/vt/watch.json", self.b.client.objects)
+
+    def test_a_state_switched_off_lists_none_of_its_towns(self):
+        self.watch()
+        self.assertEqual(len(json.loads(self.docs.client.objects["archive-only/vt/listed.json"])["towns"]), 1)
+        self.sqs.sent.clear()
+        self.b.client.objects["switches.json"] = json.dumps({"archive_only": ["ri"]}).encode()
+        self.assertEqual(self.watch(now=NIGHT + 3600 + o.WATCH_EVERY), 0)
+        self.assertEqual(self.sqs.sent, [])
+        listed = json.loads(self.docs.client.objects["archive-only/vt/listed.json"])
+        self.assertEqual((listed["state"], listed["towns"]), ("vt", []))
+        self.assertEqual(self.kept()["listed"], {})
+        # Switched on again: its towns are read and listed again.
+        self.b.client.objects["switches.json"] = json.dumps({"archive_only": True}).encode()
+        self.watch(now=NIGHT + 3600 + o.WATCH_STALE)
+        self.assertEqual(len(json.loads(self.docs.client.objects["archive-only/vt/listed.json"])["towns"]), 1)
+
+    def test_a_town_with_its_own_item_queued_isnt_sent(self):
+        self.caught_up(BARRE)
+        self.table.items[f"queued:vt-{BARRE}:archive-only"] = {"run": "77", "until": int(NIGHT + 7200)}
+        self.watch(run=portal([BARRE])[0])
+        self.assertEqual([b["town"] for _, b, _ in self.bodies()], ["vt-watch"])
+        self.table.items[f"queued:vt-{BARRE}:archive-only"]["until"] = int(NIGHT)
+        self.sqs.sent.clear()
+        self.b.client.objects.pop("archive-config/vt/watch.json")
+        self.watch(run=portal([BARRE])[0], now=NIGHT + 3 * 3600)
+        self.assertEqual([b["town"] for _, b, _ in self.bodies()], ["vt-5003175"])  # the chain's next queued already
+
+    def test_a_town_switched_off_or_with_no_config_isnt_sent(self):
+        self.caught_up(BARRE)
+        self.b.client.objects["switches.json"] = json.dumps({"archive_only": True, "off": {BARRE: "x"}}).encode()
+        self.watch(run=portal([BARRE])[0])
+        self.assertEqual([b["town"] for _, b, _ in self.bodies()], ["vt-watch"])
+        # Nor listed, though its archive holds documents.
+        self.assertEqual(json.loads(self.docs.client.objects["archive-only/vt/listed.json"])["towns"], [])
+
+    def test_a_failed_send_keeps_the_last_snapshot_and_the_chain_goes_on(self):
+        self.caught_up(BARRE)
+        self.b.client.objects["archive-config/vt/watch.json"] = json.dumps(
+            {"ran_at": o._stamp(NIGHT - o.WATCH_STALE), "next": "w1", "snapshot": {"seen": 0}}).encode()
+        self.sqs = Sqs(fail={"vt-5003175"})
+        self.assertEqual(self.watch(run=portal([BARRE], snapshot={"seen": 1})[0]), 1)
+        self.assertEqual(self.kept()["snapshot"], {"seen": 0})
+        self.assertEqual([b["town"] for _, b, _ in self.bodies()], ["vt-watch"])
+        self.assertNotIn("queued:vt-5003175:archive-fresh", self.table.items)
+
+    def test_an_engine_with_no_portal_watch_still_lists_and_goes_on(self):
+        run, _ = portal(code=1, stderr="/usr/bin/python: No module named pipeline.portal_watch")
+        self.assertEqual(self.watch(run=run), 0)
+        self.assertIn("archive-only/vt/listed.json", self.docs.client.objects)
+        self.assertEqual([b["town"] for _, b, _ in self.bodies()], ["vt-watch"])
+        # A watch that fails: the same, its status a failure.
+        self.sqs.sent.clear()
+        nxt = self.kept()["next"]
+        run, _ = portal(code=1, stderr="Traceback")
+        self.assertEqual(self.watch(item=dict(o.watch_item("vt", COMMIT, NIGHT), run=nxt), run=run,
+                                    now=NIGHT + 4 * 3600), 1)
+        self.assertEqual([b["town"] for _, b, _ in self.bodies()], ["vt-watch"])
+
+    def test_fresh_items_go_to_the_archive_only_queue_without_the_fresh_one(self):
+        self.caught_up(BARRE)
+        env = dict(ENV, QUEUE_URL="https://sqs/archive-only.fifo")
+        self.watch(run=portal([BARRE])[0], env=env)
+        fresh = [(u, b) for u, b, _ in self.bodies() if not b.get("watch")]
+        self.assertEqual(fresh[0][0], "https://sqs/archive-only.fifo")
+        self.assertEqual(fresh[0][1]["kind"], "archive-only")
 
 
 if __name__ == "__main__":

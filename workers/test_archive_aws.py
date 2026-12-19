@@ -170,6 +170,7 @@ class Worker(unittest.TestCase):
         self.assertEqual(d.group("first", "t"), "t:daily")
         self.assertEqual(d.group("publish", "t"), "t:publish")
         self.assertEqual(d.group("archive", "t"), "t:archive")
+        self.assertEqual(d.group("archive-fresh", "t"), "t:archive-fresh")
 
 
 if __name__ == "__main__":
