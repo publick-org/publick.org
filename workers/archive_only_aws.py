@@ -97,11 +97,14 @@ LIST, CONFIGS, VERIFY, SWITCHES = "archive-towns", "archive-config", "verify", "
 # a commit of main's last fifteen days, an item may wait up to the queue's seven, and the commit its state's coverage
 # job sent may be a few days old already (main's head when that job started).
 AGAIN_DAYS = 5
-# How long a town whose listing has more to read waits before its next item is fed: long enough for the other towns
-# waiting for the same vendor's turn to take theirs.
-LISTING_WAIT = 20 * 60
-# The longest a town that keeps finding its vendor's turn taken waits before its next item is fed.
-TURN_WAIT_MAX = 6 * 3600
+# How long a town whose listing has more to read waits before its next item is fed: short, so the vendor's turns (the
+# gate's limit, each request its reader's delay apart) are used rather than left free between a town's passes. The
+# gate gives a turn in no order: a slot let go stays free at least this long and a job's start before its own town
+# asks again, for a town waiting for one (below) to take.
+LISTING_WAIT = 3 * 60
+# The longest a town that keeps finding its vendor's turn taken waits before its next item is fed: a turn is held
+# for one listing step at most (the engine's TURN_STEP_SECONDS), so one comes free well within it.
+TURN_WAIT_MAX = 3600
 CONFIG_DAYS, CONFIG_SPREAD_DAYS, NO_CONFIG_DAYS, CONFIG_SECONDS = 30, 7, 7, 900
 # A town whose last run caught up is sent again after this many hours (and up to RUN_SPREAD_HOURS more, by its geoid):
 # less than a day, so a town caught up last night is sent again by tonight's coverage job, whenever its run ran.
