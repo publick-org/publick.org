@@ -27,7 +27,8 @@
 # folder is made from the coverage bucket (archive_only_aws.py prepare: its config, an empty meetings store, its entry
 # in its state's list and its last check), with no town data pulled, and its run checks its sources' first documents
 # (pipeline.document_archive --archive-only), the check saved back once the run is over (archive_only_aws.py finish).
-# A town no longer on its state's list, or that has no config, isn't run; its item is over. Such a town's item of kind
+# A town no longer on its state's list, or that has no config, isn't run; its item is over. Its items are of kind
+# archive-only, or archive-portal where its state's meetings portal is read (their own queue), and run alike; one of kind
 # archive-fresh (sent by its state's watch, with relist_now) runs the same way, reading its listing again at once
 # (document_archive --relist-now). A state's watch item (archive-fresh, "watch": true, no geoid) runs no archive: the
 # watch (archive_only_aws.py watch), at main's commit where that pins the same engine, and run even where the image
@@ -88,9 +89,10 @@ if ! fields=$(python3 - <<'PY'
 import json, os, re, shlex
 item = json.loads(os.environ["ITEM"])
 town, kind, commit = item.get("town", ""), item.get("kind", ""), item.get("commit", "")
-archive_only = kind in ("archive-only", "archive-fresh")
+archive_only = kind in ("archive-only", "archive-portal", "archive-fresh")
 watch = item.get("watch") is True
-if (not re.fullmatch(r"[a-z0-9-]+", town) or kind not in ("archive", "archive-only", "archive-fresh")
+if (not re.fullmatch(r"[a-z0-9-]+", town)
+        or kind not in ("archive", "archive-only", "archive-portal", "archive-fresh")
         or (watch and kind != "archive-fresh") or (archive_only and not watch) != ("geoid" in item)
         or not re.fullmatch(r"[0-9a-f]{40}", commit)):
     raise SystemExit(f"Not an item this script runs: {item!r}")
@@ -214,6 +216,9 @@ if [ -n "$ARCHIVE_ONLY" ]; then
   set -e
   if [ "$ready" = 3 ] || [ "$ready" = 4 ]; then
     give_up "$FOLDER: not run (no config, or not on its state's list)." 0
+  fi
+  if [ "$ready" = 5 ]; then
+    give_up "$FOLDER: not run (moved to the archive-portal queue, where its item is queued or running)." 0
   fi
   [ "$ready" = 0 ] || give_up "$FOLDER: its run's folder couldn't be made."
   slug=$(sed -n 's/^SLUG=\([a-z0-9-]*\)$/\1/p' <<<"$prepared")

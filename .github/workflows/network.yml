@@ -1171,6 +1171,7 @@ jobs:
           ARCHIVE_QUEUE_URL: ${{ secrets.ARCHIVE_QUEUE_URL }}
           ARCHIVE_ONLY_QUEUE_URL: ${{ secrets.ARCHIVE_ONLY_QUEUE_URL }}
           ARCHIVE_FRESH_QUEUE_URL: ${{ secrets.ARCHIVE_FRESH_QUEUE_URL }}
+          ARCHIVE_PORTAL_QUEUE_URL: ${{ secrets.ARCHIVE_PORTAL_QUEUE_URL }}
           ALLOWANCE_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.allowance_share || 'a') || '' }}
           BACKLOG_SHARE: ${{ needs.plan.outputs.fetch == 'true' && (needs.budget.outputs.backlog_share || 'a') || '' }}
           DAILY_QUEUE_URL: ${{ secrets.DAILY_QUEUE_URL }}
