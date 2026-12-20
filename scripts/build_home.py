@@ -443,6 +443,7 @@ def sitemap(states: list[str], today: date, towns: list[dict] = ()) -> str:
     entries = [f"  <url><loc>{SITE}/</loc><lastmod>{newest(towns, today).isoformat()}</lastmod></url>"]
     entries += [f"  <url><loc>{SITE}/{abbr}/</loc></url>" for abbr in sorted(states)]
     entries.append(f"  <url><loc>{SITE}/data/</loc></url>")
+    entries.append(f"  <url><loc>{SITE}/coverage/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/bot/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/mcp-server/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/privacy/</loc></url>")
@@ -463,6 +464,8 @@ def llms_txt(towns: list[dict], summary: str) -> str:
              "summarize, which is the record."), "",
             "## Network", "",
             f"- [Open data]({SITE}/data/): every town's Data page and its meetings.json",
+            (f"- [Coverage map]({SITE}/coverage/): what Publick's archive holds for every city and town in each state, "
+             "with each state's sources as CSV"),
             f"- [Sitemap]({SITE}/sitemap.xml): every town's sitemap",
             (f"- [Meetings MCP server]({SITE}/mcp-server/): every town's meetings for an AI assistant, read-only, "
              f"at {SITE}/mcp (one state's at {SITE}/mcp/<state>, one town's at its site's /mcp)"), ""]
