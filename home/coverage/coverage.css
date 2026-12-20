@@ -4,11 +4,12 @@
 
 :root {
   --site: #0b2f3f;
-  --held: #1d5c73;
+  --held: #3182a3;
   --blocked: #b9501a;
   --not-online: #bdb6a6;
   --none: #ddd5c4;
   --ground: #efe9dc;
+  --edge: #7d766a; /* outline of the light shapes: 4.2:1 against the page, 3.7:1 against the ground */
 }
 
 .wide { max-width: 72rem; }
@@ -41,6 +42,7 @@
 #map { display: block; width: 100%; height: auto; max-height: 80vh; background: transparent; }
 .town { stroke: var(--paper); stroke-width: 0.6px; vector-effect: non-scaling-stroke; cursor: pointer; }
 .town.none { fill: var(--ground); cursor: default; }
+.town.not_in_archive, .town.not_online { stroke: var(--edge); stroke-width: 0.75px; }
 .site { fill: var(--site); }
 .held { fill: var(--held); }
 .held_scanned { fill: var(--held); }
@@ -57,6 +59,7 @@
 .legend { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; list-style: none; margin: 0.5rem 0; padding: 0; font-size: 0.9375rem; }
 .legend li { display: inline-flex; align-items: center; gap: 0.4rem; }
 .key { flex: none; border: 1px solid var(--line); }
+.key.edged { border-color: var(--edge); }
 
 /* Search and card */
 .find label { display: block; font-weight: 700; margin-bottom: 0.25rem; }
@@ -75,8 +78,8 @@
 .swatch.held, .swatch.held_scanned { background: var(--held); }
 .swatch.held_scanned { background: repeating-linear-gradient(45deg, var(--held) 0 2px, var(--paper) 2px 4px); }
 .swatch.blocked { background: var(--blocked); }
-.swatch.not_online { background: radial-gradient(#5c574f 1px, var(--not-online) 1.5px); background-size: 5px 5px; }
-.swatch.not_in_archive { background: var(--none); }
+.swatch.not_online { background: radial-gradient(#5c574f 1px, var(--not-online) 1.5px); background-size: 5px 5px; border-color: var(--edge); }
+.swatch.not_in_archive { background: var(--none); border-color: var(--edge); }
 .card { margin-top: 1rem; padding: 1rem 1rem 0.75rem; border: 1px solid var(--line); border-left: 4px solid var(--held); background: #fff; }
 .card:focus { outline: none; }
 .card h2 { margin: 0 0 0.4rem; font-size: 1.4rem; }
@@ -94,3 +97,4 @@
 .csv a { display: inline-block; padding: 0.6rem 0; }
 .small { color: var(--muted); font-size: 0.9375rem; }
 .problems { padding: 0.5rem 0.75rem; border-left: 4px solid var(--blocked); background: var(--paper-dark); }
+.swatch.unknown { background: var(--paper); }

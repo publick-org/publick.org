@@ -45,7 +45,7 @@
         <section class="states" aria-labelledby="states-h">
           <h2 id="states-h">By state</h2>
           <ul id="state-lines" class="state-lines"></ul>
-          <noscript><p>The map and the counts need JavaScript. Each state's counts are in its CSV file, linked at the end of this page.</p></noscript>
+          <noscript><p>The map and the counts need JavaScript. Each state's counts are in its CSV file, linked under Download at the end of this page.</p></noscript>
         </section>
 
         <section class="map" aria-labelledby="map-h">
@@ -69,8 +69,8 @@
             <li><svg class="key" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect class="held" width="22" height="16"/></svg>Held</li>
             <li><svg class="key" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect class="held" width="22" height="16"/><rect width="22" height="16" fill="url(#key-hatch)"/></svg>Held, mostly scans</li>
             <li><svg class="key" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect class="blocked" width="22" height="16"/></svg>Blocked</li>
-            <li><svg class="key" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect class="not_online" width="22" height="16"/><rect width="22" height="16" fill="url(#key-dots)"/></svg>Not online</li>
-            <li><svg class="key" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect class="not_in_archive" width="22" height="16"/></svg>Not in the archive</li>
+            <li><svg class="key edged" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect class="not_online" width="22" height="16"/><rect width="22" height="16" fill="url(#key-dots)"/></svg>Not online</li>
+            <li><svg class="key edged" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect class="not_in_archive" width="22" height="16"/></svg>Not in the archive</li>
           </ul>
           <svg width="0" height="0" aria-hidden="true" focusable="false" class="defs-only">
             <defs>
@@ -93,7 +93,7 @@
 
       <h2>Download</h2>
       <p>One CSV for each state, a row for each source (agendas or minutes, at a town, its schools, or a state portal), rebuilt every night.</p>
-      <ul id="csv-links" class="csv"></ul>
+      <ul id="csv-links" class="csv" data-csv-links></ul>
       <p>If a document Publick holds names you and you'd like it reviewed, write to <a href="mailto:hello@publick.org">hello@publick.org</a>.</p>
       <p class="back"><a href="../">All towns</a></p>
     </div>

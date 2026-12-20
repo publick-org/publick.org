@@ -27,6 +27,8 @@ var STATUS = {
   not_online: { label: "Not online", note: "The town posts no agendas or minutes online." },
   not_in_archive: { label: "Not in the archive", note: "Not in the archive." }
 };
+/* What shows for a source whose status the page doesn't know (a new one from the nightly job). */
+var UNKNOWN_SOURCE = { label: "Status not shown", note: "This page doesn't show this source's status yet." };
 var STATUS_ORDER = ["site", "held", "held_scanned", "blocked", "not_online", "not_in_archive"];
 
 /* What the public says about a reason code, once the wording is chosen: { code: "text" }. A code with no entry
@@ -36,6 +38,10 @@ var REASON_TEXT = {};
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 var SCOPES = { town: "Town", school: "School", "state-portal": "State portal" };
 var REGION_MAX = 8; /* up to this many states are drawn together; beyond it, one state at a time */
+
+/* A status the page knows, or "not_in_archive" for one it doesn't (a new status written by the nightly job must not
+   take the state down). */
+function knownStatus(status) { return Object.prototype.hasOwnProperty.call(STATUS, status) ? status : "not_in_archive"; }
 
 function stateName(code) { return STATE_NAMES[String(code).toLowerCase()] || String(code).toUpperCase(); }
 
@@ -61,6 +67,7 @@ function applySite(coverage) {
   var counts = coverage.counts;
   counts.site = 0;
   coverage.towns.forEach(function (town) {
+    town.status = knownStatus(town.status);
     if (!(town.site && /^https:\/\//.test(town.site))) return;
     town.file_status = town.status;
     if (typeof counts[town.status] === "number" && counts[town.status] > 0) counts[town.status] -= 1;
@@ -103,6 +110,7 @@ function describeSource(source) {
   var scope = SCOPES[source.scope] || source.scope;
   var title = scope + " " + source.kind;
   var count = source.documents ? (source.kind === "agendas" ? source.documents.agenda : source.documents.minutes) : null;
+  var known = Object.prototype.hasOwnProperty.call(STATUS, source.status);
   var bits = [];
   if (source.status === "held" || source.status === "held_scanned") {
     if (count !== null) {
@@ -118,10 +126,10 @@ function describeSource(source) {
     if (REASON_TEXT[source.reason]) bits.push(REASON_TEXT[source.reason]);
     if (source.blocked_since) bits.push("blocked since " + formatDate(source.blocked_since));
   } else {
-    bits.push(STATUS[source.status].note);
+    bits.push(known ? STATUS[source.status].note : UNKNOWN_SOURCE.note);
   }
   if (source.platform && (source.status === "held" || source.status === "held_scanned")) bits.push(source.platform);
-  return { title: title, status: source.status, text: bits.join(". ").replace(/\.\./g, ".") };
+  return { title: title, status: known ? source.status : "unknown", label: known ? STATUS[source.status].label : UNKNOWN_SOURCE.label, text: bits.join(". ").replace(/\.\./g, ".") };
 }
 
 /* TopoJSON to { geoid: svg path }, with y turned over (projected y runs up) and coordinates rounded. */
@@ -164,16 +172,17 @@ function mergeBoxes(boxes) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { applySite: applySite, stateName: stateName, formatDate: formatDate, percentCovered: percentCovered, stateLine: stateLine,
+  module.exports = { applySite: applySite, knownStatus: knownStatus, mount: mount, stateName: stateName, formatDate: formatDate, percentCovered: percentCovered, stateLine: stateLine,
     searchTowns: searchTowns, describeSource: describeSource, decodeTopology: decodeTopology, drawingBox: drawingBox,
     mergeBoxes: mergeBoxes, STATUS: STATUS, STATUS_ORDER: STATUS_ORDER, REGION_MAX: REGION_MAX };
 }
 
 /* ---------------------------------------------------------------- the page */
 
-if (typeof document !== "undefined") (function () {
+/* env: { fetch, addEventListener, matchMedia }, so a test can mount the page on a stand-in document. */
+function mount(document, env) {
   var main = document.getElementById("map-app");
-  if (!main) return;
+  if (!main) return null;
   var FILES = main.getAttribute("data-files").replace(/\/?$/, "/");
   var codes = main.getAttribute("data-states").split(/\s+/).filter(Boolean);
   var SVGNS = "http://www.w3.org/2000/svg";
@@ -196,7 +205,9 @@ if (typeof document !== "undefined") (function () {
      Vary: Origin, so a copy cached from opening a file directly would fail here. "no-cache" revalidates (a 304
      on its ETag when unchanged), and the fresh response carries the header. */
   function get(url) {
-    return fetch(url, url.indexOf(FILES) === 0 ? { cache: "no-cache" } : undefined).then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
+    var options = url.indexOf(FILES) === 0 ? { cache: "no-cache" } : {};
+    if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) options.signal = AbortSignal.timeout(15000);
+    return env.fetch(url, options).then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
   }
   function el(tag, attrs, text) {
     var e = document.createElement(tag);
@@ -220,6 +231,7 @@ if (typeof document !== "undefined") (function () {
         ground.appendChild(path);
       });
       applySite(coverage);
+      delete failed[code];
       coverage.towns.forEach(function (town) {
         townIndex[town.geoid] = { town: town, state: code };
         var path = paths[town.geoid];
@@ -237,8 +249,11 @@ if (typeof document !== "undefined") (function () {
     }).catch(function (err) {
       delete pending[code];
       failed[code] = true;
+      var why = err && err.name === "TimeoutError" ? "it took too long" : (err && err.message) || "error";
       els.message.hidden = false;
-      els.message.textContent = "The map for " + stateName(code) + " couldn't be loaded (" + err.message + "). Reload to try again.";
+      els.message.textContent = "The map for " + stateName(code) + " couldn't be loaded (" + why + "). Select its state to try again.";
+      var line = document.getElementById("text-" + code);
+      if (line) line.textContent = "The counts couldn't be loaded.";
       throw err;
     });
     pending[code] = p;
@@ -276,14 +291,20 @@ if (typeof document !== "undefined") (function () {
     Object.keys(loaded).forEach(function (k) {
       Object.keys(sum).forEach(function (f) { sum[f] += loaded[k].coverage.counts[f] || 0; });
     });
-    var all = document.getElementById("all-text");
-    var some = Object.keys(loaded).length < codes.length;
-    all.textContent = plural(sum.municipalities, "town") + (some ? " so far" : "") + ". " + stateLine(sum);
-    var link = el("a", { href: FILES + code + ".csv" }, stateName(code));
+    var all = document.getElementById("all-text"); /* absent when there are too many states to draw together */
+    if (all) {
+      var some = Object.keys(loaded).length < codes.length;
+      all.textContent = plural(sum.municipalities, "town") + (some ? " so far" : "") + ". " + stateLine(sum);
+    }
+    /* The page already carries each state's CSV link (scripts/build_home.py), so it works without this script;
+       here the link gets the state's name. */
     var existing = els.csv.querySelector('[data-csv="' + code + '"]');
-    if (!existing) {
+    if (existing) {
+      var a = existing.querySelector("a");
+      if (a) a.textContent = stateName(code);
+    } else {
       var li = el("li", { "data-csv": code });
-      li.appendChild(link);
+      li.appendChild(el("a", { href: FILES + code + ".csv" }, stateName(code)));
       els.csv.appendChild(li);
     }
     if (!Object.keys(failed).length) els.message.hidden = true;
@@ -335,7 +356,7 @@ if (typeof document !== "undefined") (function () {
       b.setAttribute("aria-pressed", String(b.getAttribute("data-state") === code));
     });
     var needed = code === "all" ? (codes.length <= REGION_MAX ? codes : []) : [code];
-    Promise.all(needed.map(loadState).map(function (p) { return p.catch(function () {}); })).then(function () {
+    return Promise.all(needed.map(loadState).map(function (p) { return p.catch(function () {}); })).then(function () {
       fit();
       Array.prototype.forEach.call(els.shapes.querySelectorAll(".dim"), function (p) { p.classList.remove("dim"); });
       if (code !== "all") {
@@ -352,7 +373,7 @@ if (typeof document !== "undefined") (function () {
     if (selected && paths[selected]) paths[selected].classList.remove("selected");
     selected = geoid;
     if (paths[geoid]) { paths[geoid].classList.add("selected"); els.shapes.appendChild(paths[geoid]); }
-    var town = entry.town, status = STATUS[town.status];
+    var town = entry.town, status = STATUS[knownStatus(town.status)];
     var card = els.card;
     card.hidden = false;
     card.replaceChildren();
@@ -375,7 +396,7 @@ if (typeof document !== "undefined") (function () {
         li.appendChild(el("span", { "class": "swatch " + d.status, "aria-hidden": "true" }));
         var body = el("span");
         body.appendChild(el("strong", {}, d.title + ": "));
-        body.appendChild(document.createTextNode(STATUS[d.status].label + ". " + d.text));
+        body.appendChild(document.createTextNode(d.label + ". " + d.text));
         li.appendChild(body);
         list.appendChild(li);
       });
@@ -384,7 +405,7 @@ if (typeof document !== "undefined") (function () {
     if (town.status === "site" || town.status === "held" || town.status === "held_scanned") loadBoards(entry.state, town, card);
     var heading = card.querySelector("h2");
     heading.focus({ preventScroll: true });
-    card.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    card.scrollIntoView({ block: "nearest", behavior: env.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
 
   /* The town's boards: fetched when its card opens, never before. */
@@ -395,7 +416,7 @@ if (typeof document !== "undefined") (function () {
     var status = el("p", { "class": "small" }, "Loading the boards.");
     box.appendChild(status);
     card.appendChild(box);
-    get(FILES + code + "/" + town.geoid + ".json").then(function (detail) {
+    get(FILES + code + "/" + encodeURIComponent(town.geoid) + ".json").then(function (detail) {
       if (selected !== town.geoid) return;
       summary.textContent = "Boards (" + detail.boards.length.toLocaleString("en-US") + ")";
       var ul = el("ul");
@@ -439,11 +460,18 @@ if (typeof document !== "undefined") (function () {
     var p = e.target.closest("path.town");
     if (p && townIndex[p.getAttribute("data-geoid")]) openCard(p.getAttribute("data-geoid"));
   });
-  window.addEventListener("resize", function () { fit(); });
+  env.addEventListener("resize", function () { fit(); });
 
   buildStateLines();
   els.search.disabled = true;
   var first = codes.length <= REGION_MAX ? codes : codes.slice(0, 1);
-  if (codes.length > REGION_MAX) setFocus(codes[0]);
-  first.forEach(function (c) { loadState(c).catch(function () {}); });
-})();
+  var started = codes.length > REGION_MAX ? setFocus(codes[0]) : null;
+  var loads = first.map(function (c) { return loadState(c).catch(function () {}); });
+  return { setFocus: setFocus, loadState: loadState, openCard: openCard, ready: Promise.all(loads.concat(started ? [started] : [])), loaded: loaded, failed: failed };
+}
+
+if (typeof document !== "undefined") mount(document, {
+  fetch: function () { return fetch.apply(window, arguments); },
+  addEventListener: function () { return window.addEventListener.apply(window, arguments); },
+  matchMedia: function (q) { return matchMedia(q); }
+});

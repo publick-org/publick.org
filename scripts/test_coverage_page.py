@@ -25,6 +25,16 @@ class CoveragePage(unittest.TestCase):
         out = build_home.coverage_page(template, ROOT)
         self.assertIn('data-states="%s"' % " ".join(p.stem for p in GEOMETRY), out)
 
+    def test_csv_links_are_in_the_page_without_the_script(self):
+        template = (PAGE / "index.html").read_text(encoding="utf-8")
+        out = build_home.coverage_page(template, ROOT)
+        for p in GEOMETRY:
+            self.assertIn(f'<li data-csv="{p.stem}"><a href="https://files.publick.org/coverage/{p.stem}.csv">{p.stem.upper()}</a></li>', out)
+        self.assertEqual(out.count("data-csv="), len(GEOMETRY))
+        self.assertIn("linked under Download at the end of this page", out)
+        with self.assertRaises(SystemExit):
+            build_home.coverage_page(template.replace(' data-csv-links', ""), ROOT)
+
     def test_template_without_placeholder_fails(self):
         with self.assertRaises(SystemExit):
             build_home.coverage_page("<html></html>", ROOT)

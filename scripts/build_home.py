@@ -494,7 +494,17 @@ def coverage_page(template: str, root: Path) -> str:
     states = sorted(p.stem for p in (root / "home" / "coverage" / "geometry").glob("*.json"))
     if 'data-states=""' not in template:
         raise SystemExit('home/coverage/index.html has no data-states="" to fill')
-    return template.replace('data-states=""', f'data-states="{" ".join(states)}"', 1)
+    files = re.search(r'data-files="([^"]+)"', template)
+    placeholder = '<ul id="csv-links" class="csv" data-csv-links></ul>'
+    if not files or placeholder not in template:
+        raise SystemExit('home/coverage/index.html has no data-files="..." or no empty csv-links list to fill')
+    base = files.group(1).rstrip("/") + "/"
+    # The CSV links are in the page itself, so they work without the script (its noscript text points to them);
+    # the script only swaps each link's text for the state's name.
+    links = "".join(f'\n      <li data-csv="{escape(c)}"><a href="{escape(base)}{escape(c)}.csv">{escape(c.upper())}</a></li>'
+                    for c in states)
+    page = template.replace('data-states=""', f'data-states="{" ".join(states)}"', 1)
+    return page.replace(placeholder, f'<ul id="csv-links" class="csv">{links}\n      </ul>', 1)
 
 
 def main() -> int:
