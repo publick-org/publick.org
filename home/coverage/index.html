@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Coverage map: Publick</title>
+  <meta name="description" content="Which New England towns' agendas and minutes Publick's archive holds, which it can't reach, and which towns post none online. A map, a count for each state, and a search for any town.">
+  <link rel="canonical" href="https://publick.org/coverage/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Publick">
+  <meta property="og:title" content="Publick coverage map">
+  <meta property="og:url" content="https://publick.org/coverage/">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://publick.goatcounter.com; font-src 'self'; connect-src 'self' https://files.publick.org; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#faf7f0">
+  <link rel="preload" href="../fonts/public-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/source-serif-4-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../favicon-96.png" type="image/png" sizes="96x96">
+  <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../css/site.css">
+  <link rel="stylesheet" href="coverage.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <!-- The coverage map: its script reads each state's public coverage file (files.publick.org/coverage/) and the
+       shapes under geometry/. scripts/build_home.py fills data-states from the geometry files. -->
+  <header class="site-header">
+    <div class="wrap wide">
+      <div class="masthead">
+        <p class="brand"><a href="../"><img src="../favicon.svg" alt="" width="44" height="44"> Publick</a></p>
+        <p class="masthead-line">Your town's public record, every day.</p>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <div class="wrap wide">
+      <h1 class="page-title">Coverage map</h1>
+      <p class="lede">Which towns' agendas and minutes are in Publick's archive, and which aren't. Each shape is one town; the counts beside it are for each state.</p>
+
+      <div id="map-app" class="layout" data-files="https://files.publick.org/coverage/" data-states="">
+        <section class="states" aria-labelledby="states-h">
+          <h2 id="states-h">By state</h2>
+          <ul id="state-lines" class="state-lines"></ul>
+          <noscript><p>The map and the counts need JavaScript. Each state's counts are in its CSV file, linked at the end of this page.</p></noscript>
+        </section>
+
+        <section class="map" aria-labelledby="map-h">
+          <h2 id="map-h" class="visually-hidden">Map</h2>
+          <p id="map-message" class="problems" role="status" hidden></p>
+          <svg id="map" role="img" aria-label="Map of New England towns by what the archive holds." viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">
+            <defs>
+              <pattern id="hatch" patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(45)">
+                <rect class="bg held" width="5" height="5"/>
+                <rect class="stripe" width="2" height="5" fill="#faf7f0"/>
+              </pattern>
+              <pattern id="dots" patternUnits="userSpaceOnUse" width="5" height="5">
+                <rect class="bg not_online" width="5" height="5"/>
+                <circle cx="2.5" cy="2.5" r="1" fill="#5c574f"/>
+              </pattern>
+            </defs>
+            <g id="shapes"></g>
+          </svg>
+          <ul class="legend" aria-label="What the colors and patterns mean">
+            <li><svg class="key" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect class="held" width="22" height="16"/></svg>Held</li>
+            <li><svg class="key" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect class="held" width="22" height="16"/><rect width="22" height="16" fill="url(#key-hatch)"/></svg>Held, mostly scans</li>
+            <li><svg class="key" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect class="blocked" width="22" height="16"/></svg>Blocked</li>
+            <li><svg class="key" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect class="not_online" width="22" height="16"/><rect width="22" height="16" fill="url(#key-dots)"/></svg>Not online</li>
+            <li><svg class="key" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect class="not_in_archive" width="22" height="16"/></svg>Not in the archive</li>
+          </ul>
+          <svg width="0" height="0" aria-hidden="true" focusable="false" class="defs-only">
+            <defs>
+              <pattern id="key-hatch" patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(45)"><rect width="2" height="5" fill="#faf7f0"/></pattern>
+              <pattern id="key-dots" patternUnits="userSpaceOnUse" width="5" height="5"><circle cx="2.5" cy="2.5" r="1" fill="#5c574f"/></pattern>
+            </defs>
+          </svg>
+          <p class="small">Held towns with a Publick site are counted as held. Light gray areas are places with no town government, such as Maine's unorganized territories. <span id="updated"></span></p>
+        </section>
+
+        <section class="find" aria-labelledby="find-h">
+          <h2 id="find-h">Find a town</h2>
+          <label for="town-search">Town name</label>
+          <input id="town-search" type="search" autocomplete="off" placeholder="Loading" disabled>
+          <p id="search-status" class="small" role="status"></p>
+          <ul id="town-results" class="results"></ul>
+          <div id="town-card" class="card" tabindex="-1" hidden></div>
+        </section>
+      </div>
+
+      <h2>Download</h2>
+      <p>One CSV for each state, a row for each source (agendas or minutes, at a town, its schools, or a state portal), rebuilt every night.</p>
+      <ul id="csv-links" class="csv"></ul>
+      <p class="back"><a href="../">All towns</a></p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p class="footer-brand">Publick</p>
+      <ul class="footer-links">
+        <li><a href="../about/">About</a></li>
+        <li><a href="mailto:hello@publick.org">hello@publick.org</a></li>
+        <li><a href="../status/">Network status</a></li>
+        <li><a href="../data/">Open data</a></li>
+        <li><a href="../bot/">How we read websites</a></li>
+        <li><a href="../mcp-server/">MCP server</a></li>
+        <li><a href="../privacy/">Privacy</a></li>
+        <li><a href="../terms/">Terms</a></li>
+        <li><a href="https://github.com/publick-org">Source code on GitHub</a></li>
+        <!-- support -->
+      </ul>
+      <p class="small">We count visits with <a href="https://www.goatcounter.com">GoatCounter</a>, without cookies, and keep nothing that identifies you.</p>
+    </div>
+  </footer>
+  <img class="counter" src="https://publick.goatcounter.com/count?p=home/coverage/&amp;t=Coverage%20map" alt="" width="1" height="1">
+  <script src="coverage.js"></script>
+</body>
+</html>

@@ -1,0 +1,425 @@
+/* The coverage map (publick.org/coverage/).
+
+   The states come from the page (data-states, filled by scripts/build_home.py from the geometry files under
+   geometry/). Each state's coverage file (files.publick.org/coverage/<st>.json, written by the nightly coverage job)
+   and its shapes (geometry/<st>.json, from the Census Bureau, scripts/build_coverage_geometry.py) are fetched when
+   the page needs them; a town's boards (coverage/<st>/<geoid>.json) only when its card is opened.
+   The functions at the top are pure and tested (scripts/coverage_page.test.js); the rest draws the page. */
+
+"use strict";
+
+var STATE_NAMES = {
+  al: "Alabama", ak: "Alaska", az: "Arizona", ar: "Arkansas", ca: "California", co: "Colorado", ct: "Connecticut",
+  de: "Delaware", dc: "District of Columbia", fl: "Florida", ga: "Georgia", hi: "Hawaii", id: "Idaho", il: "Illinois",
+  "in": "Indiana", ia: "Iowa", ks: "Kansas", ky: "Kentucky", la: "Louisiana", me: "Maine", md: "Maryland",
+  ma: "Massachusetts", mi: "Michigan", mn: "Minnesota", ms: "Mississippi", mo: "Missouri", mt: "Montana",
+  ne: "Nebraska", nv: "Nevada", nh: "New Hampshire", nj: "New Jersey", nm: "New Mexico", ny: "New York",
+  nc: "North Carolina", nd: "North Dakota", oh: "Ohio", ok: "Oklahoma", or: "Oregon", pa: "Pennsylvania",
+  ri: "Rhode Island", sc: "South Carolina", sd: "South Dakota", tn: "Tennessee", tx: "Texas", ut: "Utah",
+  vt: "Vermont", va: "Virginia", wa: "Washington", wv: "West Virginia", wi: "Wisconsin", wy: "Wyoming"
+};
+
+var STATUS = {
+  held: { label: "Held", note: "Agendas and minutes are in the archive." },
+  held_scanned: { label: "Held, mostly scans", note: "In the archive; over half the documents are scans, read by machine, so their text can have mistakes." },
+  blocked: { label: "Blocked", note: "The source doesn't let Publick's reader in." },
+  not_online: { label: "Not online", note: "The town posts no agendas or minutes online." },
+  not_in_archive: { label: "Not in the archive", note: "Not in the archive." }
+};
+var STATUS_ORDER = ["held", "held_scanned", "blocked", "not_online", "not_in_archive"];
+
+/* What the public says about a reason code, once the wording is chosen: { code: "text" }. A code with no entry
+   shows only "Blocked" and the vendor. */
+var REASON_TEXT = {};
+
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+var SCOPES = { town: "Town", school: "School", "state-portal": "State portal" };
+var REGION_MAX = 8; /* up to this many states are drawn together; beyond it, one state at a time */
+
+function stateName(code) { return STATE_NAMES[String(code).toLowerCase()] || String(code).toUpperCase(); }
+
+function formatDate(iso) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+  return m ? MONTHS[Number(m[2]) - 1] + " " + Number(m[3]) + ", " + m[1] : "";
+}
+
+function plural(n, one, many) { return n.toLocaleString("en-US") + " " + (n === 1 ? one : (many || one + "s")); }
+
+/* Share of a state's residents in towns the archive holds, as a whole percent; a share under 1% still shows as 1%. */
+function percentCovered(counts) {
+  if (!counts || !counts.population) return 0;
+  var share = 100 * counts.population_held / counts.population;
+  return share > 0 && share < 1 ? 1 : Math.round(share);
+}
+
+/* The one line of counts for a state. */
+function stateLine(counts) {
+  var parts = [];
+  parts.push(counts.held.toLocaleString("en-US") + " held");
+  parts.push(counts.held_scanned.toLocaleString("en-US") + " held but mostly scans");
+  parts.push(counts.blocked.toLocaleString("en-US") + " blocked");
+  parts.push(counts.not_online.toLocaleString("en-US") + " not online");
+  parts.push(counts.not_in_archive.toLocaleString("en-US") + " not in the archive");
+  return "Covers " + percentCovered(counts) + "% of residents. " + parts.join(", ") + ".";
+}
+
+/* Towns whose name has the query as a word start, then those that contain it; at most `limit`. */
+function searchTowns(towns, query, limit) {
+  var q = String(query || "").trim().toLowerCase();
+  if (!q) return [];
+  var starts = [], contains = [];
+  for (var i = 0; i < towns.length; i++) {
+    var name = towns[i].name.toLowerCase();
+    var at = name.indexOf(q);
+    if (at < 0) continue;
+    (at === 0 || name.charAt(at - 1) === " " ? starts : contains).push(towns[i]);
+  }
+  function byName(a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; }
+  return starts.sort(byName).concat(contains.sort(byName)).slice(0, limit || 8);
+}
+
+/* A source, in words a reader needs: { title, status, text }. */
+function describeSource(source) {
+  var scope = SCOPES[source.scope] || source.scope;
+  var title = scope + " " + source.kind;
+  var count = source.documents ? (source.kind === "agendas" ? source.documents.agenda : source.documents.minutes) : null;
+  var bits = [];
+  if (source.status === "held" || source.status === "held_scanned") {
+    if (count !== null) {
+      var held = plural(count, "document");
+      if (source.scanned) held += ", " + source.scanned.toLocaleString("en-US") + " scanned";
+      bits.push(held);
+    }
+    if (source.first_document && source.last_document) {
+      bits.push(formatDate(source.first_document) + " to " + formatDate(source.last_document));
+    }
+  } else if (source.status === "blocked") {
+    bits.push(source.vendor ? "Vendor: " + source.vendor : "Vendor not known");
+    if (REASON_TEXT[source.reason]) bits.push(REASON_TEXT[source.reason]);
+    if (source.blocked_since) bits.push("blocked since " + formatDate(source.blocked_since));
+  } else {
+    bits.push(STATUS[source.status].note);
+  }
+  if (source.platform && (source.status === "held" || source.status === "held_scanned")) bits.push(source.platform);
+  return { title: title, status: source.status, text: bits.join(". ").replace(/\.\./g, ".") };
+}
+
+/* TopoJSON to { geoid: svg path }, with y turned over (projected y runs up) and coordinates rounded. */
+function decodeTopology(topology) {
+  var tf = topology.transform;
+  var arcs = topology.arcs.map(function (arc) {
+    var x = 0, y = 0;
+    return arc.map(function (p) {
+      if (tf) { x += p[0]; y += p[1]; return [x * tf.scale[0] + tf.translate[0], y * tf.scale[1] + tf.translate[1]]; }
+      return [p[0], p[1]];
+    });
+  });
+  function ring(indexes) {
+    var points = [];
+    indexes.forEach(function (i) {
+      var arc = i < 0 ? arcs[~i].slice().reverse() : arcs[i];
+      points = points.concat(points.length ? arc.slice(1) : arc);
+    });
+    return "M" + points.map(function (p) { return Math.round(p[0]) + " " + Math.round(-p[1]); }).join("L") + "Z";
+  }
+  var name = Object.keys(topology.objects)[0];
+  var out = {};
+  topology.objects[name].geometries.forEach(function (g) {
+    var polygons = g.type === "Polygon" ? [g.arcs] : g.type === "MultiPolygon" ? g.arcs : [];
+    out[g.id] = polygons.map(function (rings) { return rings.map(ring).join(""); }).join("");
+  });
+  return out;
+}
+
+/* [minX, minY, maxX, maxY] of a topology's bbox in the flipped drawing coordinates. */
+function drawingBox(topology) {
+  var b = topology.bbox;
+  return [b[0], -b[3], b[2], -b[1]];
+}
+
+function mergeBoxes(boxes) {
+  return boxes.reduce(function (a, b) {
+    return a ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : b;
+  }, null);
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { stateName: stateName, formatDate: formatDate, percentCovered: percentCovered, stateLine: stateLine,
+    searchTowns: searchTowns, describeSource: describeSource, decodeTopology: decodeTopology, drawingBox: drawingBox,
+    mergeBoxes: mergeBoxes, STATUS: STATUS, REGION_MAX: REGION_MAX };
+}
+
+/* ---------------------------------------------------------------- the page */
+
+if (typeof document !== "undefined") (function () {
+  var main = document.getElementById("map-app");
+  if (!main) return;
+  var FILES = main.getAttribute("data-files").replace(/\/?$/, "/");
+  var codes = main.getAttribute("data-states").split(/\s+/).filter(Boolean);
+  var SVGNS = "http://www.w3.org/2000/svg";
+
+  var els = {
+    states: document.getElementById("state-lines"), svg: document.getElementById("map"), shapes: document.getElementById("shapes"),
+    search: document.getElementById("town-search"), results: document.getElementById("town-results"),
+    card: document.getElementById("town-card"), csv: document.getElementById("csv-links"), updated: document.getElementById("updated"),
+    message: document.getElementById("map-message"), hatch: document.getElementById("hatch"), dots: document.getElementById("dots")
+  };
+  var loaded = {};   /* code -> { coverage, boxes } */
+  var pending = {};  /* code -> promise */
+  var paths = {};    /* geoid -> svg path */
+  var townIndex = {}; /* geoid -> { town, state } */
+  var focus = "all";
+  var failed = {}; /* states whose files couldn't be loaded, so their message stays up */
+  var selected = null;
+
+  function get(url) {
+    return fetch(url).then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
+  }
+  function el(tag, attrs, text) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function loadState(code) {
+    if (pending[code]) return pending[code];
+    var p = Promise.all([get(FILES + code + ".json"), get("geometry/" + code + ".json")]).then(function (both) {
+      var coverage = both[0], topology = both[1];
+      var shapes = decodeTopology(topology);
+      var ground = document.createDocumentFragment();
+      Object.keys(shapes).forEach(function (geoid) {
+        var path = document.createElementNS(SVGNS, "path");
+        path.setAttribute("d", shapes[geoid]);
+        path.setAttribute("class", "town none");
+        path.setAttribute("data-geoid", geoid);
+        paths[geoid] = path;
+        ground.appendChild(path);
+      });
+      coverage.towns.forEach(function (town) {
+        townIndex[town.geoid] = { town: town, state: code };
+        var path = paths[town.geoid];
+        if (!path) return;
+        path.setAttribute("class", "town " + town.status);
+        var title = document.createElementNS(SVGNS, "title");
+        title.textContent = town.name + ", " + code.toUpperCase() + ": " + STATUS[town.status].label;
+        path.appendChild(title);
+      });
+      els.shapes.appendChild(ground);
+      loaded[code] = { coverage: coverage, box: drawingBox(topology) };
+      renderState(code);
+      renderUpdated();
+      if (focus === "all" || focus === code) fit();
+    }).catch(function (err) {
+      delete pending[code];
+      failed[code] = true;
+      els.message.hidden = false;
+      els.message.textContent = "The map for " + stateName(code) + " couldn't be loaded (" + err.message + "). Reload to try again.";
+      throw err;
+    });
+    pending[code] = p;
+    return p;
+  }
+
+  /* One line a state, a button that brings the map to that state. */
+  function buildStateLines() {
+    var all = el("li");
+    var allBtn = el("button", { type: "button", "data-state": "all", "aria-pressed": "true" });
+    allBtn.appendChild(el("span", { "class": "state-name" }, "All states"));
+    allBtn.appendChild(el("span", { "class": "state-text", id: "all-text" }, "Loading the counts."));
+    all.appendChild(allBtn);
+    if (codes.length <= REGION_MAX) els.states.appendChild(all); /* beyond it the states are drawn one at a time */
+    codes.forEach(function (code) {
+      var li = el("li");
+      var b = el("button", { type: "button", "data-state": code, "aria-pressed": "false" });
+      b.appendChild(el("span", { "class": "state-name" }, stateName(code)));
+      b.appendChild(el("span", { "class": "state-text", id: "text-" + code }, "Loading the counts."));
+      b.appendChild(el("span", { "class": "meter", "aria-hidden": "true" }, "")).appendChild(el("span", { id: "meter-" + code }));
+      li.appendChild(b);
+      els.states.appendChild(li);
+    });
+    els.states.addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-state]");
+      if (b) setFocus(b.getAttribute("data-state"));
+    });
+  }
+
+  function renderState(code) {
+    var c = loaded[code].coverage.counts;
+    document.getElementById("text-" + code).textContent = plural(c.municipalities, "town") + ". " + stateLine(c);
+    document.getElementById("meter-" + code).style.width = percentCovered(c) + "%";
+    var sum = { municipalities: 0, population: 0, population_held: 0, held: 0, held_scanned: 0, blocked: 0, not_online: 0, not_in_archive: 0 };
+    Object.keys(loaded).forEach(function (k) {
+      Object.keys(sum).forEach(function (f) { sum[f] += loaded[k].coverage.counts[f]; });
+    });
+    var all = document.getElementById("all-text");
+    var some = Object.keys(loaded).length < codes.length;
+    all.textContent = plural(sum.municipalities, "town") + (some ? " so far" : "") + ". " + stateLine(sum);
+    var link = el("a", { href: FILES + code + ".csv" }, stateName(code));
+    var existing = els.csv.querySelector('[data-csv="' + code + '"]');
+    if (!existing) {
+      var li = el("li", { "data-csv": code });
+      li.appendChild(link);
+      els.csv.appendChild(li);
+    }
+    if (!Object.keys(failed).length) els.message.hidden = true;
+    var n = 0;
+    Object.keys(loaded).forEach(function (k) { n += loaded[k].coverage.towns.length; });
+    els.search.disabled = false;
+    els.search.placeholder = "Town name";
+    els.svg.setAttribute("aria-label", "Map of " + (focus === "all" ? "New England" : stateName(focus)) + " towns by what the archive holds, drawn from " + plural(n, "town") + ". The counts for each state are listed beside it, and the town search gives each town's sources.");
+  }
+
+  function renderUpdated() {
+    var newest = "";
+    Object.keys(loaded).forEach(function (k) { if (loaded[k].coverage.generated > newest) newest = loaded[k].coverage.generated; });
+    els.updated.textContent = newest ? "Counts as of " + formatDate(newest) + "." : "";
+  }
+
+  function fit() {
+    var boxes = [];
+    Object.keys(loaded).forEach(function (k) { if (focus === "all" || focus === k) boxes.push(loaded[k].box); });
+    var b = mergeBoxes(boxes);
+    if (!b) return;
+    var pad = Math.max(b[2] - b[0], b[3] - b[1]) * 0.02;
+    var w = b[2] - b[0] + 2 * pad, h = b[3] - b[1] + 2 * pad;
+    els.svg.setAttribute("viewBox", [b[0] - pad, b[1] - pad, w, h].join(" "));
+    els.svg.style.aspectRatio = w + " / " + h;
+    patternSizes(w);
+  }
+
+  /* The hatch and dots keep one size on screen, whatever the zoom: sized in map units from the drawn width. */
+  function patternSizes(mapWidth) {
+    var px = els.svg.getBoundingClientRect().width || 600;
+    var unit = mapWidth / px; /* map units a screen pixel covers */
+    [[els.hatch, 5], [els.dots, 5]].forEach(function (p) {
+      p[0].setAttribute("width", p[1] * unit);
+      p[0].setAttribute("height", p[1] * unit);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#hatch .bg, #dots .bg"), function (r) {
+      r.setAttribute("width", 5 * unit); r.setAttribute("height", 5 * unit);
+    });
+    var stripe = els.hatch.querySelector(".stripe");
+    stripe.setAttribute("width", 2 * unit); stripe.setAttribute("height", 5 * unit);
+    var dot = els.dots.querySelector("circle");
+    dot.setAttribute("cx", 2.5 * unit); dot.setAttribute("cy", 2.5 * unit); dot.setAttribute("r", 1 * unit);
+  }
+
+  function setFocus(code) {
+    focus = code;
+    Array.prototype.forEach.call(els.states.querySelectorAll("button"), function (b) {
+      b.setAttribute("aria-pressed", String(b.getAttribute("data-state") === code));
+    });
+    var needed = code === "all" ? (codes.length <= REGION_MAX ? codes : []) : [code];
+    Promise.all(needed.map(loadState).map(function (p) { return p.catch(function () {}); })).then(function () {
+      fit();
+      Array.prototype.forEach.call(els.shapes.querySelectorAll(".dim"), function (p) { p.classList.remove("dim"); });
+      if (code !== "all") {
+        Object.keys(paths).forEach(function (g) {
+          if (!townIndex[g] || townIndex[g].state !== code) paths[g].classList.add("dim");
+        });
+      }
+    });
+  }
+
+  function openCard(geoid) {
+    var entry = townIndex[geoid];
+    if (!entry) return;
+    if (selected && paths[selected]) paths[selected].classList.remove("selected");
+    selected = geoid;
+    if (paths[geoid]) { paths[geoid].classList.add("selected"); els.shapes.appendChild(paths[geoid]); }
+    var town = entry.town, status = STATUS[town.status];
+    var card = els.card;
+    card.hidden = false;
+    card.replaceChildren();
+    card.appendChild(el("h2", { tabindex: "-1" }, town.name + ", " + entry.state.toUpperCase()));
+    var badge = el("p", { "class": "card-status" });
+    badge.appendChild(el("span", { "class": "swatch " + town.status, "aria-hidden": "true" }));
+    badge.appendChild(el("strong", {}, status.label));
+    badge.appendChild(document.createTextNode(". " + status.note + " " + plural(town.population || 0, "resident") + "."));
+    card.appendChild(badge);
+    if (town.site && /^https:\/\//.test(town.site)) {
+      var p = el("p");
+      p.appendChild(el("a", { href: town.site }, "Its Publick site"));
+      card.appendChild(p);
+    }
+    if (town.sources.length) {
+      var list = el("ul", { "class": "sources" });
+      town.sources.forEach(function (s) {
+        var d = describeSource(s);
+        var li = el("li");
+        li.appendChild(el("span", { "class": "swatch " + d.status, "aria-hidden": "true" }));
+        var body = el("span");
+        body.appendChild(el("strong", {}, d.title + ": "));
+        body.appendChild(document.createTextNode(STATUS[d.status].label + ". " + d.text));
+        li.appendChild(body);
+        list.appendChild(li);
+      });
+      card.appendChild(list);
+    }
+    if (town.status === "held" || town.status === "held_scanned") loadBoards(entry.state, town, card);
+    var heading = card.querySelector("h2");
+    heading.focus({ preventScroll: true });
+    card.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }
+
+  /* The town's boards: fetched when its card opens, never before. */
+  function loadBoards(code, town, card) {
+    var box = el("details", { "class": "boards" });
+    var summary = el("summary", {}, "Boards");
+    box.appendChild(summary);
+    var status = el("p", { "class": "small" }, "Loading the boards.");
+    box.appendChild(status);
+    card.appendChild(box);
+    get(FILES + code + "/" + town.geoid + ".json").then(function (detail) {
+      if (selected !== town.geoid) return;
+      summary.textContent = "Boards (" + detail.boards.length.toLocaleString("en-US") + ")";
+      var ul = el("ul");
+      detail.boards.forEach(function (b) {
+        var li = el("li");
+        li.appendChild(el("strong", {}, b.name));
+        var bits = [plural(b.agendas, "agenda"), plural(b.minutes, "set of minutes", "sets of minutes")];
+        if (b.last) bits.push("latest " + formatDate(b.last));
+        li.appendChild(el("span", {}, " " + bits.join(", ")));
+        ul.appendChild(li);
+      });
+      status.replaceWith(ul);
+    }).catch(function () { status.textContent = "The boards couldn't be loaded."; });
+  }
+
+  function onSearch() {
+    var towns = [];
+    Object.keys(loaded).forEach(function (k) {
+      loaded[k].coverage.towns.forEach(function (t) { towns.push({ name: t.name, geoid: t.geoid, status: t.status, state: k }); });
+    });
+    var found = searchTowns(towns, els.search.value, 8);
+    els.results.replaceChildren();
+    found.forEach(function (t) {
+      var li = el("li");
+      var b = el("button", { type: "button", "data-geoid": t.geoid });
+      b.appendChild(el("span", { "class": "swatch " + t.status, "aria-hidden": "true" }));
+      b.appendChild(document.createTextNode(t.name + ", " + t.state.toUpperCase() + " (" + STATUS[t.status].label + ")"));
+      li.appendChild(b);
+      els.results.appendChild(li);
+    });
+    document.getElementById("search-status").textContent = els.search.value.trim()
+      ? (found.length ? plural(found.length, "town") + " found." : "No town by that name.") : "";
+  }
+
+  els.search.addEventListener("input", onSearch);
+  els.results.addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-geoid]");
+    if (b) openCard(b.getAttribute("data-geoid"));
+  });
+  els.svg.addEventListener("click", function (e) {
+    var p = e.target.closest("path.town");
+    if (p && townIndex[p.getAttribute("data-geoid")]) openCard(p.getAttribute("data-geoid"));
+  });
+  window.addEventListener("resize", function () { fit(); });
+
+  buildStateLines();
+  els.search.disabled = true;
+  var first = codes.length <= REGION_MAX ? codes : codes.slice(0, 1);
+  if (codes.length > REGION_MAX) setFocus(codes[0]);
+  first.forEach(function (c) { loadState(c).catch(function () {}); });
+})();

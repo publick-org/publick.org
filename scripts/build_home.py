@@ -22,6 +22,10 @@ record has them, only the number of towns is shown. Each town's card on a
 state's page says the same of the town: its meetings this week, from its run
 record, when it has any.
 
+The coverage map, publick.org/coverage/ (home/coverage/), is copied as written but for its list of states, one for
+each shape file under home/coverage/geometry/. Its script reads each state's public coverage file from the documents
+host when the page is open; nothing about it is built here.
+
 The open data page, publick.org/data/ (from home/data.html), lists each live
 town's export, /data/meetings.json, and its Data page, both built by the engine
 with the town's site.
@@ -480,6 +484,16 @@ def description(page: str) -> str:
         raise SystemExit('home/index.html has no <meta name="description" content="...">: llms.txt\'s summary is it.')
     return " ".join(html.unescape(found.group(1)).split())
 
+def coverage_page(template: str, root: Path) -> str:
+    """The coverage map page (home/coverage/index.html) with its states: one for each shape file under
+    home/coverage/geometry/ (written by scripts/build_coverage_geometry.py), so a state is on the map once its
+    shapes are, and nothing here lists them by hand."""
+    states = sorted(p.stem for p in (root / "home" / "coverage" / "geometry").glob("*.json"))
+    if 'data-states=""' not in template:
+        raise SystemExit('home/coverage/index.html has no data-states="" to fill')
+    return template.replace('data-states=""', f'data-states="{" ".join(states)}"', 1)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True, help="folder to write the pages to")
@@ -508,6 +522,8 @@ def main() -> int:
     (out / "data" / "index.html").write_text(
         fill((source / "data.html").read_text(encoding="utf-8"), "data", data_html(live_towns(args.root)), "home/data.html"),
         encoding="utf-8")
+    (out / "coverage" / "index.html").write_text(
+        coverage_page((source / "coverage" / "index.html").read_text(encoding="utf-8"), args.root), encoding="utf-8")
     today = datetime.now(timezone.utc).date()
     url = support_url(args.root)
     for lang, template, folder in (("en", "about.html", out / "about"), ("es", "about.es.html", out / "es" / "about")):

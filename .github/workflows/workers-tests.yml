@@ -15,6 +15,9 @@ on:
       - ".github/scripts/**"
       - scripts/build_home.py
       - scripts/test_build_home.py
+      - scripts/test_coverage_page.py
+      - scripts/coverage_page.test.js
+      - scripts/build_coverage_geometry.py
       - scripts/home_behind.py
       - scripts/test_home_behind.py
       - scripts/test_run_failed.py
@@ -40,6 +43,9 @@ on:
       - ".github/scripts/**"
       - scripts/build_home.py
       - scripts/test_build_home.py
+      - scripts/test_coverage_page.py
+      - scripts/coverage_page.test.js
+      - scripts/build_coverage_geometry.py
       - scripts/home_behind.py
       - scripts/test_home_behind.py
       - scripts/test_run_failed.py
@@ -98,6 +104,6 @@ jobs:
       - name: Archive report self-test
         run: python .github/scripts/archive-report.py --self-test
 
-      - run: python -m unittest scripts/test_build_home.py scripts/test_home_behind.py scripts/test_run_failed.py scripts/test_network_paths.py scripts/test_data_format_readers.py -v
+      - run: python -m unittest scripts/test_build_home.py scripts/test_coverage_page.py scripts/test_home_behind.py scripts/test_run_failed.py scripts/test_network_paths.py scripts/test_data_format_readers.py -v
         env:
           PYTHONPATH: ${{ github.workspace }}/.publick-engine
