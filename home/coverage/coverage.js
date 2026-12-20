@@ -192,8 +192,11 @@ if (typeof document !== "undefined") (function () {
   var failed = {}; /* states whose files couldn't be loaded, so their message stays up */
   var selected = null;
 
+  /* The documents host sends Access-Control-Allow-Origin only to a request that carries an Origin, and no
+     Vary: Origin, so a copy cached from opening a file directly would fail here. "no-cache" revalidates (a 304
+     on its ETag when unchanged), and the fresh response carries the header. */
   function get(url) {
-    return fetch(url).then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
+    return fetch(url, url.indexOf(FILES) === 0 ? { cache: "no-cache" } : undefined).then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
   }
   function el(tag, attrs, text) {
     var e = document.createElement(tag);
