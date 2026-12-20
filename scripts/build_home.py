@@ -22,6 +22,10 @@ record has them, only the number of towns is shown. Each town's card on a
 state's page says the same of the town: its meetings this week, from its run
 record, when it has any.
 
+The coverage map, publick.org/coverage/ (home/coverage/), is copied as written but for its list of states, one for
+each shape file under home/coverage/geometry/. Its script reads each state's public coverage file from the documents
+host when the page is open; nothing about it is built here.
+
 The open data page, publick.org/data/ (from home/data.html), lists each live
 town's export, /data/meetings.json, and its Data page, both built by the engine
 with the town's site.
@@ -439,6 +443,7 @@ def sitemap(states: list[str], today: date, towns: list[dict] = ()) -> str:
     entries = [f"  <url><loc>{SITE}/</loc><lastmod>{newest(towns, today).isoformat()}</lastmod></url>"]
     entries += [f"  <url><loc>{SITE}/{abbr}/</loc></url>" for abbr in sorted(states)]
     entries.append(f"  <url><loc>{SITE}/data/</loc></url>")
+    entries.append(f"  <url><loc>{SITE}/coverage/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/bot/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/mcp-server/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/privacy/</loc></url>")
@@ -459,6 +464,8 @@ def llms_txt(towns: list[dict], summary: str) -> str:
              "summarize, which is the record."), "",
             "## Network", "",
             f"- [Open data]({SITE}/data/): every town's Data page and its meetings.json",
+            (f"- [Coverage map]({SITE}/coverage/): what Publick's archive holds for every city and town in each state, "
+             "with each state's sources as CSV"),
             f"- [Sitemap]({SITE}/sitemap.xml): every town's sitemap",
             (f"- [Meetings MCP server]({SITE}/mcp-server/): every town's meetings for an AI assistant, read-only, "
              f"at {SITE}/mcp (one state's at {SITE}/mcp/<state>, one town's at its site's /mcp)"), ""]
@@ -479,6 +486,26 @@ def description(page: str) -> str:
     if not found or not found.group(1).strip():
         raise SystemExit('home/index.html has no <meta name="description" content="...">: llms.txt\'s summary is it.')
     return " ".join(html.unescape(found.group(1)).split())
+
+def coverage_page(template: str, root: Path) -> str:
+    """The coverage map page (home/coverage/index.html) with its states: one for each shape file under
+    home/coverage/geometry/ (written by scripts/build_coverage_geometry.py), so a state is on the map once its
+    shapes are, and nothing here lists them by hand."""
+    states = sorted(p.stem for p in (root / "home" / "coverage" / "geometry").glob("*.json"))
+    if 'data-states=""' not in template:
+        raise SystemExit('home/coverage/index.html has no data-states="" to fill')
+    files = re.search(r'data-files="([^"]+)"', template)
+    placeholder = '<ul id="csv-links" class="csv" data-csv-links></ul>'
+    if not files or placeholder not in template:
+        raise SystemExit('home/coverage/index.html has no data-files="..." or no empty csv-links list to fill')
+    base = files.group(1).rstrip("/") + "/"
+    # The CSV links are in the page itself, so they work without the script (its noscript text points to them);
+    # the script only swaps each link's text for the state's name.
+    links = "".join(f'\n      <li data-csv="{escape(c)}"><a href="{escape(base)}{escape(c)}.csv">{escape(c.upper())}</a></li>'
+                    for c in states)
+    page = template.replace('data-states=""', f'data-states="{" ".join(states)}"', 1)
+    return page.replace(placeholder, f'<ul id="csv-links" class="csv">{links}\n      </ul>', 1)
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -508,6 +535,8 @@ def main() -> int:
     (out / "data" / "index.html").write_text(
         fill((source / "data.html").read_text(encoding="utf-8"), "data", data_html(live_towns(args.root)), "home/data.html"),
         encoding="utf-8")
+    (out / "coverage" / "index.html").write_text(
+        coverage_page((source / "coverage" / "index.html").read_text(encoding="utf-8"), args.root), encoding="utf-8")
     today = datetime.now(timezone.utc).date()
     url = support_url(args.root)
     for lang, template, folder in (("en", "about.html", out / "about"), ("es", "about.es.html", out / "es" / "about")):
