@@ -1,8 +1,9 @@
-/* The coverage map. Status colors: one hue for what's held (a hatch on top when most of it is scans), rust for
+/* The coverage map. Status colors: a deeper shade of the held hue for towns with a Publick site, one hue for what's held (a hatch on top when most of it is scans), rust for
    blocked, gray dots for not online, a pale tone for the rest. Each also has its own pattern or label, so color is
    never the only signal. */
 
 :root {
+  --site: #0b2f3f;
   --held: #1d5c73;
   --blocked: #b9501a;
   --not-online: #bdb6a6;
@@ -40,6 +41,7 @@
 #map { display: block; width: 100%; height: auto; max-height: 80vh; background: transparent; }
 .town { stroke: var(--paper); stroke-width: 0.6px; vector-effect: non-scaling-stroke; cursor: pointer; }
 .town.none { fill: var(--ground); cursor: default; }
+.site { fill: var(--site); }
 .held { fill: var(--held); }
 .held_scanned { fill: var(--held); }
 .blocked { fill: var(--blocked); }
@@ -69,6 +71,7 @@
 }
 .results button:hover { background: var(--paper-dark); }
 .swatch { display: inline-block; flex: none; width: 0.9rem; height: 0.9rem; margin-right: 0.15rem; vertical-align: -0.1em; border: 1px solid var(--muted); }
+.swatch.site { background: var(--site); }
 .swatch.held, .swatch.held_scanned { background: var(--held); }
 .swatch.held_scanned { background: repeating-linear-gradient(45deg, var(--held) 0 2px, var(--paper) 2px 4px); }
 .swatch.blocked { background: var(--blocked); }

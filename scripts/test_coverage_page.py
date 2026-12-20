@@ -50,6 +50,16 @@ class CoveragePage(unittest.TestCase):
             for g in geoms:
                 self.assertRegex(str(g["id"]), r"^\d{7}$")
 
+    def test_site_status_has_a_color_and_a_legend_entry(self):
+        page = (PAGE / "index.html").read_text(encoding="utf-8")
+        css = (PAGE / "coverage.css").read_text(encoding="utf-8")
+        script = (PAGE / "coverage.js").read_text(encoding="utf-8")
+        self.assertIn('<rect class="site"', page)
+        self.assertIn("Publick site</li>", page)
+        self.assertRegex(css, r"\.site \{ fill: var\(--site\)")
+        self.assertRegex(css, r"\.swatch\.site \{")
+        self.assertIn('STATUS_ORDER = ["site", "held"', script)
+
     def test_node_tests(self):
         node = shutil.which("node")
         if not node:

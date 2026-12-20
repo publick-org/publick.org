@@ -12,7 +12,7 @@ test("percentCovered rounds, shows a small share as 1%, and survives no populati
 
 test("stateLine gives the share of residents and each count", () => {
   const line = c.stateLine({ population: 100, population_held: 62, held: 3, held_scanned: 1, blocked: 0, not_online: 2, not_in_archive: 9 });
-  assert.equal(line, "Covers 62% of residents. 3 held, 1 held but mostly scans, 0 blocked, 2 not online, 9 not in the archive.");
+  assert.equal(line, "Covers 62% of residents. 0 with a Publick site, 3 held, 1 held but mostly scans, 0 blocked, 2 not online, 9 not in the archive.");
 });
 
 test("searchTowns puts word starts first and limits the list", () => {
@@ -57,4 +57,21 @@ test("a reversed arc is read backwards", () => {
 test("mergeBoxes spans every box", () => {
   assert.deepEqual(c.mergeBoxes([[0, 0, 1, 1], [-2, 0, 0, 5]]), [-2, 0, 1, 5]);
   assert.equal(c.mergeBoxes([]), null);
+});
+
+test("applySite: a town with an https site shows as site and counts once, whatever its file status", () => {
+  const coverage = { counts: { held: 2, held_scanned: 1, blocked: 1, not_in_archive: 1 }, towns: [
+    { name: "A", status: "held", site: "https://a.publick.org" },
+    { name: "B", status: "held_scanned", site: "https://b.publick.org" },
+    { name: "C", status: "held", site: null },
+    { name: "D", status: "blocked", site: "https://d.publick.org" },
+    { name: "E", status: "not_in_archive", site: "javascript:alert(1)" } ] };
+  c.applySite(coverage);
+  assert.deepEqual(coverage.towns.map((t) => t.status), ["site", "site", "held", "site", "not_in_archive"]);
+  assert.equal(coverage.towns[0].file_status, "held");
+  assert.deepEqual(coverage.counts, { site: 3, held: 1, held_scanned: 0, blocked: 0, not_in_archive: 1 });
+  c.applySite(coverage); // twice changes nothing
+  assert.equal(coverage.counts.site, 3);
+  assert.equal(c.STATUS.site.label, "Publick site");
+  assert.equal(c.STATUS_ORDER[0], "site");
 });

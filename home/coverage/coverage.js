@@ -20,13 +20,14 @@ var STATE_NAMES = {
 };
 
 var STATUS = {
+  site: { label: "Publick site", note: "Has its own Publick site, with plain-language summaries, and its agendas and minutes are in the archive." },
   held: { label: "Held", note: "Agendas and minutes are in the archive." },
   held_scanned: { label: "Held, mostly scans", note: "In the archive; over half the documents are scans, read by machine, so their text can have mistakes." },
   blocked: { label: "Blocked", note: "The source doesn't let Publick's reader in." },
   not_online: { label: "Not online", note: "The town posts no agendas or minutes online." },
   not_in_archive: { label: "Not in the archive", note: "Not in the archive." }
 };
-var STATUS_ORDER = ["held", "held_scanned", "blocked", "not_online", "not_in_archive"];
+var STATUS_ORDER = ["site", "held", "held_scanned", "blocked", "not_online", "not_in_archive"];
 
 /* What the public says about a reason code, once the wording is chosen: { code: "text" }. A code with no entry
    shows only "Blocked" and the vendor. */
@@ -52,9 +53,28 @@ function percentCovered(counts) {
   return share > 0 && share < 1 ? 1 : Math.round(share);
 }
 
+/* A town with a Publick site (an https `site`) shows as "site", whatever else the archive says of it, and counts once,
+   under "site": its file status is kept as `file_status`, and the counts lose it from held or held_scanned
+   (population_held already includes it). Safe to call twice. */
+function applySite(coverage) {
+  if (coverage.siteApplied) return coverage;
+  var counts = coverage.counts;
+  counts.site = 0;
+  coverage.towns.forEach(function (town) {
+    if (!(town.site && /^https:\/\//.test(town.site))) return;
+    town.file_status = town.status;
+    if (typeof counts[town.status] === "number" && counts[town.status] > 0) counts[town.status] -= 1;
+    town.status = "site";
+    counts.site += 1;
+  });
+  coverage.siteApplied = true;
+  return coverage;
+}
+
 /* The one line of counts for a state. */
 function stateLine(counts) {
   var parts = [];
+  parts.push((counts.site || 0).toLocaleString("en-US") + " with a Publick site");
   parts.push(counts.held.toLocaleString("en-US") + " held");
   parts.push(counts.held_scanned.toLocaleString("en-US") + " held but mostly scans");
   parts.push(counts.blocked.toLocaleString("en-US") + " blocked");
@@ -144,9 +164,9 @@ function mergeBoxes(boxes) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { stateName: stateName, formatDate: formatDate, percentCovered: percentCovered, stateLine: stateLine,
+  module.exports = { applySite: applySite, stateName: stateName, formatDate: formatDate, percentCovered: percentCovered, stateLine: stateLine,
     searchTowns: searchTowns, describeSource: describeSource, decodeTopology: decodeTopology, drawingBox: drawingBox,
-    mergeBoxes: mergeBoxes, STATUS: STATUS, REGION_MAX: REGION_MAX };
+    mergeBoxes: mergeBoxes, STATUS: STATUS, STATUS_ORDER: STATUS_ORDER, REGION_MAX: REGION_MAX };
 }
 
 /* ---------------------------------------------------------------- the page */
@@ -196,6 +216,7 @@ if (typeof document !== "undefined") (function () {
         paths[geoid] = path;
         ground.appendChild(path);
       });
+      applySite(coverage);
       coverage.towns.forEach(function (town) {
         townIndex[town.geoid] = { town: town, state: code };
         var path = paths[town.geoid];
@@ -248,9 +269,9 @@ if (typeof document !== "undefined") (function () {
     var c = loaded[code].coverage.counts;
     document.getElementById("text-" + code).textContent = plural(c.municipalities, "town") + ". " + stateLine(c);
     document.getElementById("meter-" + code).style.width = percentCovered(c) + "%";
-    var sum = { municipalities: 0, population: 0, population_held: 0, held: 0, held_scanned: 0, blocked: 0, not_online: 0, not_in_archive: 0 };
+    var sum = { municipalities: 0, population: 0, population_held: 0, site: 0, held: 0, held_scanned: 0, blocked: 0, not_online: 0, not_in_archive: 0 };
     Object.keys(loaded).forEach(function (k) {
-      Object.keys(sum).forEach(function (f) { sum[f] += loaded[k].coverage.counts[f]; });
+      Object.keys(sum).forEach(function (f) { sum[f] += loaded[k].coverage.counts[f] || 0; });
     });
     var all = document.getElementById("all-text");
     var some = Object.keys(loaded).length < codes.length;
@@ -357,7 +378,7 @@ if (typeof document !== "undefined") (function () {
       });
       card.appendChild(list);
     }
-    if (town.status === "held" || town.status === "held_scanned") loadBoards(entry.state, town, card);
+    if (town.status === "site" || town.status === "held" || town.status === "held_scanned") loadBoards(entry.state, town, card);
     var heading = card.querySelector("h2");
     heading.focus({ preventScroll: true });
     card.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
