@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recipes for the meetings MCP server: Publick</title>
+  <meta name="description" content="Ready-made methods for following a matter, preparing for a board meeting and writing a staff memo from a town's public record, run in your own Claude.">
+  <link rel="canonical" href="https://publick.org/mcp-server/recipes/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Publick">
+  <meta property="og:title" content="Recipes for Publick's meetings MCP server">
+  <meta property="og:url" content="https://publick.org/mcp-server/recipes/">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data: https://publick.goatcounter.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#faf7f0">
+  <link rel="preload" href="../../fonts/public-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../../fonts/source-serif-4-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../favicon-96.png" type="image/png" sizes="96x96">
+  <link rel="icon" href="../../favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+  <link rel="stylesheet" href="../../css/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <!-- The recipes: the meetings MCP server's prompts, for the people who run them in their own Claude. Copied as
+       written by scripts/build_home.py. Keep it true to the prompts in the engine's pipeline/meetings_mcp.py:
+       change it with any change to their names or arguments. -->
+  <header class="site-header">
+    <div class="wrap">
+      <div class="masthead">
+        <p class="brand"><a href="../../"><img src="../../favicon.svg" alt="" width="44" height="44"> Publick</a></p>
+        <p class="masthead-line">Your town's public record, every day.</p>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <div class="wrap">
+      <h1 class="page-title">Recipes for the meetings MCP server</h1>
+      <p class="lede">Three ready-made methods for working from a town's public record, run in your own Claude.</p>
+      <p>Each recipe is a prompt that the <a href="../">meetings MCP server</a> offers to the assistant you connect to it. The prompt tells the assistant how to search the record, what to read before it states a figure or a vote, and how to cite it. Each report opens with a note that a model wrote it; the town's own documents are the record.</p>
+
+      <h2>Using a recipe in Claude</h2>
+      <ol>
+        <li>Connect the server to Claude, as <a href="../#adding-to-claude">the server's page</a> describes. Nothing to sign in to.</li>
+        <li>Pick the recipe's prompt from the connector, and fill in its arguments, which are below.</li>
+        <li>Claude reads the town's documents through the server's tools and writes the report.</li>
+      </ol>
+      <p>The recipes work for any town the server covers. Use the town's id as its site names it, such as <code>gloucester-ma</code>; <a href="../../">the homepage</a> lists the towns.</p>
+
+      <section id="follow_matter">
+        <h2>Follow a matter</h2>
+        <p>A short report of what is new in a town's record on one matter (an address, a project, a bylaw) since a moment: each agenda, minutes, packet and decision that names it, what it says, and when the matter is next before a board. Every claim is cited to the record.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Argument</th><th scope="col">Meaning</th></tr></thead>
+            <tbody>
+              <tr><td><code>town</code></td><td>The matter's town, as its site names it (<code>gloucester-ma</code>) or by name and state.</td></tr>
+              <tr><td><code>matter</code></td><td>What to follow, as the town's documents name it: an address, a project's name, a bylaw's article.</td></tr>
+              <tr><td><code>since</code> (optional)</td><td>A date (<code>YYYY-MM-DD</code>) or a time with its offset from UTC. The last 7 days, if left out.</td></tr>
+              <tr><td><code>web</code> (optional)</td><td><code>yes</code> to use web sources as well as the town's record: news, state law, court rulings, and what happened at a recent meeting whose minutes aren't posted. Left out, it uses the record only.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><strong>In Claude Code,</strong> type <code>/mcp__publick__follow_matter &lt;town&gt; &lt;matter&gt; &lt;since&gt;</code>. In other clients, choose <strong>follow_matter</strong> from the connector's prompts and fill in its arguments.</p>
+        <p><strong>As a scheduled task,</strong> paste this into the task's instructions, with your town and matter filled in:</p>
+        <pre>Using the Publick connector, run its follow_matter prompt for the town &lt;town&gt; and the matter "&lt;matter&gt;", with since set to the day of your last report (the last 7 days, if there is none). Give me the report, and end it with the next_since value so the next run starts there.</pre>
+      </section>
+      <section id="board_prep">
+        <h2>Prepare for a board meeting</h2>
+        <p>A briefing for a board's members before a meeting, item by item through its agenda: what each item asks, the town's own history on it, what other towns' boards decided on the same question, and questions a member could ask. Every claim is cited to the record.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Argument</th><th scope="col">Meaning</th></tr></thead>
+            <tbody>
+              <tr><td><code>town</code></td><td>The board's town, as its site names it.</td></tr>
+              <tr><td><code>board</code></td><td>The board's name, as the town's agenda gives it, such as Conservation Commission.</td></tr>
+              <tr><td><code>meeting</code> (optional)</td><td>The meeting's date (<code>YYYY-MM-DD</code>). The board's next meeting with an agenda posted, if left out.</td></tr>
+              <tr><td><code>web</code> (optional)</td><td><code>yes</code> to use web sources as well as the town's record: news, state law, court rulings, and what happened at a recent meeting whose minutes aren't posted. Left out, it uses the record only.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><strong>In Claude Code,</strong> type <code>/mcp__publick__board_prep &lt;town&gt; &lt;board&gt; &lt;meeting&gt;</code>. In other clients, choose <strong>board_prep</strong> from the connector's prompts and fill in its arguments.</p>
+        <p><strong>As a scheduled task,</strong> paste this into the task's instructions, with your town and board filled in:</p>
+        <pre>Using the Publick connector, run its board_prep prompt for the town &lt;town&gt; and the board "&lt;board&gt;", for its next meeting with an agenda posted. Give me the briefing.</pre>
+      </section>
+      <section id="staff_memo">
+        <h2>Write a staff memo</h2>
+        <p>A research memo for a town's councillors and board members on a matter pending before their board: what is proposed and where it stands, the town's own history on it, what neighbouring towns did and how it went, the legal angle, and options for the board. Every claim is cited to the record.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Argument</th><th scope="col">Meaning</th></tr></thead>
+            <tbody>
+              <tr><td><code>town</code></td><td>The town whose board has the matter, as its site names it.</td></tr>
+              <tr><td><code>matter</code></td><td>The matter pending before the board, as its agenda or order names it: its title, number and next dates.</td></tr>
+              <tr><td><code>web</code> (optional)</td><td><code>yes</code> to use web sources as well as the town's record: news, state law, court rulings, and what happened at a recent meeting whose minutes aren't posted. Left out, it uses the record only.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><strong>In Claude Code,</strong> type <code>/mcp__publick__staff_memo &lt;town&gt; &lt;matter&gt;</code>. In other clients, choose <strong>staff_memo</strong> from the connector's prompts and fill in its arguments.</p>
+        <p><strong>As a scheduled task,</strong> paste this into the task's instructions, with your town and matter filled in:</p>
+        <pre>Using the Publick connector, run its staff_memo prompt for the town &lt;town&gt; and the matter "&lt;matter&gt;". Give me the memo.</pre>
+      </section>
+
+      <h2 id="starter">Run one on a schedule from your own code</h2>
+      <p>A short Python script in the engine's <a href="https://github.com/publick-org/publick-engine/tree/main/starter/recipes">starter/recipes</a> folder runs a recipe through the Anthropic API with your own key, for a town, matter, board and date you give it, and prints the report. It fetches the recipe from the server each time, so it follows the server's current method. Its README shows how to schedule it with cron.</p>
+
+      <h2>Before you rely on a report</h2>
+      <ul>
+        <li>A report is an index into the town's documents. Open the ones it cites before you quote a figure, a date or a vote.</li>
+        <li>Towns often post minutes weeks after a meeting, so the record can be silent about a recent one.</li>
+        <li>With <code>web</code> set to <code>yes</code>, the assistant's own web search adds what the record doesn't hold. Those facts come from the pages it names, not from the town's record.</li>
+      </ul>
+      <p class="back"><a href="../">The meetings MCP server</a></p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p class="footer-brand">Publick</p>
+      <ul class="footer-links">
+        <li><a href="../../about/">About</a></li>
+        <li><a href="mailto:hello@publick.org">hello@publick.org</a></li>
+        <li><a href="../../status/">Network status</a></li>
+        <li><a href="../../data/">Open data</a></li>
+        <li><a href="../../bot/">How we read websites</a></li>
+        <li><a href="../../mcp-server/">MCP server</a></li>
+        <li><a href="../../privacy/">Privacy</a></li>
+        <li><a href="../../terms/">Terms</a></li>
+        <li><a href="https://github.com/publick-org">Source code on GitHub</a></li>
+        <!-- support -->
+      </ul>
+      <p class="small">We count visits with <a href="https://www.goatcounter.com">GoatCounter</a>, without cookies, and keep nothing that identifies you.</p>
+    </div>
+  </footer>
+  <!-- The visit count, as on the homepage (home/index.html): an image GoatCounter counts, under home/. -->
+  <img class="counter" src="https://publick.goatcounter.com/count?p=home/mcp-server/recipes/&amp;t=MCP%20recipes" alt="" width="1" height="1">
+</body>
+</html>
