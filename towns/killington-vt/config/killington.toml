@@ -1,0 +1,222 @@
+# Site configuration for Killington, Vermont. Everything town-specific lives
+# here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Started on 2026-12-20 by the engine's helper (python -m pipeline.new_town),
+# which stops at the town's website: it runs on GovOffice, which has no Agenda
+# Center or meetings portal. The rest was written by hand from Montpelier's
+# config.
+#
+# The town posts its boards' agendas, minutes and recordings as links on
+# pages of its website ([page_meetings]): the Selectboard's agendas on one
+# page for all years, its minutes and its recordings on a page a year; the
+# Planning Commission's agendas and minutes on a page a year, its recordings
+# on another. Minutes are text PDFs. The engine's Vermont package gives the
+# tax rates, what the property tax raises, and the average homestead tax
+# bill, from the Department of Taxes ([finance]); housing and unemployment
+# come from the Census and BLS, as for every town.
+# To fill in: the school board's meetings, and the district's figures.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Killington Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Killington "
+domain = "killington-vt.publick.org"
+tagline = "Public data on how Killington, Vermont decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to town government in Killington, Vermont"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "killington-vt@publick.org"
+user_agent = "killington-vt.publick.org (+https://killington-vt.publick.org/about/)"
+
+# From the town website's stylesheets (www.killingtontown.com): its most used
+# color (18 uses), and a darker shade of it; the most used of another hue (10
+# uses); primary darkened from #70a22e (--primary on --primary-soft was 2.77
+# to 1, text needs 4.5) to pass; primary_soft a light tint of primary. Each
+# passes every pair in the engine's site/color-pairs.toml (python -m
+# pipeline.contrast; on white, 5.2, 15.1, 6.2 to 1).
+# To fill in: check the colors against the town's website.
+[site.colors]
+primary = "#537822"
+primary_dark = "#1d2a0c"
+primary_soft = "#eef2e9"
+accent = "#006699"
+
+[town]
+name = "Killington"
+state_abbr = "VT"
+official_site = "https://www.killingtontown.com"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+# To fill in: a schools section, once [schools] is filled in.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "The Selectboard's and the Planning Commission's meetings, with agendas, minutes and recordings from January 2026 on."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "Town budget"
+nav = "Budget"
+summary = "The town's tax rates, what the property tax raises for the town and for schools, and the average homestead tax bill."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, and the housing stock."
+status = "live"
+
+# To fill in: the Officials page's section (below, commented out), once
+#   [officials] is filled in.
+# [[sections]]
+# slug = "officials"
+# title = "Who represents you"
+# nav = "Officials"
+# summary = "The Selectboard, and how to reach it."
+# status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "killington-vt"
+
+# Public meetings, from the town's website. Its robots.txt asks for ten
+# seconds between requests.
+[meetings]
+base_url = "https://www.killingtontown.com"
+archive_url = "https://www.killingtontown.com/index.asp?SEC=404FA4D4-D756-4EE1-97B3-28204BC8D1CB"
+archive_name = "town's website"
+governing_body = "Selectboard"
+request_delay = 10.0
+
+[meetings.aliases]
+# To fill in: board names the engine doesn't fix itself (python -m
+#   pipeline.listings, in the report).
+
+# The Selectboard's meetings: its "Agendas" page lists every year's agendas
+# as files titled by the meeting's date; its "2026 Minutes" and "2026
+# Recordings" pages list that year's minutes and recordings the same way.
+# Read as one list (other_pages), one meeting a day. The agendas page also
+# links each meeting's attendance sheet, which isn't a document of its own
+# (exclude_pattern). Minutes files are titled "Mins" as often as "Minutes".
+# To fill in: the 2027 pages once the town posts them.
+[page_meetings]
+page_url = "https://www.killingtontown.com/index.asp?SEC=404FA4D4-D756-4EE1-97B3-28204BC8D1CB&DE=E9196733-3836-4896-9FFE-4C989B4E51F9"
+other_pages = [
+  "https://www.killingtontown.com/index.asp?SEC=404FA4D4-D756-4EE1-97B3-28204BC8D1CB&DE=757169AE-D3C1-4DEA-8F31-6AF4F311D578",
+  "https://www.killingtontown.com/index.asp?SEC=404FA4D4-D756-4EE1-97B3-28204BC8D1CB&DE=FA7F3486-37B6-4CBB-9C2D-37F02E32A49E",
+]
+school = false
+source_name = "Town of Killington"
+# The first run lists meetings from here, and documents are collected from here on.
+since = "2026-01-01"
+body = "Selectboard"
+one_meeting_a_day = true
+exclude_pattern = '\battendance\b'
+minutes_pattern = '\bmin(ute)?s\b'
+
+# The Planning Commission's meetings: its "2026 PC Agendas & Minutes" page,
+# and its "2026 PC Recordings" page.
+[page_meetings.pages."https://www.killingtontown.com/index.asp?SEC=328EDD4A-B61F-4800-B58E-D400B6D996CF&DE=16F9711D-F355-4F89-A2F8-2169195A8002"]
+board = "Planning Commission"
+other_pages = ["https://www.killingtontown.com/index.asp?SEC=328EDD4A-B61F-4800-B58E-D400B6D996CF&DE=B4206797-CEA5-4E1C-A3BB-094235F07B45"]
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "killington-vt"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch, so the
+# summaries begin with recent meetings.
+[summaries]
+since = "2026-09-01"
+
+# To fill in: [participation."Selectboard"], how residents can take part:
+#   comment, source_title, source_url, video_title, video_url, each from the
+#   board's own rules or agendas.
+
+# To fill in: [schools] aoe_org (the district or supervisory union on the
+#   Education Dashboard), aoe_lea (the district's code in the per pupil
+#   spending report, pipeline/states/vt/figures/spending.json), and
+#   district_name.
+
+# Tax rates, property tax, and the average homestead tax bill
+# (pipeline/states/vt/), from the Vermont Department of Taxes' Property
+# Valuation and Review (PVR) figures and VCGI's statewide parcel data.
+[finance]
+pvr_town = "Killington"
+# To fill in: budget_documents_url, the page where the town posts its own
+#   budget, which the budget page links (leave it out if there's none).
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids).
+# To fill in: Census Reporter gives a population of 761; check it against the
+#   2020 census before launch.
+[housing]
+bps_mcd = "37685"
+census_geo = "06000US5002137685"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CS5037685000000, Killington town, VT). Town rates are not seasonally
+# adjusted; the state series is shown for context.
+[labor]
+local_series = "LAUCS503768500000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (town website)", file = "meetings/page_status.json", max_days = 2 },
+]
+
+[absences]
+# To fill in: 311, why the town has no 311 section (the system it uses
+#   instead), as the About page says: no SeeClickFix place is named for it.
+
+# Who represents you (the Officials page). Kept by hand from official town
+# websites; checked is the date the list was last checked against them.
+# Only town-issued email addresses.
+[officials]
+# To fill in: checked, the date the list below was checked against official
+#   pages.
+# To fill in: next_election, Town Meeting Day (the first Tuesday in March),
+#   from the town's warning.
+# To fill in: wards_file = "none" if every seat is elected townwide.
+
+# To fill in: the Selectboard, from the town's own pages, confirmed against
+#   the last election's official results (ADDING-A-TOWN.md, step 4). Never
+#   from news sites or memory.
+# [[officials.bodies]]
+# name = "Selectboard"
+# url = ""
+# note = ""
+# members = [
+#   { name = "", seat = "" },
+# ]
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]
