@@ -1,0 +1,275 @@
+# Site configuration for Killington, Vermont. Everything town-specific lives
+# here; the code is the Publick engine
+# (github.com/publick-org/publick-engine).
+#
+# Started on 2026-12-20 by the engine's helper (python -m pipeline.new_town),
+# which stops at the town's website: it runs on GovOffice, which has no Agenda
+# Center or meetings portal. The rest was written by hand from Montpelier's
+# config.
+#
+# The town posts its boards' agendas, minutes and recordings as links on
+# pages of its website ([page_meetings]): the Selectboard's agendas on one
+# page for all years, its minutes and its recordings on a page a year; the
+# Planning Commission's agendas and minutes on a page a year, its recordings
+# on another. Minutes are text PDFs. The engine's Vermont package gives the
+# tax rates, what the property tax raises, and the average homestead tax
+# bill, from the Department of Taxes ([finance]); housing and unemployment
+# come from the Census and BLS, as for every town.
+# School figures come from the Agency of Education ([schools]).
+# The school board is the Mountain Views School District's (formerly the
+# Windsor Central Unified Union School District), which Killington shares
+# with Barnard, Bridgewater, Plymouth, Pomfret, Reading and Woodstock. The
+# district links its agendas and minutes, as Google Docs and Drive files, from
+# its Board Agendas and Minutes page (mtnviews.org/board-agendas-minutes).
+# [page_meetings] here is the town's own (school = false), and a page of it
+# would be shown as the town's, so the engine can't read the district's page
+# alongside it yet, and the board's meetings are left out.
+#
+# The site is in English and Spanish ([site] languages), as every town's is.
+# The first runs draft the Spanish for the town's own text; a [strings.es]
+# table can correct it.
+
+[site]
+name = "Killington Publick"
+# The masthead shows name_prefix in dark ink and name_suffix in the accent
+# color: the town, then the network.
+name_prefix = "Killington "
+domain = "killington-vt.publick.org"
+tagline = "Public data on how Killington, Vermont decides and spends. Updated daily."
+# One line under the name at the top of every page.
+masthead = "An independent guide to town government in Killington, Vermont"
+# Public contact address. Shown on the About and Accessibility pages when set.
+contact_email = "killington-vt@publick.org"
+user_agent = "killington-vt.publick.org (+https://killington-vt.publick.org/about/)"
+
+# From the town website's stylesheets (www.killingtontown.com): its most used
+# color (18 uses), and a darker shade of it; the most used of another hue (10
+# uses); primary darkened from #70a22e (--primary on --primary-soft was 2.77
+# to 1, text needs 4.5) to pass; primary_soft a light tint of primary. Each
+# passes every pair in the engine's site/color-pairs.toml (python -m
+# pipeline.contrast; on white, 5.2, 15.1, 6.2 to 1). Checked against the
+# town's stylesheet on 2026-12-21: #70a22e and #006699 are still its most used
+# colors.
+[site.colors]
+primary = "#537822"
+primary_dark = "#1d2a0c"
+primary_soft = "#eef2e9"
+accent = "#006699"
+
+[town]
+name = "Killington"
+state_abbr = "VT"
+official_site = "https://www.killingtontown.com"
+
+# Sections appear in the main navigation in this order. Each one is a folder
+# under site/pages/<slug>/ and is served at https://<domain>/<slug>/.
+[[sections]]
+slug = "meetings"
+title = "Meetings"
+summary = "The Selectboard's and the Planning Commission's meetings, with agendas, minutes and recordings from January 2026 on."
+status = "live"
+
+[[sections]]
+slug = "schools"
+title = "Schools"
+summary = "The Windsor Central Unified Union School District's graduation rate, attendance, state test results, and spending per pupil, with the state's."
+status = "live"
+
+[[sections]]
+slug = "budget"
+title = "Town budget"
+nav = "Budget"
+summary = "The town's tax rates, what the property tax raises for the town and for schools, and the average homestead tax bill."
+status = "live"
+
+[[sections]]
+slug = "housing"
+title = "Housing"
+summary = "New homes permitted, home values and rents, and the housing stock."
+status = "live"
+
+[[sections]]
+slug = "officials"
+title = "Who represents you"
+nav = "Officials"
+summary = "The Selectboard, and how to reach it."
+status = "live"
+
+[[sections]]
+slug = "about"
+title = "About"
+summary = "Data sources, update schedule, metric definitions, and corrections."
+status = "live"
+
+# Page view counting with GoatCounter, on the network's site; prefix is this
+# town's folder.
+[analytics]
+prefix = "killington-vt"
+
+# Public meetings, from the town's website. Its robots.txt asks for ten
+# seconds between requests.
+[meetings]
+base_url = "https://www.killingtontown.com"
+archive_url = "https://www.killingtontown.com/index.asp?SEC=404FA4D4-D756-4EE1-97B3-28204BC8D1CB"
+archive_name = "town's website"
+governing_body = "Selectboard"
+request_delay = 10.0
+
+# Board names the engine doesn't fix itself: none (python -m
+# pipeline.listings reported none on 2026-12-21).
+[meetings.aliases]
+
+# The Selectboard's meetings: its "Agendas" page lists every year's agendas
+# as files titled by the meeting's date; its "2026 Minutes" and "2026
+# Recordings" pages list that year's minutes and recordings the same way.
+# Read as one list (other_pages), one meeting a day. The agendas page also
+# links each meeting's attendance sheet, which isn't a document of its own
+# (exclude_pattern). Minutes files are titled "Mins" as often as "Minutes".
+# The town starts new minutes and recordings pages each year, for both
+# boards: add the 2027 pages to other_pages when it posts them.
+[page_meetings]
+page_url = "https://www.killingtontown.com/index.asp?SEC=404FA4D4-D756-4EE1-97B3-28204BC8D1CB&DE=E9196733-3836-4896-9FFE-4C989B4E51F9"
+other_pages = [
+  "https://www.killingtontown.com/index.asp?SEC=404FA4D4-D756-4EE1-97B3-28204BC8D1CB&DE=757169AE-D3C1-4DEA-8F31-6AF4F311D578",
+  "https://www.killingtontown.com/index.asp?SEC=404FA4D4-D756-4EE1-97B3-28204BC8D1CB&DE=FA7F3486-37B6-4CBB-9C2D-37F02E32A49E",
+]
+school = false
+source_name = "Town of Killington"
+# The first run lists meetings from here, and documents are collected from here on.
+since = "2026-01-01"
+body = "Selectboard"
+one_meeting_a_day = true
+exclude_pattern = '\battendance\b'
+minutes_pattern = '\bmin(ute)?s\b'
+
+# The Planning Commission's meetings: its "2026 PC Agendas & Minutes" page,
+# and its "2026 PC Recordings" page.
+[page_meetings.pages."https://www.killingtontown.com/index.asp?SEC=328EDD4A-B61F-4800-B58E-D400B6D996CF&DE=16F9711D-F355-4F89-A2F8-2169195A8002"]
+board = "Planning Commission"
+other_pages = ["https://www.killingtontown.com/index.asp?SEC=328EDD4A-B61F-4800-B58E-D400B6D996CF&DE=B4206797-CEA5-4E1C-A3BB-094235F07B45"]
+
+# Agenda and minutes PDFs live in the network's documents bucket, not in git
+# (see pipeline/documents.py for its keys or credentials).
+[storage]
+prefix = "killington-vt"
+
+# Its meetings' agendas and minutes kept in the document archive, from the
+# network's `since` on (defaults/network.toml).
+[document_archive]
+
+# Plain-English agenda text and previews, and decisions from minutes, written
+# by a language model and labeled as AI-generated on the site. Only meetings
+# from `since` on are summarized, about three months before launch, so the
+# summaries begin with recent meetings.
+[summaries]
+since = "2026-09-01"
+
+# How residents can take part, per board, shown on its meeting pages. Only
+# what the town has published; each entry names its source. The Selectboard's:
+# its agendas' "Citizens' Input" items and their notice of a Zoom link, and its
+# page, which names PEGTV as where its meetings are broadcast and kept on
+# video on demand. The board's Rules of Procedure (2017) are a scan with no
+# text.
+[participation."Selectboard"]
+comment = "Each Selectboard agenda has a Citizens' Input item near the start of the meeting and another near the end, for comments from the public. Meetings are held at the Public Safety Building, 800 Killington Road, and on Zoom; the agenda gives the link, which the town also posts on its website's calendar."
+source_title = "Selectboard agenda of December 21, 2026"
+source_url = "https://www.killingtontown.com/vertical/sites/%7BE4345A2E-9636-47A3-9B74-2E6220745729%7D/uploads/SB_Agenda_12.21.26(1).pdf"
+video_title = "PEGTV's video on demand"
+video_url = "https://www.pegtv.com"
+
+# School figures from the Vermont Agency of Education: the district is SU051
+# on the Education Dashboard, which names it both Mountain Views SU and
+# Windsor Central SU, and U076 (Windsor Central UUSD 76) in the per pupil
+# spending report. The town's Education & Schools page names Killington
+# Elementary and Woodstock Union Middle and High School, in the Mountain Views
+# Supervisory Union; its Elected Officials page names the district.
+[schools]
+aoe_org = "SU051"
+aoe_lea = "U076"
+district_name = "Windsor Central Unified Union School District"
+
+# Tax rates, property tax, and the average homestead tax bill
+# (pipeline/states/vt/), from the Vermont Department of Taxes' Property
+# Valuation and Review (PVR) figures and VCGI's statewide parcel data. The
+# town's budgets are on its Town Reports & Audits page, with its annual
+# reports.
+[finance]
+pvr_town = "Killington"
+budget_documents_url = "https://www.killingtontown.com/townreports"
+
+# Housing: Census building permits (state and place FIPS codes), American
+# Community Survey through Census Reporter (geo ids).
+# Census Reporter's geo id is Killington town, Rutland County (checked
+# 2026-12-21). Its population, from the American Community Survey's 2024
+# 5-year sample, is 785 (margin 154), well under the Census Bureau's
+# population estimates for the town (1,401 for 2020, 1,387 for 2025;
+# pipeline/states/vt/figures/population.json).
+[housing]
+bps_mcd = "37685"
+census_geo = "06000US5002137685"
+
+# Unemployment rate (BLS Local Area Unemployment Statistics, area
+# CS5037685000000, Killington town, VT). Town rates are not seasonally
+# adjusted; the state series is shown for context.
+[labor]
+local_series = "LAUCS503768500000003"
+
+# How often each data source should update. Figures published monthly or
+# yearly are judged by the engine, by the period they cover
+# (pipeline/rhythms.py).
+[freshness]
+sources = [
+  { label = "Meetings (town website)", file = "meetings/page_status.json", max_days = 2 },
+]
+
+# Why the town has no 311 section, as the About page says: its Public Works
+# and Highway & Facilities pages give a phone number and email for requests,
+# and no SeeClickFix place is named for it.
+[absences]
+311 = "The town takes requests about roads and facilities by phone and email to its Public Works staff, and publishes no data on them."
+
+# Who represents you (the Officials page). Kept by hand from official town
+# websites; checked is the date the list was last checked against them.
+# Only town-issued email addresses.
+[officials]
+checked = "2026-12-21"
+# The next municipal election: Town Meeting Day, the first Tuesday in March
+# (17 V.S.A. § 2640). The list is due a check after it.
+next_election = "2027-03-02"
+# Every seat is elected townwide: there is no ward file.
+
+# From the town's Elected Officials page (members, officers, and the year each
+# term ends), confirmed against the members present in the Selectboard's
+# minutes of November 23 and December 7, 2026. Terms run from one March town
+# meeting to another. The town publishes no email addresses for members.
+# The town's annual report for 2025 (killingtontown.com/townreports, published
+# February 2026, pages 118 to 122) gives the results of the Annual Town Meeting
+# of March 4, 2025 and the Special Town Meeting of May 28, 2025, and the 2025
+# elected officials. It lists Jim Haff's term as ending in 2027. Article 6 of
+# March 4, 2025 added two seats, for "terms of two years each" from June 1,
+# 2025; Bill Vines won one of them on May 28, 2025. The report's officials list
+# gives his term as ending in 2028 and the town's Elected Officials page as
+# 2027; the warned article supports 2027, which is kept here.
+# To fill in: confirm Jon T. Wysocki, Vito Rasenas and Celia Clancy against the
+#   official results of the town election of March 3, 2026, whose warning put
+#   up a two-year seat, a three-year seat and the remainder of a three-year
+#   term, and confirm the year Bill Vines's term ends (ADDING-A-TOWN.md, step
+#   4). The town's website posts only November's general election results, and
+#   the 2026 results come after the 2025 report; the Town Clerk has them.
+[[officials.bodies]]
+name = "Selectboard"
+url = "https://www.killingtontown.com/selectboard"
+note = "Five members elected townwide at Town Meeting. The Town Manager, whom the board appoints, runs the town's departments. The town publishes no email addresses for members: reach the board through the Town Manager's office, (802) 422-3241, extension 2."
+members = [
+  { name = "Jim Haff", seat = "At-large", role = "Chair", term_ends = "2027-03" },
+  { name = "Jon T. Wysocki", seat = "At-large", role = "Vice Chair", term_ends = "2028-03" },
+  { name = "Bill Vines", seat = "At-large", term_ends = "2027-03" },
+  { name = "Vito Rasenas", seat = "At-large", term_ends = "2028-03" },
+  { name = "Celia Clancy", seat = "At-large", term_ends = "2029-03" },
+]
+
+# The weekly digest by email, from launch: the signup on /digest/, and the
+# network's scheduler emails each town with this table. A week with no
+# meetings and no new minutes has no issue, so a town with no data yet sends
+# nothing.
+[digest]
