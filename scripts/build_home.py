@@ -32,7 +32,7 @@ with the town's site.
 
 How Publick reads other websites, publick.org/bot/ (home/bot/index.html), is
 copied as written, for the people who run the sites the engine reads, as are
-the meetings MCP server's page, publick.org/mcp-server/ (home/mcp-server/), the
+the meetings MCP server's page, publick.org/mcp-server/ (home/mcp-server/), and its recipes page (home/mcp-server/recipes/), the
 privacy policy, publick.org/privacy/ (home/privacy/), and the terms of use,
 publick.org/terms/ (home/terms/).
 
@@ -446,6 +446,7 @@ def sitemap(states: list[str], today: date, towns: list[dict] = ()) -> str:
     entries.append(f"  <url><loc>{SITE}/coverage/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/bot/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/mcp-server/</loc></url>")
+    entries.append(f"  <url><loc>{SITE}/mcp-server/recipes/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/privacy/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/terms/</loc></url>")
     entries.append(f"  <url><loc>{SITE}/about/</loc></url>")
